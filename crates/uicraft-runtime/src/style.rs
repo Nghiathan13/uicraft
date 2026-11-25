@@ -40,6 +40,11 @@ impl PartStateFlags {
     }
 
     #[inline]
+    pub const fn from_bits_truncate(bits: u16) -> Self {
+        Self(bits & 0x0FFF)
+    }
+
+    #[inline]
     pub const fn is_empty(self) -> bool {
         self.0 == 0
     }

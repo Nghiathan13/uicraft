@@ -62,7 +62,9 @@ pub use text_metrics::{
     VirtualCodePaintStyle, paint_text_editor, paint_virtual_code_lines,
 };
 pub use uicraft_behaviors::CursorIcon;
-pub use unstyled::{CustomRenderFn, PartRenderer, PartSpec, UnstyledTree};
+pub use unstyled::{
+    CustomRenderFn, PartRenderer, PartSpec, PartsConfig, SlotBinding, UnstyledTree,
+};
 
 /// Sự kiện nội bộ đi qua `winit::EventLoopProxy` (ẩn hoàn toàn khỏi public API).
 #[derive(Debug)]

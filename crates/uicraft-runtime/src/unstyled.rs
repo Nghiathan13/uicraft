@@ -13,11 +13,13 @@ use std::collections::HashMap;
 
 use taffy::prelude::{AvailableSpace, NodeId as TaffyNodeId, Style as TaffyStyle, TaffyTree};
 use uicraft_behaviors::{
-    Effect, FocusVisible, InputEvent, NodeId, Point, Rect, Role, SemanticsNode, SemanticsTree, Size,
+    ComposedPrimitive, Effect, FocusVisible, InputEvent, NodeId, Point, Rect, Role, SemanticsNode,
+    SemanticsTree, Size,
 };
 
 use crate::scene::PaintCx;
 use crate::style::{PartState, PartStateFlags, Style};
+use crate::stylesheet::StyleSheet;
 
 /// Hàm vẽ tùy biến (Render Slot Escape Hatch) nhận `PaintCx`, `Rect` sau layout và `PartState` đã giải.
 pub type CustomRenderFn = Box<dyn FnMut(&mut PaintCx, Rect, &PartState)>;
@@ -422,6 +424,170 @@ impl UnstyledTree {
                 }
             }
         }
+    }
+
+    /// Gắn toàn bộ các slot đang `present == true` của một [`ComposedPrimitive`] vào cây
+    /// (tương đương `createParts` của `vercel-labs/ui`):
+    /// tự ánh xạ quan hệ cha-con theo tên slot, bỏ qua slot `present == false`, bơm `SlotFlags`
+    /// sang `PartStateFlags`, tự sinh Auto-Semantics và nối layout/style từ [`PartsConfig`].
+    pub fn mount_primitive(
+        &mut self,
+        parent: Option<NodeId>,
+        primitive: &dyn ComposedPrimitive,
+        mut parts: PartsConfig<'_>,
+    ) -> Vec<NodeId> {
+        let prim_name = primitive.name();
+        let slots = primitive.slots();
+        let mut mounted_by_key: HashMap<&'static str, (NodeId, bool)> =
+            HashMap::with_capacity(slots.len());
+        let mut mounted_ids = Vec::with_capacity(slots.len());
+
+        for slot in slots {
+            if !slot.present {
+                continue;
+            }
+
+            let binding = parts.slots.remove(slot.key);
+            let (layout, mut renderer) = match binding {
+                Some(b) => (b.layout, b.renderer),
+                None => (TaffyStyle::default(), PartRenderer::None),
+            };
+
+            if matches!(renderer, PartRenderer::None)
+                && let Some(sheet) = parts.sheet
+            {
+                let scoped = format!("{prim_name}.{}", slot.key);
+                if sheet.part_names().any(|n| n == scoped) {
+                    renderer = PartRenderer::Styled(sheet.style(&scoped));
+                } else if sheet.part_names().any(|n| n == slot.key) {
+                    renderer = PartRenderer::Styled(sheet.style(slot.key));
+                }
+            }
+
+            let state = PartState {
+                flags: PartStateFlags::from_bits_truncate(slot.flags.bits()),
+                orientation: None,
+                side: None,
+                progress: slot.progress,
+            };
+
+            let mut spec = PartSpec::new(slot.id)
+                .layout(layout)
+                .z_index(slot.z_index)
+                .interactive(slot.interactive)
+                .text_input(slot.is_text_input)
+                .state(state)
+                .semantics(slot.resolved_semantics());
+            if let Some(text) = slot.text {
+                spec = spec.text(text);
+            }
+            spec.renderer = renderer;
+
+            let (resolved_parent, parent_is_overlay) = match slot.parent_slot {
+                Some(pkey) => match mounted_by_key.get(pkey) {
+                    Some(&(pid, is_ov)) => (Some(pid), is_ov),
+                    None => (parent, false),
+                },
+                None => (parent, false),
+            };
+
+            let is_overlay = if let Some(rect) = slot.overlay_rect {
+                if parent_is_overlay && let Some(pid) = resolved_parent {
+                    self.add_overlay_child(pid, spec, rect);
+                } else {
+                    self.add_overlay(spec, rect);
+                }
+                true
+            } else {
+                self.add_part(resolved_parent, spec);
+                false
+            };
+
+            mounted_by_key.insert(slot.key, (slot.id, is_overlay));
+            mounted_ids.push(slot.id);
+        }
+
+        mounted_ids
+    }
+}
+
+/// Ràng buộc giao diện (layout + renderer) cho 1 slot trong [`PartsConfig`].
+pub struct SlotBinding {
+    pub layout: TaffyStyle,
+    pub renderer: PartRenderer,
+}
+
+impl SlotBinding {
+    pub fn styled(layout: TaffyStyle, style: Style) -> Self {
+        Self {
+            layout,
+            renderer: PartRenderer::Styled(style),
+        }
+    }
+
+    pub fn layout_only(layout: TaffyStyle) -> Self {
+        Self {
+            layout,
+            renderer: PartRenderer::None,
+        }
+    }
+
+    pub fn custom<F>(layout: TaffyStyle, f: F) -> Self
+    where
+        F: FnMut(&mut PaintCx, Rect, &PartState) + 'static,
+    {
+        Self {
+            layout,
+            renderer: PartRenderer::custom(f),
+        }
+    }
+}
+
+/// Bản đồ gắn layout, [`Style`], `render_slot` hoặc [`StyleSheet`] cho từng slot của
+/// [`ComposedPrimitive`] khi gọi [`UnstyledTree::mount_primitive`].
+#[derive(Default)]
+pub struct PartsConfig<'a> {
+    slots: HashMap<&'static str, SlotBinding>,
+    sheet: Option<&'a StyleSheet>,
+}
+
+impl<'a> PartsConfig<'a> {
+    pub fn new() -> Self {
+        Self {
+            slots: HashMap::new(),
+            sheet: None,
+        }
+    }
+
+    /// Gắn [`StyleSheet`] làm nguồn style mặc định cho các slot chưa truyền `.slot(...)` tường minh
+    /// (tìm ưu tiên `<primitive>.<slot>`, fallback `<slot>`).
+    pub fn with_sheet(mut self, sheet: &'a StyleSheet) -> Self {
+        self.sheet = Some(sheet);
+        self
+    }
+
+    pub fn slot(mut self, key: &'static str, layout: TaffyStyle, style: Style) -> Self {
+        self.slots.insert(key, SlotBinding::styled(layout, style));
+        self
+    }
+
+    pub fn slot_layout(mut self, key: &'static str, layout: TaffyStyle) -> Self {
+        self.slots.insert(key, SlotBinding::layout_only(layout));
+        self
+    }
+
+    pub fn slot_style(mut self, key: &'static str, style: Style) -> Self {
+        self.slots
+            .insert(key, SlotBinding::styled(TaffyStyle::default(), style));
+        self
+    }
+
+    pub fn slot_render<F>(mut self, key: &'static str, layout: TaffyStyle, f: F) -> Self
+    where
+        F: FnMut(&mut PaintCx, Rect, &PartState) + 'static,
+    {
+        self.slots.insert(key, SlotBinding::custom(layout, f));
+        self
     }
 }
 

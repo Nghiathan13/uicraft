@@ -46,6 +46,7 @@ self.tree.compute_layout(viewport);
 
 ## Key APIs
 - **Primitives:** `Button::new(id)`, `Switch::new(id, on)`, `TextInput::single_line(id, s, PlatformProfile::WindowsLinux)`, `CodeEditor::new(id, src, PlatformProfile::WindowsLinux)`, `Dialog::new(dlg, backdrop, cancel, ok)`, `Combobox::new_multi`, `DataGrid`.
+- **Custom Composable Primitives:** Use `define_primitive!` (`ComposedPrimitive`, `SlotIds`, `SlotSpec::new(...).present(cond)`) and mount with `tree.mount_primitive(parent, &prim, PartsConfig::new().with_sheet(&sheet).slot(...))`.
 - **Flags (`PartStateFlags`):** `HOVER`, `PRESSED`, `FOCUSED`, `FOCUS_VISIBLE`, `OPEN`, `CHECKED`, `INDETERMINATE`, `SELECTED`, `HIGHLIGHTED`, `DISABLED`, `INVALID`, `READ_ONLY` (`|` combines).
 - **Rich Text / Media / Themes:** `TextRun`, `FontFamily`, `SubpixelMode`, `paint_text_editor`, `paint_virtual_code_lines`; `ImageData::from_rgba8`/`from_alpha_mask`; `StyleHotReloader::new("a.toml"|"a.json")`; `meets_wcag`.
 - **Agent / MCP / CLI:** Wrap `TestHarness` in a local newtype impl `AgentTarget`; use `snapshot`/`query`/`act`, `uicraft::agent::mcp::serve_stdio`, or `uicraft::agent::cli::dispatch_cli_args`.

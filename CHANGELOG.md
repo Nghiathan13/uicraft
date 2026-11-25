@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Declarative Composable Primitives (`define_primitive!` + `PartsConfig` + `UnstyledTree::mount_primitive`):**
+  - Added `uicraft_behaviors::compose` (`ComposedPrimitive`, `SlotIds`, `SlotFlags`, `SlotSpec`, `define_primitive!`) — 0 runtime deps, deterministic slot IDs, conditional `.present(bool)` slots, and auto-semantics.
+  - Added `PartsConfig` / `SlotBinding` and `UnstyledTree::mount_primitive(...)` (`createParts` equivalent) supporting inline `Style`, `StyleSheet` auto-binding (`<primitive>.<slot>` / `<slot>`), and `slot_render` escape hatch.
+  - Added `crates/uicraft/examples/search_field.rs` and E2E test (`composable_primitives.rs`) including `FocusRecovery`, WAI-ARIA 1.2 audit, and `uicraft-agent` interop.
 - **Vercel / `shadcn`-style CLI & Geist Component Registry (`uicraft-cli` + `registry/` Pha C):**
   - Added zero-dependency `uicraft-cli` (`uicraft new`, `uicraft add`, `uicraft list`, `uicraft theme`, `uicraft doctor`) embedding the offline registry via `include_str!`.
   - Added `registry/tokens.rs`, 3 WCAG AAA Geist TOML themes (`geist-dark`, `geist-light`, `high-contrast`), and 10 editable styled recipes (`button`, `input`, `switch`, `badge`, `card`, `dialog`, `tabs`, `select`, `command`, `code-editor`) — keeping all core crates 100% unstyled headless.

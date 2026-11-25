@@ -4,6 +4,7 @@
 pub mod animation;
 pub mod checked;
 pub mod color;
+pub mod compose;
 pub mod cross_dnd;
 pub mod disclosure;
 pub mod dismiss;
@@ -35,6 +36,7 @@ pub mod typeahead;
 pub use animation::{Easing, Spring, SpringConfig, Tween};
 pub use checked::{CheckedState, ToggleBehavior};
 pub use color::{Color2D, HsvColor};
+pub use compose::{ComposedPrimitive, SlotFlags, SlotIds, SlotSpec};
 pub use cross_dnd::{
     ActiveCrossDrag, ContainerDescriptor, ContainerId, CrossContainerDnd, CrossDropOutcome,
     DropPosition, DropTarget, apply_cross_container_transfer, apply_same_container_move,
