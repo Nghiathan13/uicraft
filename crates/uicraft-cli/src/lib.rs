@@ -160,8 +160,7 @@ fn cmd_new(args: &[String]) -> Result<String, String> {
     fs::write(project_dir.join("src/ui/button.rs"), button.source)
         .map_err(|e| format!("write src/ui/button.rs: {e}"))?;
 
-    let ui_mod =
-        "//! Owned UI components installed by `uicraft add`.\n\npub mod button;\npub mod tokens;\n";
+    let ui_mod = "//! Owned UI components installed by `uicraft add`.\n#![allow(dead_code)]\n\npub mod button;\npub mod tokens;\n";
     fs::write(project_dir.join("src/ui/mod.rs"), ui_mod)
         .map_err(|e| format!("write src/ui/mod.rs: {e}"))?;
 
@@ -375,9 +374,17 @@ fn cmd_doctor(args: &[String]) -> Result<String, String> {
 }
 
 fn sync_ui_mod_rs(mod_path: &Path, modules: &[String]) -> Result<(), String> {
-    let existing = fs::read_to_string(mod_path)
-        .unwrap_or_else(|_| "//! Owned UI components installed by `uicraft add`.\n\n".to_string());
+    let existing = fs::read_to_string(mod_path).unwrap_or_else(|_| {
+        "//! Owned UI components installed by `uicraft add`.\n#![allow(dead_code)]\n\n".to_string()
+    });
     let mut lines: Vec<String> = existing.lines().map(String::from).collect();
+    if !lines.iter().any(|l| l.trim() == "#![allow(dead_code)]") {
+        let insert_idx = lines
+            .iter()
+            .take_while(|l| l.trim_start().starts_with("//!"))
+            .count();
+        lines.insert(insert_idx, "#![allow(dead_code)]".to_string());
+    }
     for m in modules {
         let decl = format!("pub mod {m};");
         if !lines.iter().any(|l| l.trim() == decl) {
