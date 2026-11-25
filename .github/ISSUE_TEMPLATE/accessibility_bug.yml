@@ -1,0 +1,54 @@
+name: Accessibility / WAI-ARIA / IME Bug
+description: Report a screen reader, keyboard navigation, focus management, contrast, or IME (Telex/VNI/CJK) issue.
+title: "[A11y]: "
+labels: ["accessibility", "bug"]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Accessibility Category
+      options:
+        - Keyboard Navigation / Focus Trap / FocusVisible
+        - Screen Reader / AccessKit / SemanticsTree
+        - WAI-ARIA APG Conformance (`audit_semantics_tree`)
+        - IME / Preedit / Candidate Window (Telex, VNI, CJK)
+        - High Contrast / Reduced Motion (`UserPreferences`)
+    validations:
+      required: true
+
+  - type: input
+    id: primitive
+    attributes:
+      label: Affected Primitive or Behavior
+      placeholder: "e.g. Combobox, Dialog, CodeEditor, TextInput"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: assistive_tech
+    attributes:
+      label: Assistive Technology / IME Used
+      options:
+        - None (keyboard only)
+        - VoiceOver (macOS)
+        - NVDA / Narrator / JAWS (Windows)
+        - Orca / AT-SPI (Linux)
+        - IBus / Fcitx5 (Linux IME)
+        - macOS / Windows Native IME
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_vs_actual
+    attributes:
+      label: Expected vs Actual Behavior
+      description: Describe the expected WAI-ARIA / keyboard / IME behavior and what actually occurred.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction Steps
+    validations:
+      required: true

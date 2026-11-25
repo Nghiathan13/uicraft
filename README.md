@@ -2,7 +2,7 @@
 
 **UICraft** is an **unstyled headless, AI-native, GPU/CPU exact-damage** UI framework written in pure **Native Rust**, inspired by **Reka UI / Radix / React Aria** and **Vercel's AI-first DX**:
 
-> UICraft handles **100% of the hard invisible foundations** — 30 Sans-I/O Behaviors, 52 Headless Primitives (29/29 WAI-ARIA APG + Reka/Ark/React Aria + `CodeEditor`), B-Tree `Rope` (100k+ lines), Taffy Layout, Z-order Hit-Testing, `FocusVisible`, 100% Auto-Semantics, Dual GPU (`wgpu 30`) + CPU (`tiny-skia`) with **100.00% Exact Pixel Damage**, Subpixel LCD AA Rich Text + Color Emoji, `ImageAtlas`, Live JSON/TOML Style Hot-Reload, and an AI Agent Bridge (`snapshot`/`query`/`act` + MCP/CLI) — while leaving **100% of visual styling and design freedom to you** (zero hardcoded themes in core crates).
+> UICraft handles **100% of the hard invisible foundations** — 33 Sans-I/O Behaviors, 57 Headless Primitives (29/29 WAI-ARIA APG + Reka/Ark/React Aria + `CodeEditor` + `Field`/`SegmentedControl`/`Avatar`/`Separator`/`Timeline`), declarative `define_primitive!` + `mount_primitive`, B-Tree `Rope` (100k+ lines), Taffy Layout, Z-order Hit-Testing, `FocusVisible`, 100% Auto-Semantics, Dual GPU (`wgpu 30`) + CPU (`tiny-skia`) with **100.00% Exact Pixel Damage**, Subpixel LCD AA Rich Text + Color Emoji, `ImageAtlas`, Live JSON/TOML Style Hot-Reload, OS Bridge (`OsClipboard`, `EventProxy`, `ThemeChanged`, `FileStorage`, `FileDrop`), `uicraft-cli` + Geist `registry/`, and an AI Agent Bridge (`snapshot`/`observe`/`query`/`act` + MCP/CLI) — while leaving **100% of visual styling and design freedom to you** (zero hardcoded themes in core crates).
 
 ---
 
@@ -112,12 +112,15 @@ fn main() {
 
 ---
 
-## Documentation & Reports
+## Documentation & Governance
 
-- [docs/SKILL.md](docs/SKILL.md) — **Compact Agent Skill (< 1,000 tokens)** for AI Coding Agents
+- [AGENTS.md](AGENTS.md) & [CLAUDE.md](CLAUDE.md) — Engineering guide and invariants for AI Coding Agents
+- [.agents/skills/uicraft/SKILL.md](.agents/skills/uicraft/SKILL.md) ([docs/SKILL.md](docs/SKILL.md)) — **Compact Agent Skill (< 1,000 tokens)** + [skills.sh.json](skills.sh.json)
 - [docs/llms.txt](docs/llms.txt) — Concise LLM index of crates, APIs, and docs
 - [ROADMAP.md](ROADMAP.md) — Complete engineering roadmap (Waves 1–8)
 - [CHANGELOG.md](CHANGELOG.md) — Release & milestone history
+- [size-budget.json](size-budget.json) — Automated dependency, `SKILL.md`, API boundary, and CLI binary size budgets
+- [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - [docs/benchmarks-text-vs-gpui.md](docs/benchmarks-text-vs-gpui.md) — 100k-line Rich Text / Rope Editor benchmark vs GPUI (`4.0×–14.4×` faster typing & caret blink)
 - [docs/benchmarks-frameworks.md](docs/benchmarks-frameworks.md) — Framework comparison (`UICraft` vs `egui` vs `gpui`)
 - [docs/benchmarks-agent.md](docs/benchmarks-agent.md) — AI Agent token efficiency & Live E2E test report

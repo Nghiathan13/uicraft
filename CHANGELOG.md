@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Engineering Budgets, Community Governance & GitHub Issue/PR Forms (Mục D):**
+  - Added `size-budget.json` and `scripts/check_budget.py` (enforced in CI) guarding crate runtime dependency counts, `SKILL.md` word/byte/mirror parity, 0% `winit` public API leakage, and `uicraft` release binary size.
+  - Added `CONTRIBUTING.md`, `SECURITY.md` (covering AI Agent Guardrail bypasses), and `CODE_OF_CONDUCT.md` (Contributor Covenant v2.1).
+  - Added GitHub YAML Issue Forms (`.github/ISSUE_TEMPLATE/{config,bug_report,feature_request,accessibility_bug,performance_regression}.yml`) and `.github/PULL_REQUEST_TEMPLATE.md`.
 - **Foundation Behaviors & Everyday Primitives (Mục C — 33 Behaviors · 57 Primitives):**
   - Added 3 zero-dependency foundation behaviors in `uicraft-behaviors`: `preferences` (`UserPreferences`, `ColorScheme`, `ContrastPreference`, `MotionPreference`, `effective_duration_ms`), `storage` (`UiStorage`, `StorageValue`, `MemoryStorage`), and `canvas` (`CanvasViewport` 2D pan/zoom-around-cursor/fit-bounds).
   - Added 5 unstyled headless primitives with 100% Auto-Semantics in `uicraft-primitives`: `Field`, `SegmentedControl`, `Avatar`, `Separator`, and `Timeline`.

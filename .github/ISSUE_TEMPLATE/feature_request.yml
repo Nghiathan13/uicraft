@@ -1,0 +1,46 @@
+name: Feature / Primitive Request
+description: Propose a new behavior, headless primitive, runtime capability, or Geist registry recipe.
+title: "[Feature]: "
+labels: ["enhancement", "triage"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Target Layer
+      options:
+        - Layer 2 — uicraft-behaviors (0-dep Sans-I/O behavior)
+        - Layer 3 — uicraft-primitives (headless WAI-ARIA primitive)
+        - Layer 1/4 — uicraft-runtime (renderer, text, OS bridge, UnstyledTree)
+        - AI Agent — uicraft-agent (MCP, CLI, observe, guardrails)
+        - DX — uicraft-cli / registry Geist recipe
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement & Motivation
+      description: What real-world UI workflow is hard or missing today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed API or Behavior
+      description: Sketch the desired Rust API, `InputEvent` / `Effect` contract, or CLI workflow.
+      render: rust
+    validations:
+      required: true
+
+  - type: input
+    id: aria_ref
+    attributes:
+      label: WAI-ARIA APG / Reference Link (Optional)
+      placeholder: "e.g. https://www.w3.org/WAI/ARIA/apg/patterns/..."
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: Could this be composed today using `define_primitive!` + existing behaviors?

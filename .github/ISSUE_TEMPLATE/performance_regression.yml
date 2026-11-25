@@ -1,0 +1,41 @@
+name: Performance / Pixel Damage Regression
+description: Report frame-time regressions, excessive pixel damage area, memory growth, or text shaping bottlenecks.
+title: "[Perf]: "
+labels: ["performance", "triage"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Performance Area
+      options:
+        - Exact Pixel Damage (unexpected full redraw or oversized damage rect)
+        - GPU Renderer (wgpu / SDF shader / atlas)
+        - CPU Software Renderer (tiny-skia / softbuffer)
+        - Text Shaping / LineLayoutCache / Rope CodeEditor
+        - Layout (Taffy / UnstyledTree)
+        - Memory / Allocation / Binary Size
+    validations:
+      required: true
+
+  - type: textarea
+    id: scenario
+    attributes:
+      label: Scenario & Workload
+      description: Window resolution, HiDPI scale, document/item count (e.g. 100k lines), and interaction being measured.
+    validations:
+      required: true
+
+  - type: textarea
+    id: measurements
+    attributes:
+      label: Measurements / Benchmark Output
+      description: Paste timing (µs/ms), damage area ratio, RSS memory, or `benchmarks/compare-frameworks` output.
+      render: shell
+    validations:
+      required: true
+
+  - type: input
+    id: hardware
+    attributes:
+      label: Hardware & OS
+      placeholder: "e.g. Ryzen 7 / Radeon RADV / Ubuntu 24.04 (Wayland)"

@@ -1,0 +1,46 @@
+{
+  "crate_runtime_deps": {
+    "uicraft-behaviors": {
+      "max": 0,
+      "allowed": []
+    },
+    "uicraft-cli": {
+      "max": 0,
+      "allowed": []
+    },
+    "uicraft-primitives": {
+      "max": 1,
+      "allowed": ["uicraft-behaviors"]
+    },
+    "uicraft-agent": {
+      "max": 3,
+      "allowed": ["uicraft-behaviors", "serde", "serde_json"]
+    }
+  },
+  "skill_md": {
+    "paths": [
+      "docs/SKILL.md",
+      ".agents/skills/uicraft/SKILL.md"
+    ],
+    "require_identical": true,
+    "max_words": 500,
+    "max_bytes": 5200
+  },
+  "public_api_guards": {
+    "forbid_patterns": [
+      {
+        "file": "crates/uicraft-runtime/src/lib.rs",
+        "pattern": "pub use winit",
+        "reason": "Never leak winit types into the public API of uicraft-runtime"
+      },
+      {
+        "file": "crates/uicraft/src/lib.rs",
+        "pattern": "pub use winit",
+        "reason": "Never leak winit types into the public API of uicraft"
+      }
+    ]
+  },
+  "binary_size_bytes": {
+    "uicraft_cli_release_max": 4194304
+  }
+}

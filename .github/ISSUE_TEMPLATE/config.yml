@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability (Private Report)
+    url: https://github.com/Nghiathan13/uicraft/security/advisories/new
+    about: Please report security issues or AI Agent Guardrail bypasses privately instead of opening a public issue.
+  - name: Contributing Guide & Architecture Invariants
+    url: https://github.com/Nghiathan13/uicraft/blob/main/CONTRIBUTING.md
+    about: Read architecture rules, local setup, and quality gate commands before opening a PR.
