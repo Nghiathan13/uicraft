@@ -11,7 +11,12 @@
 - `crates/uicraft-cli`: Zero-dependency CLI (`uicraft new`, `uicraft add`, `uicraft list`, `uicraft theme`, `uicraft doctor`) embedding 10 Geist styled recipes and 3 WCAG AAA TOML themes from `registry/`.
 
 ## Agent & Engineering Docs
-- `docs/SKILL.md`: Compact coding-agent skill (< 1,000 tokens).
+- `.agents/skills/uicraft/SKILL.md` (`docs/SKILL.md`): Compact coding-agent router skill (< 1,000 tokens).
+- `.agents/skills/uicraft/references/build-interface.md`: Exact verified signature table for all 57 primitives & styling rules.
+- `.agents/skills/uicraft/references/create-component.md`: `define_primitive!` + `mount_primitive` + 33 behaviors catalog.
+- `.agents/skills/uicraft/references/agent-ready.md`: `AgentTarget`, incremental `observe` deltas, 4 Guardrails, MCP & CLI.
+- `.agents/skills/uicraft/references/testing.md`: Headless `TestHarness`, WAI-ARIA 1.2 audit & verification gate.
+- `AGENTS.md` / `CLAUDE.md`: Workspace invariants and contributor guide for AI coding agents.
 - `README.md`: Overview, architecture, quick start, and commands.
 - `ROADMAP.md`: Wave 1–8 engineering roadmap and completion records.
 - `CHANGELOG.md`: Milestone & version history.

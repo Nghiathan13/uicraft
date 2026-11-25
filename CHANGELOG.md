@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Progressive-Disclosure Coding-Agent Skill Pack (`.agents/skills/uicraft/references/`):**
+  - Refactored `SKILL.md` into a concise decision-tree router (`< 400 words`) with anti-hallucination API rules.
+  - Added 4 verified reference guides: `build-interface.md` (machine-verified signature table for all 57 primitives), `create-component.md` (`define_primitive!` + 33 behaviors), `agent-ready.md` (`observe` + Guardrails + MCP/CLI), and `testing.md` (`TestHarness` + WAI-ARIA audit).
 - **Engineering Budgets, Community Governance & GitHub Issue/PR Forms (Mục D):**
   - Added `size-budget.json` and `scripts/check_budget.py` (enforced in CI) guarding crate runtime dependency counts, `SKILL.md` word/byte/mirror parity, 0% `winit` public API leakage, and `uicraft` release binary size.
   - Dual-licensed workspace under `MIT OR Apache-2.0` (`LICENSE-MIT` + `LICENSE-APACHE`).
