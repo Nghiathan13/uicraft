@@ -8,6 +8,9 @@ use std::collections::HashSet;
 
 pub mod cli;
 pub mod mcp;
+pub mod observe;
+
+pub use observe::{AgentObserver, ComponentDelta, SnapshotDelta, diff_snapshots};
 
 use serde::{Deserialize, Serialize};
 use uicraft_behaviors::{

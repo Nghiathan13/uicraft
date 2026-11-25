@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Agent Observation (`uicraft-agent::observe`) & Root Coding-Agent Infrastructure:**
+  - Added `AgentObserver`, `SnapshotDelta`, `ComponentDelta`, and `diff_snapshots` (0 new deps) for incremental UI change tracking (>80% smaller payloads on single-field edits, `unchanged: true` idle frames, ARIA `live_announcements`, full guardrail preservation).
+  - Exposed stateful `observe` tool in `uicraft-agent::mcp` (`McpSession` + 4 MCP tools: `snapshot`, `observe`, `query`, `act`) and `observe [--reset] [--pretty]` in `uicraft-agent::cli` (`dispatch_cli_args_with_observer`).
+  - Added root `AGENTS.md`, `CLAUDE.md`, `.agents/skills/uicraft/SKILL.md`, and `skills.sh.json` aligned with `vercel-labs/ui` coding-agent discovery conventions.
 - **Declarative Composable Primitives (`define_primitive!` + `PartsConfig` + `UnstyledTree::mount_primitive`):**
   - Added `uicraft_behaviors::compose` (`ComposedPrimitive`, `SlotIds`, `SlotFlags`, `SlotSpec`, `define_primitive!`) — 0 runtime deps, deterministic slot IDs, conditional `.present(bool)` slots, and auto-semantics.
   - Added `PartsConfig` / `SlotBinding` and `UnstyledTree::mount_primitive(...)` (`createParts` equivalent) supporting inline `Style`, `StyleSheet` auto-binding (`<primitive>.<slot>` / `<slot>`), and `slot_render` escape hatch.

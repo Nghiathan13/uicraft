@@ -1,7 +1,8 @@
 //! **MCP Bridge (Model Context Protocol — JSON-RPC 2.0 over `stdio`)** bọc mỏng quanh `uicraft-agent`.
 //!
-//! 0 dependency mới (chỉ dùng `serde_json` sẵn có). Expose đúng 3 tool chuẩn:
+//! 0 dependency mới (chỉ dùng `serde_json` sẵn có). Expose đúng 4 tool chuẩn:
 //! - `snapshot` — chụp cây component gọn nhẹ (ẩn `off_limits`, che `secret`).
+//! - `observe` — quan sát thay đổi UI dạng delta siêu tiết kiệm token (lần đầu trả full, các lần sau chỉ trả diff hoặc `unchanged: true`).
 //! - `query` — lọc theo `role`, `text`, `only_enabled`.
 //! - `act` — thực thi hành động qua `ref` kèm Guardrails (`confirm`, `disabled`, `off_limits`).
 //!
@@ -12,14 +13,50 @@ use std::io::{self, BufRead, Write};
 
 use serde_json::{Value, json};
 
-use crate::{ActStep, AgentQuery, AgentTarget, act, parse_role_name, query, snapshot};
+use crate::{
+    ActStep, AgentObserver, AgentQuery, AgentTarget, act, parse_role_name, query, snapshot,
+};
 
 /// Phiên bản giao thức MCP mặc định được thương lượng trong `initialize`.
 pub const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
 
-/// Xử lý 1 dòng JSON-RPC 2.0 MCP.
+/// Phiên làm việc MCP giữ trạng thái [`AgentObserver`] để tool `observe` trả về delta chính xác
+/// xuyên suốt nhiều lượt gọi JSON-RPC.
+#[derive(Debug, Default)]
+pub struct McpSession {
+    observer: AgentObserver,
+}
+
+impl McpSession {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn observer(&self) -> &AgentObserver {
+        &self.observer
+    }
+
+    /// Xử lý 1 dòng JSON-RPC 2.0 MCP trong phiên làm việc (hỗ trợ stateful `observe`).
+    pub fn handle_json_rpc_line<T: AgentTarget>(
+        &mut self,
+        target: &mut T,
+        line: &str,
+    ) -> Option<String> {
+        handle_json_rpc_line_inner(target, Some(&mut self.observer), line)
+    }
+}
+
+/// Xử lý 1 dòng JSON-RPC 2.0 MCP (stateless).
 /// Trả về `Some(json_response)` cho request có `id`, hoặc `None` cho notification (vd `notifications/initialized`).
 pub fn handle_json_rpc_line<T: AgentTarget>(target: &mut T, line: &str) -> Option<String> {
+    handle_json_rpc_line_inner(target, None, line)
+}
+
+fn handle_json_rpc_line_inner<T: AgentTarget>(
+    target: &mut T,
+    observer: Option<&mut AgentObserver>,
+    line: &str,
+) -> Option<String> {
     let trimmed = line.trim();
     if trimmed.is_empty() {
         return None;
@@ -63,7 +100,7 @@ pub fn handle_json_rpc_line<T: AgentTarget>(target: &mut T, line: &str) -> Optio
         }
         "ping" => Some(ok_response(req_id, json!({}))),
         "tools/list" => Some(ok_response(req_id, json!({ "tools": tool_definitions() }))),
-        "tools/call" => Some(handle_tools_call(target, req_id, &params)),
+        "tools/call" => Some(handle_tools_call(target, observer, req_id, &params)),
         other => Some(error_response(
             req_id,
             -32601,
@@ -79,9 +116,10 @@ where
     R: BufRead,
     W: Write,
 {
+    let mut session = McpSession::new();
     for line in reader.lines() {
         let line = line?;
-        if let Some(reply) = handle_json_rpc_line(target, &line) {
+        if let Some(reply) = session.handle_json_rpc_line(target, &line) {
             writeln!(writer, "{reply}")?;
             writer.flush()?;
         }
@@ -96,7 +134,12 @@ pub fn serve_stdio<T: AgentTarget>(target: &mut T) -> io::Result<()> {
     serve_reader_writer(target, stdin.lock(), stdout.lock())
 }
 
-fn handle_tools_call<T: AgentTarget>(target: &mut T, req_id: Value, params: &Value) -> String {
+fn handle_tools_call<T: AgentTarget>(
+    target: &mut T,
+    observer: Option<&mut AgentObserver>,
+    req_id: Value,
+    params: &Value,
+) -> String {
     let Some(tool_name) = params.get("name").and_then(Value::as_str) else {
         return error_response(req_id, -32602, "Missing `params.name`");
     };
@@ -110,6 +153,18 @@ fn handle_tools_call<T: AgentTarget>(target: &mut T, req_id: Value, params: &Val
             Ok(snap) => ok_response(req_id, tool_text_result(snap.to_json_compact(), false)),
             Err(e) => ok_response(req_id, tool_text_result(e.to_string(), true)),
         },
+        "observe" => {
+            let reset = args.get("reset").and_then(Value::as_bool).unwrap_or(false);
+            let mut ephemeral = AgentObserver::new();
+            let obs = observer.unwrap_or(&mut ephemeral);
+            if reset {
+                obs.reset();
+            }
+            match obs.observe(target) {
+                Ok(delta) => ok_response(req_id, tool_text_result(delta.to_json_compact(), false)),
+                Err(e) => ok_response(req_id, tool_text_result(e.to_string(), true)),
+            }
+        }
         "query" => {
             let role = match args.get("role").and_then(Value::as_str) {
                 Some(r) => match parse_role_name(r) {
@@ -200,6 +255,16 @@ fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {}
+            }
+        },
+        {
+            "name": "observe",
+            "description": "Observe incremental UI changes since the last observation (first call returns full baseline; subsequent calls return only added/removed/updated deltas or unchanged:true).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "reset": { "type": "boolean", "description": "Reset baseline and return a fresh full snapshot." }
+                }
             }
         },
         {

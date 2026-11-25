@@ -101,7 +101,7 @@ fn mcp_stdio_bridge_handles_handshake_tools_and_guardrails() {
         "uicraft-agent-mcp"
     );
     assert_eq!(lines[1]["id"], 2);
-    assert_eq!(lines[2]["result"]["tools"].as_array().unwrap().len(), 3);
+    assert_eq!(lines[2]["result"]["tools"].as_array().unwrap().len(), 4);
 
     // Snapshot che secret & ẩn off_limits
     let snap_txt = lines[3]["result"]["content"][0]["text"].as_str().unwrap();

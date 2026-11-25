@@ -2,19 +2,32 @@
 //!
 //! Các lệnh chuẩn hóa:
 //! - `snapshot [--pretty]`
+//! - `observe [--reset] [--pretty]`
 //! - `query [--role <role>] [--text <substr>] [--enabled]`
 //! - `act <ref> click|focus|increment|decrement [--confirm]`
 //! - `act <ref> set-value <f64> [--confirm]`
 //! - `act <ref> set-text <text> [--confirm]`
 //! - `act-json '<ActStep JSON>'`
 
-use crate::{ActStep, AgentAction, AgentQuery, AgentTarget, act, parse_role_name, query, snapshot};
+use crate::{
+    ActStep, AgentAction, AgentObserver, AgentQuery, AgentTarget, act, parse_role_name, query,
+    snapshot,
+};
 
-/// Phân tích & thực thi 1 lệnh CLI trên bất kỳ [`AgentTarget`] nào, trả về chuỗi JSON chuẩn.
+/// Phân tích & thực thi 1 lệnh CLI trên bất kỳ [`AgentTarget`] nào (stateless), trả về chuỗi JSON chuẩn.
 pub fn dispatch_cli_args<T: AgentTarget>(target: &mut T, args: &[&str]) -> Result<String, String> {
+    dispatch_cli_args_with_observer(target, None, args)
+}
+
+/// Phân tích & thực thi 1 lệnh CLI kèm [`AgentObserver`] để hỗ trợ `observe [--reset] [--pretty]` dạng delta.
+pub fn dispatch_cli_args_with_observer<T: AgentTarget>(
+    target: &mut T,
+    observer: Option<&mut AgentObserver>,
+    args: &[&str],
+) -> Result<String, String> {
     let Some((&cmd, rest)) = args.split_first() else {
         return Err(
-            "Usage: snapshot [--pretty] | query [--role R] [--text T] [--enabled] | act <ref> <op> [...] | act-json <json>"
+            "Usage: snapshot [--pretty] | observe [--reset] [--pretty] | query [--role R] [--text T] [--enabled] | act <ref> <op> [...] | act-json <json>"
                 .to_string(),
         );
     };
@@ -27,6 +40,21 @@ pub fn dispatch_cli_args<T: AgentTarget>(target: &mut T, args: &[&str]) -> Resul
                 snap.to_json_pretty()
             } else {
                 snap.to_json_compact()
+            })
+        }
+        "observe" => {
+            let pretty = rest.contains(&"--pretty");
+            let reset = rest.contains(&"--reset");
+            let mut ephemeral = AgentObserver::new();
+            let obs = observer.unwrap_or(&mut ephemeral);
+            if reset {
+                obs.reset();
+            }
+            let delta = obs.observe(target).map_err(|e| e.to_string())?;
+            Ok(if pretty {
+                delta.to_json_pretty()
+            } else {
+                delta.to_json_compact()
             })
         }
         "query" => {

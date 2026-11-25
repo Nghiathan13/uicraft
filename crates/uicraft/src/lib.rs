@@ -137,7 +137,8 @@ pub mod prelude {
 
     #[cfg(feature = "agent")]
     pub use uicraft_agent::{
-        ActOutcome, AgentAction, AgentComponent, AgentQuery, AgentRange, AgentSnapshot,
-        AgentTarget, act, query, snapshot, snapshot_tree,
+        ActOutcome, ActStep, AgentAction, AgentComponent, AgentObserver, AgentQuery, AgentRange,
+        AgentSnapshot, AgentTarget, ComponentDelta, SnapshotDelta, act, diff_snapshots, query,
+        snapshot, snapshot_tree,
     };
 }
