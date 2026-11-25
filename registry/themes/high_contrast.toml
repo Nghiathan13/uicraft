@@ -1,0 +1,87 @@
+# UICraft Registry Theme — High Contrast AAA (WCAG 2.2 AAA >= 7:1 contrast)
+name = "High Contrast AAA"
+
+[tokens]
+canvas = "#000000"
+surface = "#0a0a0a"
+surface_elevated = "#141414"
+surface_hover = "#262626"
+border = "#ffffff"
+border_strong = "#ffffff"
+fg = "#ffffff"
+fg_muted = "#e5e5e5"
+primary_bg = "#ffffff"
+primary_fg = "#000000"
+primary_hover = "#d4d4d4"
+accent = "#38bdf8"
+success = "#4ade80"
+warning = "#facc15"
+danger = "#f87171"
+ring = "#38bdf8"
+radius_card = 6
+radius_ctrl = 6
+
+[parts.card.base]
+bg = "$surface"
+border_width = 2
+border_color = "$border"
+radius = "$radius_card"
+
+[parts.button.base]
+bg = "$primary_bg"
+border_width = 2
+border_color = "$border"
+radius = "$radius_ctrl"
+text_color = "$primary_fg"
+font_size = 15
+font_bold = true
+text_align = "center"
+
+[parts.button.when.hover]
+bg = "$primary_hover"
+
+[parts.button.when.focus-visible]
+focus_ring_width = 3
+focus_ring_offset = 2
+focus_ring_color = "$ring"
+
+[parts.input.base]
+bg = "$surface_elevated"
+border_width = 2
+border_color = "$border"
+radius = "$radius_ctrl"
+text_color = "$fg"
+font_size = 15
+text_align = "left"
+clip_rounded = true
+
+[parts.input.when.focus-visible]
+border_color = "$ring"
+focus_ring_width = 3
+focus_ring_offset = 2
+focus_ring_color = "$ring"
+
+[parts.switch.base]
+bg = "$surface_elevated"
+border_width = 2
+border_color = "$border"
+radius = "$radius_ctrl"
+text_color = "$fg"
+font_size = 14
+font_bold = true
+
+[parts.switch.when.checked]
+bg = "$success"
+border_color = "$success"
+text_color = "#000000"
+
+[parts.switch.when.focus-visible]
+focus_ring_width = 3
+focus_ring_offset = 2
+focus_ring_color = "$ring"
+
+[parts.dialog.base]
+bg = "$surface"
+border_width = 2
+border_color = "$border"
+radius = 8

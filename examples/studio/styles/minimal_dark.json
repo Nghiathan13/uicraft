@@ -1,0 +1,105 @@
+{
+  "name": "Minimal Dark",
+  "tokens": {
+    "canvas": "#0b1120",
+    "surface": "#111827",
+    "surface_hover": "#1f2937",
+    "border": "#334155",
+    "fg": "#f8fafc",
+    "fg_muted": "#94a3b8",
+    "accent": "#3b82f6",
+    "accent_hover": "#2563eb",
+    "success": "#10b981",
+    "ring": "#38bdf8",
+    "radius_card": 14,
+    "radius_ctrl": 8
+  },
+  "parts": {
+    "card": {
+      "base": {
+        "bg": "$surface",
+        "border_width": 1,
+        "border_color": "$border",
+        "radius": "$radius_card",
+        "shadow_blur": 14,
+        "shadow_x": 0,
+        "shadow_y": 6,
+        "shadow_color": "#00000080"
+      }
+    },
+    "button": {
+      "base": {
+        "bg": "$accent",
+        "radius": "$radius_ctrl",
+        "text_color": "#ffffff",
+        "font_size": 14,
+        "font_bold": true,
+        "text_align": "center"
+      },
+      "when": {
+        "hover": { "bg": "$accent_hover" },
+        "pressed": { "bg": "#1d4ed8" },
+        "focus-visible": {
+          "focus_ring_width": 2,
+          "focus_ring_offset": 3,
+          "focus_ring_color": "$ring"
+        }
+      }
+    },
+    "switch": {
+      "base": {
+        "bg": "$surface_hover",
+        "border_width": 1,
+        "border_color": "$border",
+        "radius": 999,
+        "text_color": "$fg",
+        "font_size": 13,
+        "font_bold": true
+      },
+      "when": {
+        "checked": {
+          "bg": "$success",
+          "border_color": "$success",
+          "text_color": "#052e16"
+        },
+        "focus-visible": {
+          "focus_ring_width": 2,
+          "focus_ring_offset": 2,
+          "focus_ring_color": "$ring"
+        }
+      }
+    },
+    "input": {
+      "base": {
+        "bg": "#0f172a",
+        "border_width": 1,
+        "border_color": "$border",
+        "radius": "$radius_ctrl",
+        "text_color": "$fg",
+        "font_size": 14,
+        "text_align": "left",
+        "clip_rounded": true
+      },
+      "when": {
+        "focus-visible": {
+          "border_color": "$ring",
+          "focus_ring_width": 2,
+          "focus_ring_offset": 2,
+          "focus_ring_color": "$ring"
+        }
+      }
+    },
+    "dialog": {
+      "base": {
+        "bg": "#0f172a",
+        "border_width": 1,
+        "border_color": "$border",
+        "radius": 16,
+        "shadow_blur": 20,
+        "shadow_x": 0,
+        "shadow_y": 10,
+        "shadow_color": "#000000b0"
+      }
+    }
+  }
+}

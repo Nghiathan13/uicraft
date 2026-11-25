@@ -1,0 +1,151 @@
+# UICraft
+
+**UICraft** is an **unstyled headless, AI-native, GPU/CPU exact-damage** UI framework written in pure **Native Rust**, inspired by **Reka UI / Radix / React Aria** and **Vercel's AI-first DX**:
+
+> UICraft handles **100% of the hard invisible foundations** — 30 Sans-I/O Behaviors, 52 Headless Primitives (29/29 WAI-ARIA APG + Reka/Ark/React Aria + `CodeEditor`), B-Tree `Rope` (100k+ lines), Taffy Layout, Z-order Hit-Testing, `FocusVisible`, 100% Auto-Semantics, Dual GPU (`wgpu 30`) + CPU (`tiny-skia`) with **100.00% Exact Pixel Damage**, Subpixel LCD AA Rich Text + Color Emoji, `ImageAtlas`, Live JSON/TOML Style Hot-Reload, and an AI Agent Bridge (`snapshot`/`query`/`act` + MCP/CLI) — while leaving **100% of visual styling and design freedom to you** (zero hardcoded themes in core crates).
+
+---
+
+## Architecture
+
+```text
+           examples/studio  (Flagship Studio: 48 Tabs · 52 Primitives · 3 Live Themes)
+           examples/*       (Minimal Examples: hello, counter, form, code_editor)
+                                         │
+                                         ▼
+                                   crates/uicraft
+                        (Umbrella Facade · uicraft::prelude::*)
+                    ┌────────────────────┼────────────────────┐
+                    ▼                    ▼                    ▼
+           uicraft-primitives     uicraft-runtime       uicraft-agent
+          (52 Headless Parts)  (GPU+CPU & UnstyledTree) (MCP/CLI/Guardrails)
+                    │                    │                    │
+                    └────────────────────┼────────────────────┘
+                                         ▼
+                                 uicraft-behaviors
+                   (30 Modules · Rope · 0 runtime deps · Sans-I/O)
+```
+
+| Crate | Docs | Role | Core Dependencies |
+| :--- | :--- | :--- | :--- |
+| **`crates/uicraft`** | [README](crates/uicraft/README.md) | **Umbrella Facade:** Single entry point (`uicraft::prelude::*`) with feature flags (`primitives`, `runtime`, `agent`, `gpu`, `software`). | Re-exports below |
+| **`crates/uicraft-behaviors`** | [README](crates/uicraft-behaviors/README.md) | **Layer 2:** 30 atomic interaction behaviors, B-Tree `Rope`, UAX #29 graphemes, `TapGesture`, `Tween`/`Spring`, `SemanticsTree` & WAI-ARIA 1.2 Linter (`audit_semantics_tree`). | **0 runtime deps** |
+| **`crates/uicraft-primitives`** | [README](crates/uicraft-primitives/README.md) | **Layer 3 (Headless):** 52 unstyled primitives achieving **29/29 WAI-ARIA APG** + **100% Auto-Semantics** (including `DataGrid` 100k+ rows, `Combobox`, `DateRangePicker`, `KanbanBoard`, and `CodeEditor` with multi-cursor & syntax highlighting). | Only `uicraft-behaviors` |
+| **`crates/uicraft-runtime`** | [README](crates/uicraft-runtime/README.md) | **Layer 1 + Layer 4:** Dual **GPU (`wgpu 30`) + CPU (`tiny-skia` + `softbuffer`)** 100.00% Exact Pixel Damage, Rich Text + Subpixel LCD AA + Color Emoji, Per-Line Layout Cache, `ImageAtlas`, `UnstyledTree`, `Style::when`, `StyleHotReloader` (JSON/TOML), WCAG 2.2 contrast & `TestHarness`. | `uicraft-behaviors`, `winit`, `taffy`, `cosmic-text`, `accesskit`, `wgpu`*, `tiny-skia`* |
+| **`crates/uicraft-agent`** | [README](crates/uicraft-agent/README.md) | **AI Agent Bridge:** `snapshot`, `query`, `act` + Guardrails (`secret`, `off_limits`, `confirm`) + MCP stdio server + CLI dispatcher (**66.4–66.9%** fewer tokens vs raw tree). | `uicraft-behaviors`, `serde`, `serde_json` |
+| **`crates/uicraft-cli`** | [README](crates/uicraft-cli/README.md) | **CLI & Component Registry:** `uicraft new`, `uicraft add`, `uicraft theme`, `uicraft list`, `uicraft doctor` — copies editable Geist recipes from [`registry/`](registry/) into your app's `src/ui/` (*own your code*). | **0 runtime deps** |
+
+*\*`gpu` and `software` are independent Cargo feature flags on `uicraft` / `uicraft-runtime`.*
+
+---
+
+## Core Design Principles
+
+1. **Zero-Dependency Behavior Core (`uicraft-behaviors`):** Completely independent of OS, `winit`, `accesskit`, and renderers; instant deterministic unit tests & `proptest` fuzzing.
+2. **Pure Sans-I/O (`InputEvent → State → Vec<Effect>`):** No nested callback spaghetti; all side effects (`SetFocus`, `CapturePointer`, `ScheduleTimer`, `SetImeCursorArea`, `RequestRedraw`...) are returned as data.
+3. **Virtual Clock (`Timestamp`):** Zero `Instant::now()` calls in Layer 2/3 — every timeout, caret blink, `Tween`, and `Spring` is deterministically testable in `0.00s`.
+4. **One `SemanticsTree`, Two Consumers:** Feeds OS Screen Readers via **`AccessKit`** and AI Agents via **`uicraft-agent`** simultaneously.
+5. **Unstyled Headless (Reka UI / shadcn ethos):** Zero hardcoded colors or themes in core crates; style freely with `Style::when`, live hot-reloadable JSON/TOML stylesheets, or `render_slot`.
+
+---
+
+## Quick Start
+
+```rust
+use uicraft::prelude::*;
+
+struct HelloApp {
+    tree: UnstyledTree,
+    hovered: Option<NodeId>,
+}
+
+impl App for HelloApp {
+    fn on_event(&mut self, event: InputEvent, cx: &mut RuntimeCx) {
+        if let InputEvent::PointerMoved { target, .. } = event {
+            self.hovered = target;
+        }
+        cx.apply_effects(&self.tree.on_input_event(&event));
+    }
+    fn layout(&mut self, viewport: Size) {
+        let root = taffy::Style {
+            flex_direction: taffy::FlexDirection::Column,
+            padding: taffy::Rect::length(32.0),
+            size: taffy::Size {
+                width: taffy::Dimension::length(viewport.width as f32),
+                height: taffy::Dimension::length(viewport.height as f32),
+            },
+            ..Default::default()
+        };
+        self.tree.begin_frame(root, None);
+        self.tree.add_part(
+            None,
+            PartSpec::new(NodeId(1))
+                .layout(taffy::Style {
+                    size: taffy::Size {
+                        width: taffy::Dimension::length(220.0),
+                        height: taffy::Dimension::length(48.0),
+                    },
+                    ..Default::default()
+                })
+                .text("Hello, UICraft!")
+                .style(Style::new().base(
+                    BoxStyle::new()
+                        .bg(Color::from_rgb8(24, 24, 27))
+                        .border(1.0, Color::from_rgb8(63, 63, 70))
+                        .radius(10.0)
+                        .text(18.0, true, (250, 250, 250)),
+                )),
+        );
+        self.tree.compute_layout(viewport);
+    }
+    fn hit_test(&self, point: Point) -> Option<NodeId> { self.tree.hit_test(point) }
+    fn paint(&mut self, cx: &mut PaintCx<'_>) { self.tree.paint(cx, self.hovered); }
+}
+
+fn main() {
+    uicraft::run(
+        WindowConfig::default(),
+        HelloApp { tree: UnstyledTree::new(NodeId(0), "Hello UICraft"), hovered: None },
+    );
+}
+```
+
+---
+
+## Documentation & Reports
+
+- [docs/SKILL.md](docs/SKILL.md) — **Compact Agent Skill (< 1,000 tokens)** for AI Coding Agents
+- [docs/llms.txt](docs/llms.txt) — Concise LLM index of crates, APIs, and docs
+- [ROADMAP.md](ROADMAP.md) — Complete engineering roadmap (Waves 1–8)
+- [CHANGELOG.md](CHANGELOG.md) — Release & milestone history
+- [docs/benchmarks-text-vs-gpui.md](docs/benchmarks-text-vs-gpui.md) — 100k-line Rich Text / Rope Editor benchmark vs GPUI (`4.0×–14.4×` faster typing & caret blink)
+- [docs/benchmarks-frameworks.md](docs/benchmarks-frameworks.md) — Framework comparison (`UICraft` vs `egui` vs `gpui`)
+- [docs/benchmarks-agent.md](docs/benchmarks-agent.md) — AI Agent token efficiency & Live E2E test report
+- [docs/conformance-matrix.md](docs/conformance-matrix.md) — 1-to-1 **29/29 WAI-ARIA APG + WAI-ARIA 1.2 + WCAG 2.2** conformance matrix
+- [docs/coverage-report.md](docs/coverage-report.md) — LLVM Code Coverage report
+
+---
+
+## Running & Testing
+
+```bash
+# Minimal examples via the umbrella crate
+cargo run -p uicraft --example hello
+cargo run -p uicraft --example counter
+cargo run -p uicraft --example form
+cargo run -p uicraft --example code_editor
+
+# Flagship Studio (48 interactive tabs covering all 52 primitives + 3 live JSON/TOML themes + Inspector)
+cargo run -p studio
+
+# Quality Gate
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo check -p uicraft-runtime --no-default-features --features software
+cargo check -p uicraft-runtime --no-default-features --features gpu
+```
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE).

@@ -1,0 +1,41 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/uicraft",
+    "crates/uicraft-behaviors",
+    "crates/uicraft-primitives",
+    "crates/uicraft-runtime",
+    "crates/uicraft-agent",
+    "crates/uicraft-cli",
+    "examples/studio",
+]
+exclude = ["benchmarks/compare-frameworks"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+rust-version = "1.88"
+license = "Apache-2.0"
+authors = ["UICraft Contributors"]
+keywords = ["gui", "ui", "headless", "accessibility", "wgpu"]
+categories = ["gui", "rendering", "accessibility"]
+
+[workspace.dependencies]
+uicraft-behaviors = { version = "0.1.0", path = "crates/uicraft-behaviors" }
+uicraft-primitives = { version = "0.1.0", path = "crates/uicraft-primitives" }
+uicraft-runtime = { version = "0.1.0", path = "crates/uicraft-runtime" }
+uicraft-agent = { version = "0.1.0", path = "crates/uicraft-agent" }
+winit = "0.30"
+arboard = { version = "3", default-features = false }
+softbuffer = "0.4"
+taffy = "0.15"
+tiny-skia = "0.12"
+cosmic-text = "0.19"
+accesskit = "0.25"
+accesskit_winit = "0.34"
+wgpu = "30.0"
+bytemuck = { version = "1.25", features = ["derive"] }
+pollster = "1.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+proptest = "1.12"

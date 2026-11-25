@@ -1,0 +1,753 @@
+//! Software Backend (`tiny-skia` + `softbuffer`) với **Exact Pixel Damage & Scroll Blit**:
+//! - Tái sử dụng `Pixmap` liên tục giữa các frame (chỉ cấp phát lại khi đổi kích thước cửa sổ).
+//! - `render_scene_damaged`: chỉ xóa & vẽ lại các lệnh giao với [`DamageRect`] (đúng thứ tự Z-order),
+//!   đảm bảo khớp **100% từng pixel** với Full Redraw nhưng tránh vẽ thừa phần đứng yên.
+//! - `scroll_blit_vertical`: dịch trực tiếp khối pixel cũ khi cuộn và trả về dải mép mới lộ ra.
+
+use tiny_skia::{
+    FillRule, FilterQuality, GradientStop, IntSize, LinearGradient, Mask, Paint, Path, PathBuilder,
+    Pattern, Pixmap, PixmapMut, Point as SkiaPoint, RadialGradient, Rect as SkiaRect, SpreadMode,
+    Stroke, Transform,
+};
+use uicraft_behaviors::Rect;
+
+use crate::damage::{DamageRect, DamageReport, cmd_visual_bounds};
+use crate::image::ImageData;
+use crate::scene::{Color, DrawCmd, Scene, intersect_clip};
+use crate::text::TextEngine;
+
+pub struct SoftwareRenderer {
+    pixmap: Pixmap,
+    /// Bộ đệm sub-tile tái sử dụng cho Partial Damage Rendering:
+    /// giúp vẽ đúng vùng `DamageRect` vào tile nhỏ vừa khít L1/L2 cache, không tạo full-screen Mask
+    /// và dùng đúng 100% pipeline rasterize như Full Redraw (khớp bit-for-bit từng pixel!).
+    scratch_tile: Vec<u8>,
+}
+
+impl SoftwareRenderer {
+    pub fn new(physical_width: u32, physical_height: u32) -> Option<Self> {
+        let pixmap = Pixmap::new(physical_width.max(1), physical_height.max(1))?;
+        Some(Self {
+            pixmap,
+            scratch_tile: Vec::new(),
+        })
+    }
+
+    pub fn resize(&mut self, physical_width: u32, physical_height: u32) {
+        let w = physical_width.max(1);
+        let h = physical_height.max(1);
+        if (self.pixmap.width() != w || self.pixmap.height() != h)
+            && let Some(next) = Pixmap::new(w, h)
+        {
+            self.pixmap = next;
+        }
+    }
+
+    pub fn pixmap(&self) -> &Pixmap {
+        &self.pixmap
+    }
+
+    /// Thực thi toàn bộ [`Scene`] lên `Pixmap` hiện tại (Full Redraw).
+    pub fn render_scene(&mut self, scene: &Scene, text_engine: &mut TextEngine, scale: f64) {
+        let _ = self.render_scene_damaged(scene, &DamageReport::Full, text_engine, scale);
+    }
+
+    /// Thực thi [`Scene`] theo [`DamageReport`] — chỉ vẽ đúng pixel trong các [`DamageRect`].
+    /// Trả về tổng số lệnh đồ họa thực tế đã thực thi (0 nếu `DamageReport::None`).
+    pub fn render_scene_damaged(
+        &mut self,
+        scene: &Scene,
+        damage: &DamageReport,
+        text_engine: &mut TextEngine,
+        scale: f64,
+    ) -> usize {
+        match damage {
+            DamageReport::None => 0,
+            DamageReport::Full => {
+                let pw = self.pixmap.width();
+                let ph = self.pixmap.height();
+                let full = DamageRect::new(0, 0, pw, ph);
+                self.render_region(scene, full, true, text_engine, scale)
+            }
+            DamageReport::Partial(rects) => {
+                let mut total_executed = 0;
+                for &dmg in rects {
+                    total_executed += self.render_region(scene, dmg, false, text_engine, scale);
+                }
+                total_executed
+            }
+        }
+    }
+
+    /// Vẽ lại 1 vùng `region` (đúng Z-order 100%):
+    /// - Nếu `is_full_frame`: vẽ trực tiếp lên `self.pixmap`.
+    /// - Nếu partial: vẽ vào `scratch_tile` đúng kích thước `region.width × region.height`
+    ///   (dịch tọa độ nguyên `(-region.x, -region.y)` để tránh tạo full-screen Mask và khớp
+    ///   **100.00% bit-for-bit** với Full Redraw), sau đó blit gọn vào `self.pixmap`.
+    fn render_region(
+        &mut self,
+        scene: &Scene,
+        region: DamageRect,
+        is_full_frame: bool,
+        text_engine: &mut TextEngine,
+        scale: f64,
+    ) -> usize {
+        let pw = self.pixmap.width();
+        let ph = self.pixmap.height();
+        let x0 = region.x.min(pw);
+        let y0 = region.y.min(ph);
+        let x1 = region.right().min(pw);
+        let y1 = region.bottom().min(ph);
+        if x0 >= x1 || y0 >= y1 {
+            return 0;
+        }
+        let clamped = DamageRect::new(x0, y0, x1 - x0, y1 - y0);
+
+        if is_full_frame {
+            let mut target = self.pixmap.as_mut();
+            return render_into_pixmap(
+                &mut target,
+                scene,
+                clamped,
+                pw,
+                ph,
+                true,
+                text_engine,
+                scale,
+            );
+        }
+
+        let byte_len = (clamped.width as usize) * (clamped.height as usize) * 4;
+        if self.scratch_tile.len() < byte_len {
+            self.scratch_tile.resize(byte_len, 0);
+        }
+
+        // Chép trước nội dung cũ của vùng `clamped` phòng trường hợp Scene không có `DrawCmd::Clear`.
+        if find_clear_color(scene).is_none() {
+            let src = self.pixmap.data();
+            let stride = (pw as usize) * 4;
+            let row_bytes = (clamped.width as usize) * 4;
+            for dy in 0..(clamped.height as usize) {
+                let s0 = ((y0 as usize) + dy) * stride + (x0 as usize) * 4;
+                let d0 = dy * row_bytes;
+                self.scratch_tile[d0..d0 + row_bytes].copy_from_slice(&src[s0..s0 + row_bytes]);
+            }
+        }
+
+        let Some(mut tile) = PixmapMut::from_bytes(
+            &mut self.scratch_tile[..byte_len],
+            clamped.width,
+            clamped.height,
+        ) else {
+            return 0;
+        };
+
+        let executed =
+            render_into_pixmap(&mut tile, scene, clamped, pw, ph, false, text_engine, scale);
+
+        // Blit ngược đúng vùng `clamped` vào `self.pixmap`.
+        let dst = self.pixmap.data_mut();
+        let stride = (pw as usize) * 4;
+        let row_bytes = (clamped.width as usize) * 4;
+        for dy in 0..(clamped.height as usize) {
+            let s0 = dy * row_bytes;
+            let d0 = ((y0 as usize) + dy) * stride + (x0 as usize) * 4;
+            dst[d0..d0 + row_bytes].copy_from_slice(&self.scratch_tile[s0..s0 + row_bytes]);
+        }
+
+        executed
+    }
+
+    /// **Scroll Blit**: dịch trực tiếp khối pixel cũ theo trục dọc `delta_y` (dương = nội dung đi xuống,
+    /// âm = nội dung đi lên) trong `region` mà không phải vẽ lại phần còn nằm trên màn hình.
+    /// Trả về đúng dải `DamageRect` mới lộ ra ở mép cần vẽ bổ sung!
+    pub fn scroll_blit_vertical(&mut self, region: DamageRect, delta_y: i32) -> Option<DamageRect> {
+        let pw = self.pixmap.width() as usize;
+        let ph = self.pixmap.height() as usize;
+        let x0 = (region.x as usize).min(pw);
+        let x1 = (region.right() as usize).min(pw);
+        let y0 = (region.y as usize).min(ph);
+        let y1 = (region.bottom() as usize).min(ph);
+        if x0 >= x1 || y0 >= y1 || delta_y == 0 {
+            return None;
+        }
+        let h = y1 - y0;
+        let shift = delta_y.unsigned_abs() as usize;
+        if shift >= h {
+            return Some(DamageRect::new(
+                x0 as u32,
+                y0 as u32,
+                (x1 - x0) as u32,
+                h as u32,
+            ));
+        }
+
+        let row_bytes = (x1 - x0) * 4;
+        let stride = pw * 4;
+        let data = self.pixmap.data_mut();
+
+        if delta_y < 0 {
+            // Nội dung cuộn lên trên (y tăng -> copy từ trên xuống dưới).
+            for y in y0..(y1 - shift) {
+                let src = (y + shift) * stride + x0 * 4;
+                let dst = y * stride + x0 * 4;
+                data.copy_within(src..src + row_bytes, dst);
+            }
+            Some(DamageRect::new(
+                x0 as u32,
+                (y1 - shift) as u32,
+                (x1 - x0) as u32,
+                shift as u32,
+            ))
+        } else {
+            // Nội dung cuộn xuống dưới (copy ngược từ dưới lên trên để tránh ghi đè).
+            for y in ((y0 + shift)..y1).rev() {
+                let src = (y - shift) * stride + x0 * 4;
+                let dst = y * stride + x0 * 4;
+                data.copy_within(src..src + row_bytes, dst);
+            }
+            Some(DamageRect::new(
+                x0 as u32,
+                y0 as u32,
+                (x1 - x0) as u32,
+                shift as u32,
+            ))
+        }
+    }
+
+    /// Chép toàn bộ pixel RGBA sang định dạng `0x00RRGGBB` của `softbuffer`.
+    pub fn copy_to_softbuffer(&self, dest: &mut [u32]) {
+        let (rgba_pixels, _) = self.pixmap.data().as_chunks::<4>();
+        for (dst_pixel, &[r, g, b, _]) in dest.iter_mut().zip(rgba_pixels) {
+            *dst_pixel = ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
+        }
+    }
+
+    /// Chỉ chép đúng các vùng [`DamageRect`] sang `softbuffer` (bỏ qua toàn bộ pixel không đổi!).
+    pub fn copy_damage_to_softbuffer(&self, dest: &mut [u32], damage: &DamageReport) {
+        match damage {
+            DamageReport::None => {}
+            DamageReport::Full => self.copy_to_softbuffer(dest),
+            DamageReport::Partial(rects) => {
+                let pw = self.pixmap.width() as usize;
+                let ph = self.pixmap.height() as usize;
+                let (rgba_pixels, _) = self.pixmap.data().as_chunks::<4>();
+                for dmg in rects {
+                    let x0 = (dmg.x as usize).min(pw);
+                    let x1 = (dmg.right() as usize).min(pw);
+                    let y0 = (dmg.y as usize).min(ph);
+                    let y1 = (dmg.bottom() as usize).min(ph);
+                    for y in y0..y1 {
+                        let start = y * pw + x0;
+                        let end = y * pw + x1;
+                        if end <= dest.len() && end <= rgba_pixels.len() {
+                            for (dst, &[r, g, b, _]) in
+                                dest[start..end].iter_mut().zip(&rgba_pixels[start..end])
+                            {
+                                *dst = ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_into_pixmap(
+    target: &mut PixmapMut<'_>,
+    scene: &Scene,
+    region: DamageRect,
+    full_width: u32,
+    full_height: u32,
+    is_full_frame: bool,
+    text_engine: &mut TextEngine,
+    scale: f64,
+) -> usize {
+    let scale_f = scale as f32;
+    let region_clip = region.to_f32_clip();
+    let full_clip = [0.0, 0.0, full_width as f32, full_height as f32];
+    let (ox, oy) = if is_full_frame {
+        (0i32, 0i32)
+    } else {
+        (-(region.x as i32), -(region.y as i32))
+    };
+    let transform = Transform::from_scale(scale_f, scale_f).post_translate(ox as f32, oy as f32);
+
+    if let Some((r, g, b)) = find_clear_color(scene) {
+        target.fill(tiny_skia::Color::from_rgba8(r, g, b, 255));
+    }
+
+    let tile_w = target.width();
+    let tile_h = target.height();
+    let mut clip_stack: Vec<([f32; 4], f32)> = vec![(full_clip, 0.0)];
+    let mut current_mask_key: Option<([f32; 4], u32)> = None;
+    let mut active_mask: Option<Mask> = None;
+    let mut executed = 0usize;
+
+    for cmd in scene.commands() {
+        match cmd {
+            DrawCmd::Clear { .. } => {}
+            DrawCmd::PushClip { rect } => {
+                let next_clip = [
+                    (rect.x as f32) * scale_f,
+                    (rect.y as f32) * scale_f,
+                    ((rect.x + rect.width) as f32) * scale_f,
+                    ((rect.y + rect.height) as f32) * scale_f,
+                ];
+                let (current, _) = *clip_stack.last().unwrap_or(&(full_clip, 0.0));
+                clip_stack.push((intersect_clip(current, next_clip), 0.0));
+            }
+            DrawCmd::PushRoundedClip { rect, radius } => {
+                let next_clip = [
+                    (rect.x as f32) * scale_f,
+                    (rect.y as f32) * scale_f,
+                    ((rect.x + rect.width) as f32) * scale_f,
+                    ((rect.y + rect.height) as f32) * scale_f,
+                ];
+                let (current, _) = *clip_stack.last().unwrap_or(&(full_clip, 0.0));
+                clip_stack.push((
+                    intersect_clip(current, next_clip),
+                    radius.max(0.0) * scale_f,
+                ));
+            }
+            DrawCmd::PopClip => {
+                if clip_stack.len() > 1 {
+                    clip_stack.pop();
+                }
+            }
+            _ => {
+                let (active_clip, active_radius) = *clip_stack.last().unwrap_or(&(full_clip, 0.0));
+                let eff_clip = if is_full_frame {
+                    active_clip
+                } else {
+                    intersect_clip(active_clip, region_clip)
+                };
+                if cmd_visual_bounds(cmd, scale_f, eff_clip).is_none() {
+                    continue;
+                }
+
+                // Dịch tọa độ `active_clip` theo `(ox, oy)` của sub-tile (không làm bẹp góc bo
+                // `active_radius`, vì kích thước `Mask(tile_w, tile_h)` tự cắt gọn theo `region`).
+                let local_mask_clip = [
+                    active_clip[0] + ox as f32,
+                    active_clip[1] + oy as f32,
+                    active_clip[2] + ox as f32,
+                    active_clip[3] + oy as f32,
+                ];
+                let local_text_clip = [
+                    eff_clip[0] + ox as f32,
+                    eff_clip[1] + oy as f32,
+                    eff_clip[2] + ox as f32,
+                    eff_clip[3] + oy as f32,
+                ];
+                if active_clip != full_clip || active_radius > 0.0 {
+                    let key = (local_mask_clip, active_radius.to_bits());
+                    if current_mask_key != Some(key) {
+                        active_mask =
+                            build_clip_mask(tile_w, tile_h, local_mask_clip, active_radius);
+                        current_mask_key = Some(key);
+                    }
+                } else {
+                    active_mask = None;
+                    current_mask_key = None;
+                }
+
+                executed += 1;
+                match cmd {
+                    DrawCmd::BoxShadow {
+                        rect,
+                        radius,
+                        blur,
+                        offset_x,
+                        offset_y,
+                        color,
+                    } => {
+                        let steps = 3usize;
+                        let blur_f = blur.max(1.0);
+                        for i in 0..steps {
+                            let t = (i as f32 + 1.0) / steps as f32;
+                            let spread = blur_f * t * 0.7;
+                            let alpha = ((color.a as f32) * (1.0 - t * 0.65) / steps as f32)
+                                .clamp(0.0, 255.0) as u8;
+                            let shadow_rect = Rect {
+                                x: rect.x + *offset_x as f64 - spread as f64,
+                                y: rect.y + *offset_y as f64 - spread as f64,
+                                width: rect.width + (spread * 2.0) as f64,
+                                height: rect.height + (spread * 2.0) as f64,
+                            };
+                            let shadow_color = Color::from_rgba8(color.r, color.g, color.b, alpha);
+                            fill_rounded_rect_on(
+                                target,
+                                shadow_rect,
+                                radius + spread * 0.5,
+                                shadow_color,
+                                transform,
+                                active_mask.as_ref(),
+                            );
+                        }
+                    }
+                    DrawCmd::FillRoundedRect {
+                        rect,
+                        radius,
+                        color,
+                    } => {
+                        fill_rounded_rect_on(
+                            target,
+                            *rect,
+                            *radius,
+                            *color,
+                            transform,
+                            active_mask.as_ref(),
+                        );
+                    }
+                    DrawCmd::FillLinearGradient {
+                        rect,
+                        radius,
+                        angle_rad,
+                        start_color,
+                        end_color,
+                    } => {
+                        fill_linear_gradient_on(
+                            target,
+                            *rect,
+                            *radius,
+                            *angle_rad,
+                            *start_color,
+                            *end_color,
+                            transform,
+                            active_mask.as_ref(),
+                        );
+                    }
+                    DrawCmd::FillRadialGradient {
+                        rect,
+                        radius,
+                        center,
+                        start_color,
+                        end_color,
+                    } => {
+                        fill_radial_gradient_on(
+                            target,
+                            *rect,
+                            *radius,
+                            *center,
+                            *start_color,
+                            *end_color,
+                            transform,
+                            active_mask.as_ref(),
+                        );
+                    }
+                    DrawCmd::StrokeRoundedRect {
+                        rect,
+                        radius,
+                        width,
+                        color,
+                    } => {
+                        stroke_rounded_rect_on(
+                            target,
+                            *rect,
+                            *radius,
+                            *width,
+                            *color,
+                            transform,
+                            active_mask.as_ref(),
+                        );
+                    }
+                    DrawCmd::DrawText {
+                        rect,
+                        text,
+                        style,
+                        align,
+                    } => {
+                        text_engine.draw_to_pixmap_mut(
+                            target,
+                            *rect,
+                            text,
+                            *style,
+                            *align,
+                            scale_f,
+                            local_text_clip,
+                            ox,
+                            oy,
+                        );
+                    }
+                    DrawCmd::DrawRichText {
+                        rect,
+                        runs,
+                        align,
+                        overflow,
+                    } => {
+                        text_engine.draw_rich_to_pixmap_mut(
+                            target,
+                            *rect,
+                            runs,
+                            *align,
+                            *overflow,
+                            scale_f,
+                            local_text_clip,
+                            ox,
+                            oy,
+                        );
+                    }
+                    DrawCmd::DrawImage {
+                        rect,
+                        image,
+                        radius,
+                        tint,
+                    } => {
+                        draw_image_on(
+                            target,
+                            *rect,
+                            image,
+                            *radius,
+                            *tint,
+                            transform,
+                            active_mask.as_ref(),
+                        );
+                    }
+                    DrawCmd::Clear { .. }
+                    | DrawCmd::PushClip { .. }
+                    | DrawCmd::PushRoundedClip { .. }
+                    | DrawCmd::PopClip => {}
+                }
+            }
+        }
+    }
+
+    executed
+}
+
+fn fill_rounded_rect_on(
+    target: &mut PixmapMut<'_>,
+    rect: Rect,
+    radius: f32,
+    color: Color,
+    transform: Transform,
+    mask: Option<&Mask>,
+) {
+    let Some(path) = rounded_rect_path(rect, radius) else {
+        return;
+    };
+    let mut paint = Paint::default();
+    paint.set_color(color.to_tiny_skia());
+    paint.anti_alias = true;
+    target.fill_path(&path, &paint, FillRule::Winding, transform, mask);
+}
+
+fn stroke_rounded_rect_on(
+    target: &mut PixmapMut<'_>,
+    rect: Rect,
+    radius: f32,
+    width: f32,
+    color: Color,
+    transform: Transform,
+    mask: Option<&Mask>,
+) {
+    let Some(path) = rounded_rect_path(rect, radius) else {
+        return;
+    };
+    let mut paint = Paint::default();
+    paint.set_color(color.to_tiny_skia());
+    paint.anti_alias = true;
+    let stroke = Stroke {
+        width,
+        ..Stroke::default()
+    };
+    target.stroke_path(&path, &paint, &stroke, transform, mask);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fill_linear_gradient_on(
+    target: &mut PixmapMut<'_>,
+    rect: Rect,
+    radius: f32,
+    angle_rad: f32,
+    start_color: Color,
+    end_color: Color,
+    transform: Transform,
+    mask: Option<&Mask>,
+) {
+    let Some(path) = rounded_rect_path(rect, radius) else {
+        return;
+    };
+    let cx = (rect.x + rect.width * 0.5) as f32;
+    let cy = (rect.y + rect.height * 0.5) as f32;
+    let dx = angle_rad.cos();
+    let dy = angle_rad.sin();
+    let half_w = (rect.width * 0.5) as f32;
+    let half_h = (rect.height * 0.5) as f32;
+    let start = SkiaPoint::from_xy(cx - dx * half_w, cy - dy * half_h);
+    let end = SkiaPoint::from_xy(cx + dx * half_w, cy + dy * half_h);
+    let stops = vec![
+        GradientStop::new(0.0, start_color.to_tiny_skia()),
+        GradientStop::new(1.0, end_color.to_tiny_skia()),
+    ];
+    let Some(shader) =
+        LinearGradient::new(start, end, stops, SpreadMode::Pad, Transform::identity())
+    else {
+        return;
+    };
+    let paint = Paint {
+        shader,
+        anti_alias: true,
+        ..Paint::default()
+    };
+    target.fill_path(&path, &paint, FillRule::Winding, transform, mask);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fill_radial_gradient_on(
+    target: &mut PixmapMut<'_>,
+    rect: Rect,
+    radius: f32,
+    center: [f32; 2],
+    start_color: Color,
+    end_color: Color,
+    transform: Transform,
+    mask: Option<&Mask>,
+) {
+    let Some(path) = rounded_rect_path(rect, radius) else {
+        return;
+    };
+    let cx = (rect.x + rect.width * center[0] as f64) as f32;
+    let cy = (rect.y + rect.height * center[1] as f64) as f32;
+    let grad_r = ((rect.width.max(rect.height) * 0.5) as f32).max(1.0);
+    let pt = SkiaPoint::from_xy(cx, cy);
+    let stops = vec![
+        GradientStop::new(0.0, start_color.to_tiny_skia()),
+        GradientStop::new(1.0, end_color.to_tiny_skia()),
+    ];
+    let Some(shader) = RadialGradient::new(
+        pt,
+        0.0,
+        pt,
+        grad_r,
+        stops,
+        SpreadMode::Pad,
+        Transform::identity(),
+    ) else {
+        return;
+    };
+    let paint = Paint {
+        shader,
+        anti_alias: true,
+        ..Paint::default()
+    };
+    target.fill_path(&path, &paint, FillRule::Winding, transform, mask);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_image_on(
+    target: &mut PixmapMut<'_>,
+    rect: Rect,
+    image: &ImageData,
+    radius: f32,
+    tint: Color,
+    transform: Transform,
+    mask: Option<&Mask>,
+) {
+    let Some(path) = rounded_rect_path(rect, radius) else {
+        return;
+    };
+    let Some(img_size) = IntSize::from_wh(image.width(), image.height()) else {
+        return;
+    };
+
+    // Chuyển straight RGBA8 * tint -> premultiplied RGBA8 cho tiny-skia.
+    let src = image.rgba();
+    let mut premul = vec![0u8; src.len()];
+    let (src_px, _) = src.as_chunks::<4>();
+    let (dst_px, _) = premul.as_chunks_mut::<4>();
+    let (tr, tg, tb, ta) = (tint.r as u32, tint.g as u32, tint.b as u32, tint.a as u32);
+
+    for (dst, &[r, g, b, a]) in dst_px.iter_mut().zip(src_px) {
+        let rr = (r as u32 * tr + 127) / 255;
+        let gg = (g as u32 * tg + 127) / 255;
+        let bb = (b as u32 * tb + 127) / 255;
+        let aa = (a as u32 * ta + 127) / 255;
+        dst[0] = ((rr * aa + 127) / 255) as u8;
+        dst[1] = ((gg * aa + 127) / 255) as u8;
+        dst[2] = ((bb * aa + 127) / 255) as u8;
+        dst[3] = aa as u8;
+    }
+
+    let Some(src_pixmap) = Pixmap::from_vec(premul, img_size) else {
+        return;
+    };
+
+    let sx = rect.width as f32 / image.width() as f32;
+    let sy = rect.height as f32 / image.height() as f32;
+    let img_transform = Transform::from_scale(sx, sy).post_translate(rect.x as f32, rect.y as f32);
+
+    let paint = Paint {
+        shader: Pattern::new(
+            src_pixmap.as_ref(),
+            SpreadMode::Pad,
+            FilterQuality::Bilinear,
+            1.0,
+            img_transform,
+        ),
+        anti_alias: true,
+        ..Paint::default()
+    };
+    target.fill_path(&path, &paint, FillRule::Winding, transform, mask);
+}
+
+fn find_clear_color(scene: &Scene) -> Option<(u8, u8, u8)> {
+    let mut clear = None;
+    for cmd in scene.commands() {
+        if let DrawCmd::Clear { r, g, b } = *cmd {
+            clear = Some((r, g, b));
+        }
+    }
+    clear
+}
+
+fn build_clip_mask(width: u32, height: u32, clip_px: [f32; 4], radius: f32) -> Option<Mask> {
+    let mut mask = Mask::new(width, height)?;
+    let w = (clip_px[2] - clip_px[0]).max(0.0);
+    let h = (clip_px[3] - clip_px[1]).max(0.0);
+    if w > 0.0 && h > 0.0 {
+        if radius > 0.0 {
+            let rect = Rect {
+                x: clip_px[0] as f64,
+                y: clip_px[1] as f64,
+                width: w as f64,
+                height: h as f64,
+            };
+            if let Some(path) = rounded_rect_path(rect, radius) {
+                mask.fill_path(&path, FillRule::Winding, true, Transform::identity());
+            }
+        } else if let Some(rect) = SkiaRect::from_xywh(clip_px[0], clip_px[1], w, h) {
+            let path = PathBuilder::from_rect(rect);
+            mask.fill_path(&path, FillRule::Winding, false, Transform::identity());
+        }
+    }
+    Some(mask)
+}
+
+fn rounded_rect_path(rect: Rect, radius: f32) -> Option<Path> {
+    let x = rect.x as f32;
+    let y = rect.y as f32;
+    let w = rect.width as f32;
+    let h = rect.height as f32;
+
+    if w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+
+    let r = radius.min(w / 2.0).min(h / 2.0).max(0.0);
+    let mut pb = PathBuilder::new();
+    pb.move_to(x + r, y);
+    pb.line_to(x + w - r, y);
+    pb.quad_to(x + w, y, x + w, y + r);
+    pb.line_to(x + w, y + h - r);
+    pb.quad_to(x + w, y + h, x + w - r, y + h);
+    pb.line_to(x + r, y + h);
+    pb.quad_to(x, y + h, x, y + h - r);
+    pb.line_to(x, y + r);
+    pb.quad_to(x, y, x + r, y);
+    pb.close();
+    pb.finish()
+}

@@ -1,0 +1,779 @@
+//! Exact Pixel Damage Calculator (`DamageTracker`) — Pha 5.1 của Wave 5.
+//!
+//! Tính chính xác tuyệt đối tập các vùng pixel vật lý ([`DamageRect`]) thay đổi giữa frame `N-1`
+//! và frame `N` từ [`Scene`]:
+//! - Không sót viền (`stroke_width/2 + AA`), bóng đổ (`blur + offset`), hay glyph tràn biên.
+//! - Không bao giờ bỏ sót `old_bounds` khi phần tử di chuyển/biến mất (chống ghosting 100%).
+//! - Nhận diện đúng đổi thứ tự Z-order (`[A, B]` -> `[B, A]`) và vùng cắt (`PushClip`/`PopClip`).
+//! - Tự động hợp nhất các rect chồng/kề nhau và chuyển sang [`DamageReport::Full`] khi diện tích
+//!   thay đổi vượt ngưỡng (`>= 65%` màn hình) hoặc đổi kích thước/màu nền.
+
+use crate::scene::{DrawCmd, Scene, TextAlign, intersect_clip};
+use crate::text::{SubpixelMode, TextOverflow, TextStyle};
+
+const MAX_DAMAGE_RECTS: usize = 16;
+const MERGE_ADJACENT_PX: u32 = 4;
+const FULL_REDRAW_AREA_RATIO: f64 = 0.65;
+
+/// Hình chữ nhật vùng bẩn theo tọa độ **pixel vật lý** (`0..width`, `0..height`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct DamageRect {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl DamageRect {
+    pub const fn new(x: u32, y: u32, width: u32, height: u32) -> Self {
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    /// Chuyển bounds `[x0, y0, x1, y1]` (f32) thành `DamageRect` nguyên (mở rộng `floor`/`ceil`)
+    /// và cắt gọn trong khung hình `(max_w, max_h)`. Trả `None` nếu rỗng.
+    pub fn from_f32_bounds(bounds: [f32; 4], max_w: u32, max_h: u32) -> Option<Self> {
+        if max_w == 0 || max_h == 0 {
+            return None;
+        }
+        let x0 = bounds[0].floor().clamp(0.0, max_w as f32) as u32;
+        let y0 = bounds[1].floor().clamp(0.0, max_h as f32) as u32;
+        let x1 = bounds[2].ceil().clamp(0.0, max_w as f32) as u32;
+        let y1 = bounds[3].ceil().clamp(0.0, max_h as f32) as u32;
+        if x1 <= x0 || y1 <= y0 {
+            return None;
+        }
+        Some(Self {
+            x: x0,
+            y: y0,
+            width: x1 - x0,
+            height: y1 - y0,
+        })
+    }
+
+    #[inline]
+    pub const fn right(self) -> u32 {
+        self.x.saturating_add(self.width)
+    }
+
+    #[inline]
+    pub const fn bottom(self) -> u32 {
+        self.y.saturating_add(self.height)
+    }
+
+    #[inline]
+    pub const fn area(self) -> u64 {
+        self.width as u64 * self.height as u64
+    }
+
+    #[inline]
+    pub fn intersects(self, other: Self) -> bool {
+        self.x < other.right()
+            && other.x < self.right()
+            && self.y < other.bottom()
+            && other.y < self.bottom()
+    }
+
+    #[inline]
+    pub fn intersects_or_near(self, other: Self, pad: u32) -> bool {
+        self.x <= other.right().saturating_add(pad)
+            && other.x <= self.right().saturating_add(pad)
+            && self.y <= other.bottom().saturating_add(pad)
+            && other.y <= self.bottom().saturating_add(pad)
+    }
+
+    #[inline]
+    pub fn union(self, other: Self) -> Self {
+        let x0 = self.x.min(other.x);
+        let y0 = self.y.min(other.y);
+        let x1 = self.right().max(other.right());
+        let y1 = self.bottom().max(other.bottom());
+        Self {
+            x: x0,
+            y: y0,
+            width: x1 - x0,
+            height: y1 - y0,
+        }
+    }
+
+    #[inline]
+    pub fn to_f32_clip(self) -> [f32; 4] {
+        [
+            self.x as f32,
+            self.y as f32,
+            self.right() as f32,
+            self.bottom() as f32,
+        ]
+    }
+}
+
+/// Kết quả phân tích thay đổi giữa 2 khung hình liên tiếp.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DamageReport {
+    /// 0 pixel thay đổi — có thể bỏ qua hoàn toàn cả render lẫn present!
+    None,
+    /// Danh sách tối giản các vùng pixel vật lý cần vẽ lại.
+    Partial(Vec<DamageRect>),
+    /// Cần vẽ lại toàn bộ khung hình (frame đầu, resize, đổi màu `Clear`, hoặc vùng bẩn quá lớn).
+    Full,
+}
+
+impl DamageReport {
+    pub fn is_none(&self) -> bool {
+        matches!(self, Self::None)
+    }
+
+    pub fn is_full(&self) -> bool {
+        matches!(self, Self::Full)
+    }
+
+    pub fn partial_rects(&self) -> Option<&[DamageRect]> {
+        match self {
+            Self::Partial(rects) => Some(rects),
+            _ => None,
+        }
+    }
+}
+
+/// Bản ghi gọn nhẹ của 1 lệnh vẽ đã đóng dấu bounds vật lý (sau clip) + hash nội dung.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct StampedCmd {
+    hash: u64,
+    bounds: DamageRect,
+}
+
+/// Tính bounds vật lý chính xác `[x0, y0, x1, y1]` (đã cộng lề AA / stroke / shadow và cắt theo clip).
+/// Trả `None` nếu lệnh là `Clear`, `PushClip`, `PopClip` hoặc nằm hoàn toàn ngoài clip.
+pub fn cmd_visual_bounds(cmd: &DrawCmd, scale: f32, active_clip: [f32; 4]) -> Option<[f32; 4]> {
+    let raw = match cmd {
+        DrawCmd::Clear { .. }
+        | DrawCmd::PushClip { .. }
+        | DrawCmd::PushRoundedClip { .. }
+        | DrawCmd::PopClip => return None,
+        DrawCmd::FillRoundedRect { rect, .. }
+        | DrawCmd::FillLinearGradient { rect, .. }
+        | DrawCmd::FillRadialGradient { rect, .. }
+        | DrawCmd::DrawImage { rect, .. } => {
+            if rect.width <= 0.0 || rect.height <= 0.0 {
+                return None;
+            }
+            let x0 = rect.x as f32 * scale - 1.0;
+            let y0 = rect.y as f32 * scale - 1.0;
+            let x1 = (rect.x + rect.width) as f32 * scale + 1.0;
+            let y1 = (rect.y + rect.height) as f32 * scale + 1.0;
+            [x0, y0, x1, y1]
+        }
+        DrawCmd::StrokeRoundedRect { rect, width, .. } => {
+            if rect.width <= 0.0 || rect.height <= 0.0 {
+                return None;
+            }
+            let pad = (*width * scale * 0.5).max(0.5) + 1.5;
+            let x0 = rect.x as f32 * scale - pad;
+            let y0 = rect.y as f32 * scale - pad;
+            let x1 = (rect.x + rect.width) as f32 * scale + pad;
+            let y1 = (rect.y + rect.height) as f32 * scale + pad;
+            [x0, y0, x1, y1]
+        }
+        DrawCmd::BoxShadow {
+            rect,
+            blur,
+            offset_x,
+            offset_y,
+            ..
+        } => {
+            if rect.width <= 0.0 || rect.height <= 0.0 {
+                return None;
+            }
+            let pad = blur.max(1.0) * scale + 2.0;
+            let x0 = (rect.x as f32 + *offset_x) * scale - pad;
+            let y0 = (rect.y as f32 + *offset_y) * scale - pad;
+            let x1 = (rect.x as f32 + rect.width as f32 + *offset_x) * scale + pad;
+            let y1 = (rect.y as f32 + rect.height as f32 + *offset_y) * scale + pad;
+            [x0, y0, x1, y1]
+        }
+        DrawCmd::DrawText { rect, style, .. } => {
+            if rect.width <= 0.0 || rect.height <= 0.0 {
+                return None;
+            }
+            // Cộng lề an toàn cho dấu tiếng Việt (ascender/descender), gạch chân và subpixel filter.
+            let pad = (style.size * scale * 0.25).clamp(3.0, 10.0);
+            let x0 = rect.x as f32 * scale - pad;
+            let y0 = rect.y as f32 * scale - pad;
+            let x1 = (rect.x + rect.width) as f32 * scale + pad;
+            let y1 = (rect.y + rect.height) as f32 * scale + pad;
+            [x0, y0, x1, y1]
+        }
+        DrawCmd::DrawRichText { rect, runs, .. } => {
+            if rect.width <= 0.0 || rect.height <= 0.0 || runs.is_empty() {
+                return None;
+            }
+            let max_size = runs.iter().map(|r| r.style.size).fold(14.0_f32, f32::max);
+            let pad = (max_size * scale * 0.25).clamp(3.0, 12.0);
+            let x0 = rect.x as f32 * scale - pad;
+            let y0 = rect.y as f32 * scale - pad;
+            let x1 = (rect.x + rect.width) as f32 * scale + pad;
+            let y1 = (rect.y + rect.height) as f32 * scale + pad;
+            [x0, y0, x1, y1]
+        }
+    };
+
+    let clipped = intersect_clip(raw, active_clip);
+    if clipped[2] <= clipped[0] || clipped[3] <= clipped[1] {
+        None
+    } else {
+        Some(clipped)
+    }
+}
+
+/// Hash FNV-1a 64-bit siêu nhanh, hoàn toàn xác định (không phụ thuộc random seed).
+struct FnvHasher(u64);
+
+impl FnvHasher {
+    const fn new() -> Self {
+        Self(0xcbf2_9ce4_8422_2325)
+    }
+
+    #[inline]
+    fn write_bytes(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 ^= b as u64;
+            self.0 = self.0.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+
+    #[inline]
+    fn write_u8(&mut self, v: u8) {
+        self.write_bytes(&[v]);
+    }
+
+    #[inline]
+    fn write_f32(&mut self, v: f32) {
+        // Chuẩn hóa -0.0 -> +0.0 để hash nhất quán.
+        let bits = if v == 0.0 { 0u32 } else { v.to_bits() };
+        self.write_bytes(&bits.to_le_bytes());
+    }
+
+    #[inline]
+    fn write_f64(&mut self, v: f64) {
+        let bits = if v == 0.0 { 0u64 } else { v.to_bits() };
+        self.write_bytes(&bits.to_le_bytes());
+    }
+
+    #[inline]
+    fn finish(self) -> u64 {
+        self.0
+    }
+}
+
+fn hash_cmd(cmd: &DrawCmd, clip_px: [f32; 4], clip_radius: f32) -> u64 {
+    let mut h = FnvHasher::new();
+    for c in clip_px {
+        h.write_f32(c);
+    }
+    h.write_f32(clip_radius);
+    match cmd {
+        DrawCmd::Clear { r, g, b } => {
+            h.write_u8(0);
+            h.write_bytes(&[*r, *g, *b]);
+        }
+        DrawCmd::FillRoundedRect {
+            rect,
+            radius,
+            color,
+        } => {
+            h.write_u8(1);
+            h.write_f64(rect.x);
+            h.write_f64(rect.y);
+            h.write_f64(rect.width);
+            h.write_f64(rect.height);
+            h.write_f32(*radius);
+            h.write_bytes(&[color.r, color.g, color.b, color.a]);
+        }
+        DrawCmd::FillLinearGradient {
+            rect,
+            radius,
+            angle_rad,
+            start_color,
+            end_color,
+        } => {
+            h.write_u8(6);
+            h.write_f64(rect.x);
+            h.write_f64(rect.y);
+            h.write_f64(rect.width);
+            h.write_f64(rect.height);
+            h.write_f32(*radius);
+            h.write_f32(*angle_rad);
+            h.write_bytes(&[
+                start_color.r,
+                start_color.g,
+                start_color.b,
+                start_color.a,
+                end_color.r,
+                end_color.g,
+                end_color.b,
+                end_color.a,
+            ]);
+        }
+        DrawCmd::FillRadialGradient {
+            rect,
+            radius,
+            center,
+            start_color,
+            end_color,
+        } => {
+            h.write_u8(7);
+            h.write_f64(rect.x);
+            h.write_f64(rect.y);
+            h.write_f64(rect.width);
+            h.write_f64(rect.height);
+            h.write_f32(*radius);
+            h.write_f32(center[0]);
+            h.write_f32(center[1]);
+            h.write_bytes(&[
+                start_color.r,
+                start_color.g,
+                start_color.b,
+                start_color.a,
+                end_color.r,
+                end_color.g,
+                end_color.b,
+                end_color.a,
+            ]);
+        }
+        DrawCmd::StrokeRoundedRect {
+            rect,
+            radius,
+            width,
+            color,
+        } => {
+            h.write_u8(2);
+            h.write_f64(rect.x);
+            h.write_f64(rect.y);
+            h.write_f64(rect.width);
+            h.write_f64(rect.height);
+            h.write_f32(*radius);
+            h.write_f32(*width);
+            h.write_bytes(&[color.r, color.g, color.b, color.a]);
+        }
+        DrawCmd::BoxShadow {
+            rect,
+            radius,
+            blur,
+            offset_x,
+            offset_y,
+            color,
+        } => {
+            h.write_u8(3);
+            h.write_f64(rect.x);
+            h.write_f64(rect.y);
+            h.write_f64(rect.width);
+            h.write_f64(rect.height);
+            h.write_f32(*radius);
+            h.write_f32(*blur);
+            h.write_f32(*offset_x);
+            h.write_f32(*offset_y);
+            h.write_bytes(&[color.r, color.g, color.b, color.a]);
+        }
+        DrawCmd::DrawText {
+            rect,
+            text,
+            style,
+            align,
+        } => {
+            h.write_u8(4);
+            h.write_f64(rect.x);
+            h.write_f64(rect.y);
+            h.write_f64(rect.width);
+            h.write_f64(rect.height);
+            hash_text_style(&mut h, *style);
+            h.write_u8(align_tag(*align));
+            h.write_bytes(text.as_bytes());
+        }
+        DrawCmd::DrawRichText {
+            rect,
+            runs,
+            align,
+            overflow,
+        } => {
+            h.write_u8(9);
+            h.write_f64(rect.x);
+            h.write_f64(rect.y);
+            h.write_f64(rect.width);
+            h.write_f64(rect.height);
+            h.write_u8(align_tag(*align));
+            h.write_u8(match overflow {
+                TextOverflow::Clip => 0,
+                TextOverflow::Ellipsis => 1,
+            });
+            h.write_bytes(&(runs.len() as u32).to_le_bytes());
+            for run in runs {
+                hash_text_style(&mut h, run.style);
+                match run.background {
+                    Some(c) => h.write_bytes(&[1, c.r, c.g, c.b, c.a]),
+                    None => h.write_u8(0),
+                }
+                h.write_bytes(run.text.as_bytes());
+                h.write_u8(0xFF);
+            }
+        }
+        DrawCmd::DrawImage {
+            rect,
+            image,
+            radius,
+            tint,
+        } => {
+            h.write_u8(8);
+            h.write_f64(rect.x);
+            h.write_f64(rect.y);
+            h.write_f64(rect.width);
+            h.write_f64(rect.height);
+            h.write_bytes(&image.id().0.to_le_bytes());
+            h.write_f32(*radius);
+            h.write_bytes(&[tint.r, tint.g, tint.b, tint.a]);
+        }
+        DrawCmd::PushClip { .. } | DrawCmd::PushRoundedClip { .. } | DrawCmd::PopClip => {
+            h.write_u8(5);
+        }
+    }
+    h.finish()
+}
+
+fn align_tag(align: TextAlign) -> u8 {
+    match align {
+        TextAlign::Left => 0,
+        TextAlign::Center => 1,
+        TextAlign::Right => 2,
+        TextAlign::Justify => 3,
+    }
+}
+
+fn hash_text_style(h: &mut FnvHasher, style: TextStyle) {
+    h.write_f32(style.size);
+    h.write_bytes(&style.effective_weight().to_le_bytes());
+    h.write_bytes(&[style.rgb.0, style.rgb.1, style.rgb.2]);
+    style.family.hash_into(&mut |b| h.write_bytes(b));
+    h.write_u8(
+        (style.italic as u8)
+            | ((style.underline as u8) << 1)
+            | ((style.strikethrough as u8) << 2)
+            | ((match style.overflow {
+                TextOverflow::Clip => 0,
+                TextOverflow::Ellipsis => 1,
+            }) << 3)
+            | ((match style.subpixel {
+                SubpixelMode::None => 0,
+                SubpixelMode::Rgb => 1,
+                SubpixelMode::Bgr => 2,
+            }) << 4),
+    );
+    h.write_f32(style.letter_spacing);
+    h.write_f32(style.line_height.unwrap_or(0.0));
+}
+
+/// Bộ theo dõi vùng bẩn giữa các frame liên tiếp (tái sử dụng buffer, không cấp phát thừa).
+#[derive(Debug, Default)]
+pub struct DamageTracker {
+    has_prev: bool,
+    prev_width: u32,
+    prev_height: u32,
+    prev_scale_bits: u64,
+    prev_clear: Option<(u8, u8, u8)>,
+    prev_items: Vec<StampedCmd>,
+    scratch_items: Vec<StampedCmd>,
+    scratch_raw_rects: Vec<DamageRect>,
+}
+
+impl DamageTracker {
+    pub fn new() -> Self {
+        Self {
+            has_prev: false,
+            prev_width: 0,
+            prev_height: 0,
+            prev_scale_bits: 0,
+            prev_clear: None,
+            prev_items: Vec::with_capacity(256),
+            scratch_items: Vec::with_capacity(256),
+            scratch_raw_rects: Vec::with_capacity(32),
+        }
+    }
+
+    /// Đánh dấu toàn màn hình bẩn (gọi khi resize cửa sổ, đổi DPI, hoặc mất GPU surface).
+    pub fn invalidate_all(&mut self) {
+        self.has_prev = false;
+        self.prev_items.clear();
+    }
+
+    /// So sánh `scene` hiện tại với frame trước, cập nhật lịch sử nội bộ và trả về [`DamageReport`].
+    pub fn diff_and_commit(
+        &mut self,
+        scene: &Scene,
+        physical_width: u32,
+        physical_height: u32,
+        scale: f64,
+    ) -> DamageReport {
+        let (curr_clear, _) = stamp_scene(
+            scene,
+            physical_width,
+            physical_height,
+            scale,
+            &mut self.scratch_items,
+        );
+
+        let scale_bits = scale.to_bits();
+        let geometry_changed = !self.has_prev
+            || self.prev_width != physical_width
+            || self.prev_height != physical_height
+            || self.prev_scale_bits != scale_bits
+            || self.prev_clear != curr_clear;
+
+        if geometry_changed {
+            self.commit_state(physical_width, physical_height, scale_bits, curr_clear);
+            return DamageReport::Full;
+        }
+
+        // Fast-path: khớp 100% từng lệnh -> 0 pixel thay đổi!
+        if self.prev_items == self.scratch_items {
+            return DamageReport::None;
+        }
+
+        self.scratch_raw_rects.clear();
+        collect_diff_rects(
+            &self.prev_items,
+            &self.scratch_items,
+            &mut self.scratch_raw_rects,
+        );
+
+        self.commit_state(physical_width, physical_height, scale_bits, curr_clear);
+
+        if self.scratch_raw_rects.is_empty() {
+            return DamageReport::None;
+        }
+
+        let merged = merge_damage_rects(&self.scratch_raw_rects, MAX_DAMAGE_RECTS);
+        let screen_area = physical_width as u64 * physical_height as u64;
+        if screen_area > 0 {
+            let damaged_area: u64 = merged.iter().map(|r| r.area()).sum();
+            if (damaged_area as f64 / screen_area as f64) >= FULL_REDRAW_AREA_RATIO {
+                return DamageReport::Full;
+            }
+        }
+
+        DamageReport::Partial(merged)
+    }
+
+    fn commit_state(
+        &mut self,
+        width: u32,
+        height: u32,
+        scale_bits: u64,
+        clear: Option<(u8, u8, u8)>,
+    ) {
+        self.has_prev = true;
+        self.prev_width = width;
+        self.prev_height = height;
+        self.prev_scale_bits = scale_bits;
+        self.prev_clear = clear;
+        std::mem::swap(&mut self.prev_items, &mut self.scratch_items);
+    }
+}
+
+fn stamp_scene(
+    scene: &Scene,
+    physical_width: u32,
+    physical_height: u32,
+    scale: f64,
+    out: &mut Vec<StampedCmd>,
+) -> (Option<(u8, u8, u8)>, usize) {
+    out.clear();
+    let scale_f = scale as f32;
+    let full_clip = [0.0, 0.0, physical_width as f32, physical_height as f32];
+    let mut clip_stack: Vec<([f32; 4], f32)> = vec![(full_clip, 0.0)];
+    let mut clear_color = None;
+
+    for cmd in scene.commands() {
+        match cmd {
+            DrawCmd::Clear { r, g, b } => {
+                clear_color = Some((*r, *g, *b));
+            }
+            DrawCmd::PushClip { rect } => {
+                let next = [
+                    rect.x as f32 * scale_f,
+                    rect.y as f32 * scale_f,
+                    (rect.x + rect.width) as f32 * scale_f,
+                    (rect.y + rect.height) as f32 * scale_f,
+                ];
+                let (cur, _) = *clip_stack.last().unwrap_or(&(full_clip, 0.0));
+                clip_stack.push((intersect_clip(cur, next), 0.0));
+            }
+            DrawCmd::PushRoundedClip { rect, radius } => {
+                let next = [
+                    rect.x as f32 * scale_f,
+                    rect.y as f32 * scale_f,
+                    (rect.x + rect.width) as f32 * scale_f,
+                    (rect.y + rect.height) as f32 * scale_f,
+                ];
+                let (cur, _) = *clip_stack.last().unwrap_or(&(full_clip, 0.0));
+                clip_stack.push((intersect_clip(cur, next), radius.max(0.0) * scale_f));
+            }
+            DrawCmd::PopClip => {
+                if clip_stack.len() > 1 {
+                    clip_stack.pop();
+                }
+            }
+            _ => {
+                let (active_clip, active_radius) = *clip_stack.last().unwrap_or(&(full_clip, 0.0));
+                if let Some(fbounds) = cmd_visual_bounds(cmd, scale_f, active_clip)
+                    && let Some(bounds) =
+                        DamageRect::from_f32_bounds(fbounds, physical_width, physical_height)
+                {
+                    out.push(StampedCmd {
+                        hash: hash_cmd(cmd, active_clip, active_radius),
+                        bounds,
+                    });
+                }
+            }
+        }
+    }
+
+    (clear_color, out.len())
+}
+
+/// So sánh 2 danh sách `StampedCmd` đảm bảo 100% đúng Z-order (không bao giờ sót old/new bounds).
+fn collect_diff_rects(prev: &[StampedCmd], curr: &[StampedCmd], out: &mut Vec<DamageRect>) {
+    // 1. Bỏ qua đoạn đầu giống hệt nhau.
+    let mut prefix = 0usize;
+    let min_len = prev.len().min(curr.len());
+    while prefix < min_len && prev[prefix] == curr[prefix] {
+        prefix += 1;
+    }
+
+    // 2. Bỏ qua đoạn cuối giống hệt nhau.
+    let mut suffix = 0usize;
+    while suffix < (min_len - prefix)
+        && prev[prev.len() - 1 - suffix] == curr[curr.len() - 1 - suffix]
+    {
+        suffix += 1;
+    }
+
+    let prev_mid = &prev[prefix..prev.len() - suffix];
+    let curr_mid = &curr[prefix..curr.len() - suffix];
+
+    if prev_mid.len() == curr_mid.len() {
+        // Trường hợp phổ biến nhất (95% tương tác UI: hover, focus, đổi chữ/giá trị 1 widget):
+        // Chỉ thu thập đúng các chỉ số khác nhau, bỏ qua toàn bộ widget đứng im ở giữa!
+        for (a, b) in prev_mid.iter().zip(curr_mid) {
+            if a != b {
+                out.push(a.bounds);
+                if b.bounds != a.bounds {
+                    out.push(b.bounds);
+                }
+            }
+        }
+    } else {
+        // Khi có thêm/xóa phần tử (vd mở/đóng Tooltip, Dropdown, thêm Toast):
+        // Dùng greedy in-order match để các mục còn giữ đúng thứ tự không bị đánh bẩn oan,
+        // còn mọi mục thêm mới/bị xóa/đổi thứ tự đều đánh bẩn đầy đủ old & new bounds!
+        let mut i = 0usize;
+        let mut j = 0usize;
+        while i < prev_mid.len() && j < curr_mid.len() {
+            if prev_mid[i] == curr_mid[j] {
+                i += 1;
+                j += 1;
+                continue;
+            }
+            // Nhìn trước tối đa 8 phần tử để khớp lại sau 1 chèn/xóa cục bộ.
+            let look_curr = curr_mid[j + 1..]
+                .iter()
+                .take(8)
+                .position(|c| *c == prev_mid[i]);
+            let look_prev = prev_mid[i + 1..]
+                .iter()
+                .take(8)
+                .position(|p| *p == curr_mid[j]);
+
+            match (look_curr, look_prev) {
+                (Some(dc), Some(dp)) if dc <= dp => {
+                    for item in &curr_mid[j..=j + dc] {
+                        out.push(item.bounds);
+                    }
+                    j += dc + 1;
+                }
+                (_, Some(dp)) => {
+                    for item in &prev_mid[i..=i + dp] {
+                        out.push(item.bounds);
+                    }
+                    i += dp + 1;
+                }
+                (Some(dc), None) => {
+                    for item in &curr_mid[j..=j + dc] {
+                        out.push(item.bounds);
+                    }
+                    j += dc + 1;
+                }
+                (None, None) => {
+                    out.push(prev_mid[i].bounds);
+                    out.push(curr_mid[j].bounds);
+                    i += 1;
+                    j += 1;
+                }
+            }
+        }
+        for item in &prev_mid[i..] {
+            out.push(item.bounds);
+        }
+        for item in &curr_mid[j..] {
+            out.push(item.bounds);
+        }
+    }
+}
+
+/// Hợp nhất các vùng damage chồng lấn hoặc kề sát nhau (`MERGE_ADJACENT_PX`) và giới hạn <= `max_rects`.
+pub fn merge_damage_rects(raw: &[DamageRect], max_rects: usize) -> Vec<DamageRect> {
+    let mut rects: Vec<DamageRect> = Vec::with_capacity(raw.len().min(max_rects * 2));
+    for &r in raw {
+        if r.width == 0 || r.height == 0 {
+            continue;
+        }
+        let mut merged = r;
+        let mut changed = true;
+        while changed {
+            changed = false;
+            let mut idx = 0;
+            while idx < rects.len() {
+                if merged.intersects_or_near(rects[idx], MERGE_ADJACENT_PX) {
+                    merged = merged.union(rects.swap_remove(idx));
+                    changed = true;
+                } else {
+                    idx += 1;
+                }
+            }
+        }
+        rects.push(merged);
+    }
+
+    // Nếu số rect vượt quá `max_rects`, gộp cặp có phần diện tích phình thêm nhỏ nhất.
+    while rects.len() > max_rects && max_rects > 0 {
+        let mut best_pair = (0usize, 1usize);
+        let mut best_waste = u64::MAX;
+        for i in 0..rects.len() {
+            for j in (i + 1)..rects.len() {
+                let u = rects[i].union(rects[j]);
+                let waste = u.area().saturating_sub(rects[i].area() + rects[j].area());
+                if waste < best_waste {
+                    best_waste = waste;
+                    best_pair = (i, j);
+                }
+            }
+        }
+        let (a, b) = best_pair;
+        let combined = rects[a].union(rects[b]);
+        rects.swap_remove(b);
+        rects[a] = combined;
+    }
+
+    rects
+}

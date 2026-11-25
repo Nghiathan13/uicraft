@@ -1,0 +1,37 @@
+# Changelog
+
+All notable changes to **UICraft** will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+- **Vercel / `shadcn`-style CLI & Geist Component Registry (`uicraft-cli` + `registry/` Pha C):**
+  - Added zero-dependency `uicraft-cli` (`uicraft new`, `uicraft add`, `uicraft list`, `uicraft theme`, `uicraft doctor`) embedding the offline registry via `include_str!`.
+  - Added `registry/tokens.rs`, 3 WCAG AAA Geist TOML themes (`geist-dark`, `geist-light`, `high-contrast`), and 10 editable styled recipes (`button`, `input`, `switch`, `badge`, `card`, `dialog`, `tabs`, `select`, `command`, `code-editor`) — keeping all core crates 100% unstyled headless.
+  - Added E2E test verifying theme WCAG AAA compliance, overwrite protection, and live `cargo test` compilation of a scaffolded app with all 10 recipes installed.
+- **OS Bridge & Clean Window Abstraction (`uicraft-runtime` Pha B):**
+  - Replaced leaked `winit::window::CursorIcon` with backend-agnostic `uicraft_behaviors::CursorIcon` (0% `winit` types in public API).
+  - Expanded `WindowConfig` with `min_size`, `max_size`, `resizable`, `decorations` (custom titlebars), `transparent`, `maximized`, `always_on_top` and fluent builders.
+  - Added `RuntimeCx` window controls (`set_title`, `drag_window`, `set_minimized`, `set_maximized`, `request_close`, `WindowCommand`).
+  - Wired OS Clipboard bridge (`OsClipboard` via optional `clipboard`/`arboard` feature with headless in-memory fallback) for `Effect::CopyToClipboard` and automatic `Ctrl+V`/`Cmd+V` → `InputEvent::ClipboardPaste`.
+  - Added `EventProxy` (`Clone + Send + Sync`) + `App::on_init` + `InputEvent::UserWakeup(u64)` for background thread / async task wakeup.
+  - Wired OS file drag & drop (`InputEvent::FileHovered`, `FileHoverCancelled`, `FileDropped`) and corresponding `TestHarness` helpers.
+- **Packaging & Rebrand (`UICraft`):**
+  - Rebranded core crates to `uicraft-behaviors`, `uicraft-primitives`, `uicraft-runtime`, and `uicraft-agent`.
+  - Added umbrella facade crate `uicraft` with feature flags (`primitives`, `runtime`, `agent`, `gpu`, `software`) and `uicraft::prelude::*`.
+  - Added Apache-2.0 `LICENSE`, `rust-toolchain.toml`, `.github/workflows/ci.yml`, `docs/llms.txt`, and 4 minimal examples (`hello`, `counter`, `form`, `code_editor`).
+  - Marked crates `publish = false` while finalizing the private base before public open-source release.
+
+### Previous Milestones (Waves 1–8)
+- **Wave 8 — Rich Text, Subpixel LCD AA, Desktop Editing & Rope CodeEditor:**
+  - Rich text (`TextRun`), `FontFamily`, `TextOverflow::Ellipsis`, 5-tap Subpixel LCD AA (`SubpixelMode::Rgb|Bgr`), Color Emoji RGBA8 via `ImageAtlas`.
+  - Per-line `LineLayoutCache`, `measure_text`, `line_metrics`, `index_for_point`, `caret_rect_for_index`, `selection_rects`.
+  - `TapGesture` (single/double/triple-click + long-press), UAX #29 grapheme boundaries, `Effect::SetImeCursorArea` wired to `winit::Window::set_ime_cursor_area`, `paint_text_editor`.
+  - B-Tree `Rope` ($O(\log N)$ for 100k+ lines), `CodeEditor` (#52) with multi-cursor, undo/redo, virtual viewport, and `RustSyntaxHighlighter`.
+- **Wave 7 — Unstyled Layer, Media Atlas, Live Hot-Reload & Flagship Studio:**
+  - `UnstyledTree`, `PartState`, `Style::when`, `render_slot`, `ImageAtlas`, `StyleHotReloader` (JSON/TOML), WCAG 2.2 contrast audit, unified `examples/studio` (48 interactive tabs).
+- **Waves 1–6 — Core Architecture:**
+  - 30 Sans-I/O behaviors (0 runtime deps), 52 unstyled headless primitives (29/29 WAI-ARIA APG, 100% auto-semantics), dual GPU `wgpu` + CPU `tiny-skia` 100.00% exact pixel damage, `AccessKit`, and `uicraft-agent` (`snapshot`/`query`/`act` + Guardrails + MCP stdio + CLI).

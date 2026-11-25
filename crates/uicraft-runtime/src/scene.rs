@@ -1,0 +1,386 @@
+//! Display List (`Scene`) trung lập — tách hoàn toàn lời gọi vẽ của ứng dụng (`App::paint`)
+//! khỏi backend thực thi (`SoftwareRenderer` CPU hoặc `GpuBackend` wgpu).
+//!
+//! Dùng `Cow<'static, str>` cho `DrawCmd::DrawText` để nhãn tĩnh **0 cấp phát bộ nhớ** mỗi frame.
+
+use std::borrow::Cow;
+
+use uicraft_behaviors::{Rect, Size};
+
+use crate::image::ImageData;
+use crate::text::{TextOverflow, TextRun, TextStyle};
+
+/// Màu RGBA 8-bit trung lập (không phụ thuộc `tiny-skia` hay `wgpu`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Color {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+    pub a: u8,
+}
+
+impl Color {
+    pub const TRANSPARENT: Self = Self::from_rgba8(0, 0, 0, 0);
+
+    pub const fn from_rgba8(r: u8, g: u8, b: u8, a: u8) -> Self {
+        Self { r, g, b, a }
+    }
+
+    pub const fn from_rgb8(r: u8, g: u8, b: u8) -> Self {
+        Self { r, g, b, a: 255 }
+    }
+
+    /// Chuyển sang `[r, g, b, a]` chuẩn hóa `0.0..=1.0` dùng cho GPU shader.
+    #[inline]
+    pub fn to_f32_rgba(self) -> [f32; 4] {
+        [
+            self.r as f32 / 255.0,
+            self.g as f32 / 255.0,
+            self.b as f32 / 255.0,
+            self.a as f32 / 255.0,
+        ]
+    }
+
+    #[cfg(feature = "software")]
+    #[inline]
+    pub(crate) fn to_tiny_skia(self) -> tiny_skia::Color {
+        tiny_skia::Color::from_rgba8(self.r, self.g, self.b, self.a)
+    }
+}
+
+/// Căn lề văn bản trong `DrawCmd::DrawText` và `DrawCmd::DrawRichText`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum TextAlign {
+    #[default]
+    Left,
+    Center,
+    Right,
+    Justify,
+}
+
+/// Một lệnh vẽ nguyên tử trong Display List.
+#[derive(Debug, Clone, PartialEq)]
+pub enum DrawCmd {
+    Clear {
+        r: u8,
+        g: u8,
+        b: u8,
+    },
+    FillRoundedRect {
+        rect: Rect,
+        radius: f32,
+        color: Color,
+    },
+    /// Tô hình chữ nhật bo góc bằng dải màu tuyến tính (`angle_rad`: 0 = trái→phải, π/2 = trên→dưới).
+    FillLinearGradient {
+        rect: Rect,
+        radius: f32,
+        angle_rad: f32,
+        start_color: Color,
+        end_color: Color,
+    },
+    /// Tô hình chữ nhật bo góc bằng dải màu hướng tâm (`center` chuẩn hóa `[0..1, 0..1]`).
+    FillRadialGradient {
+        rect: Rect,
+        radius: f32,
+        center: [f32; 2],
+        start_color: Color,
+        end_color: Color,
+    },
+    StrokeRoundedRect {
+        rect: Rect,
+        radius: f32,
+        width: f32,
+        color: Color,
+    },
+    BoxShadow {
+        rect: Rect,
+        radius: f32,
+        blur: f32,
+        offset_x: f32,
+        offset_y: f32,
+        color: Color,
+    },
+    PushClip {
+        rect: Rect,
+    },
+    /// Đẩy vùng cắt bo góc (anti-aliased SDF trên GPU & Mask trên CPU). Gỡ bằng [`PaintCx::pop_clip`].
+    PushRoundedClip {
+        rect: Rect,
+        radius: f32,
+    },
+    PopClip,
+    DrawText {
+        rect: Rect,
+        text: Cow<'static, str>,
+        style: TextStyle,
+        align: TextAlign,
+    },
+    /// Vẽ văn bản Rich Text nhiều `TextRun` (trộn màu, font, đậm/nghiêng, gạch chân, nền highlight & Color Emoji).
+    DrawRichText {
+        rect: Rect,
+        runs: Vec<TextRun>,
+        align: TextAlign,
+        overflow: TextOverflow,
+    },
+    /// Vẽ ảnh RGBA8 hoặc icon (hỗ trợ bo góc SDF + tint màu) từ Texture Atlas trên GPU & CPU fallback.
+    DrawImage {
+        rect: Rect,
+        image: ImageData,
+        radius: f32,
+        tint: Color,
+    },
+}
+
+/// Toàn bộ danh sách lệnh vẽ của 1 khung hình (tái sử dụng bộ nhớ giữa các frame).
+#[derive(Debug, Default, Clone)]
+pub struct Scene {
+    commands: Vec<DrawCmd>,
+}
+
+impl Scene {
+    pub fn new() -> Self {
+        Self {
+            commands: Vec::with_capacity(256),
+        }
+    }
+
+    pub fn clear_commands(&mut self) {
+        self.commands.clear();
+    }
+
+    pub fn push(&mut self, cmd: DrawCmd) {
+        self.commands.push(cmd);
+    }
+
+    pub fn commands(&self) -> &[DrawCmd] {
+        &self.commands
+    }
+}
+
+/// Ngữ cảnh vẽ 2D + Text truyền vào [`crate::App::paint`].
+/// Ghi lệnh siêu nhanh vào [`Scene`] (Display List) để chạy đồng nhất trên cả GPU (`wgpu`),
+/// CPU (`tiny-skia`) lẫn headless test!
+pub struct PaintCx<'a> {
+    viewport: Size,
+    scene: &'a mut Scene,
+}
+
+impl<'a> PaintCx<'a> {
+    pub fn new(viewport: Size, scene: &'a mut Scene) -> Self {
+        Self { viewport, scene }
+    }
+
+    pub fn viewport(&self) -> Size {
+        self.viewport
+    }
+
+    pub fn clear(&mut self, r: u8, g: u8, b: u8) {
+        self.scene.push(DrawCmd::Clear { r, g, b });
+    }
+
+    pub fn fill_rounded_rect(&mut self, rect: Rect, radius: f32, color: Color) {
+        self.scene.push(DrawCmd::FillRoundedRect {
+            rect,
+            radius,
+            color,
+        });
+    }
+
+    /// Tô hình chữ nhật bo góc bằng Linear Gradient (1 draw call trên GPU SDF shader + hỗ trợ CPU fallback).
+    pub fn fill_linear_gradient(
+        &mut self,
+        rect: Rect,
+        radius: f32,
+        angle_rad: f32,
+        start_color: Color,
+        end_color: Color,
+    ) {
+        self.scene.push(DrawCmd::FillLinearGradient {
+            rect,
+            radius,
+            angle_rad,
+            start_color,
+            end_color,
+        });
+    }
+
+    /// Tô hình chữ nhật bo góc bằng Radial Gradient từ `center` (chuẩn hóa `[0.0..1.0]`).
+    pub fn fill_radial_gradient(
+        &mut self,
+        rect: Rect,
+        radius: f32,
+        center: [f32; 2],
+        start_color: Color,
+        end_color: Color,
+    ) {
+        self.scene.push(DrawCmd::FillRadialGradient {
+            rect,
+            radius,
+            center,
+            start_color,
+            end_color,
+        });
+    }
+
+    pub fn stroke_rounded_rect(&mut self, rect: Rect, radius: f32, width: f32, color: Color) {
+        self.scene.push(DrawCmd::StrokeRoundedRect {
+            rect,
+            radius,
+            width,
+            color,
+        });
+    }
+
+    /// Vẽ đổ bóng mềm cho thẻ, popup, dropdown hoặc modal dialog.
+    pub fn draw_shadow(
+        &mut self,
+        rect: Rect,
+        radius: f32,
+        blur: f32,
+        offset_x: f32,
+        offset_y: f32,
+        color: Color,
+    ) {
+        self.scene.push(DrawCmd::BoxShadow {
+            rect,
+            radius,
+            blur,
+            offset_x,
+            offset_y,
+            color,
+        });
+    }
+
+    /// Đẩy vùng cắt (clipping rect) — mọi lệnh vẽ sau đó sẽ bị cắt gọn trong vùng giao của stack clip.
+    pub fn push_clip(&mut self, rect: Rect) {
+        self.scene.push(DrawCmd::PushClip { rect });
+    }
+
+    /// Đẩy vùng cắt bo góc (anti-aliased SDF mask) — gỡ ra bằng [`Self::pop_clip`].
+    pub fn push_rounded_clip(&mut self, rect: Rect, radius: f32) {
+        self.scene.push(DrawCmd::PushRoundedClip { rect, radius });
+    }
+
+    /// Gỡ vùng cắt trên cùng khỏi stack clip.
+    pub fn pop_clip(&mut self) {
+        self.scene.push(DrawCmd::PopClip);
+    }
+
+    pub fn draw_text_centered(&mut self, rect: Rect, text: &str, style: TextStyle) {
+        self.scene.push(DrawCmd::DrawText {
+            rect,
+            text: Cow::Owned(text.to_string()),
+            style,
+            align: TextAlign::Center,
+        });
+    }
+
+    pub fn draw_text_left(&mut self, rect: Rect, text: &str, style: TextStyle) {
+        self.scene.push(DrawCmd::DrawText {
+            rect,
+            text: Cow::Owned(text.to_string()),
+            style,
+            align: TextAlign::Left,
+        });
+    }
+
+    /// Zero-alloc cho nhãn tĩnh (`&'static str`) hoặc chuyển quyền `String` không copy thừa!
+    pub fn draw_text_centered_cow(
+        &mut self,
+        rect: Rect,
+        text: impl Into<Cow<'static, str>>,
+        style: TextStyle,
+    ) {
+        self.scene.push(DrawCmd::DrawText {
+            rect,
+            text: text.into(),
+            style,
+            align: TextAlign::Center,
+        });
+    }
+
+    /// Zero-alloc cho nhãn tĩnh (`&'static str`) hoặc chuyển quyền `String` không copy thừa!
+    pub fn draw_text_left_cow(
+        &mut self,
+        rect: Rect,
+        text: impl Into<Cow<'static, str>>,
+        style: TextStyle,
+    ) {
+        self.scene.push(DrawCmd::DrawText {
+            rect,
+            text: text.into(),
+            style,
+            align: TextAlign::Left,
+        });
+    }
+
+    /// Vẽ văn bản căn phải.
+    pub fn draw_text_right(&mut self, rect: Rect, text: &str, style: TextStyle) {
+        self.scene.push(DrawCmd::DrawText {
+            rect,
+            text: Cow::Owned(text.to_string()),
+            style,
+            align: TextAlign::Right,
+        });
+    }
+
+    /// Vẽ văn bản với căn lề bất kỳ (`Left`, `Center`, `Right`, `Justify`) — zero-alloc với `&'static str`.
+    pub fn draw_text_aligned(
+        &mut self,
+        rect: Rect,
+        text: impl Into<Cow<'static, str>>,
+        style: TextStyle,
+        align: TextAlign,
+    ) {
+        self.scene.push(DrawCmd::DrawText {
+            rect,
+            text: text.into(),
+            style,
+            align,
+        });
+    }
+
+    /// Vẽ đoạn văn **Rich Text** gồm nhiều [`TextRun`] (trộn màu, font, đậm/nghiêng, gạch chân,
+    /// nền highlight, Color Emoji và tùy chọn cắt dấu `…`).
+    pub fn draw_rich_text(
+        &mut self,
+        rect: Rect,
+        runs: Vec<TextRun>,
+        align: TextAlign,
+        overflow: TextOverflow,
+    ) {
+        self.scene.push(DrawCmd::DrawRichText {
+            rect,
+            runs,
+            align,
+            overflow,
+        });
+    }
+
+    /// Vẽ ảnh RGBA8 hoặc avatar bo góc (tự động tải vào GPU `ImageAtlas` hoặc vẽ trực tiếp trên CPU).
+    /// Truyền `tint = Color::from_rgb8(255, 255, 255)` để giữ nguyên màu gốc.
+    pub fn draw_image(&mut self, rect: Rect, image: ImageData, radius: f32, tint: Color) {
+        self.scene.push(DrawCmd::DrawImage {
+            rect,
+            image,
+            radius,
+            tint,
+        });
+    }
+
+    /// Tiện ích vẽ icon đơn sắc (tạo từ `ImageData::from_alpha_mask`) nhuộm theo màu `color`.
+    pub fn draw_icon(&mut self, rect: Rect, icon: ImageData, color: Color) {
+        self.draw_image(rect, icon, 0.0, color);
+    }
+}
+
+/// Giao 2 hình chữ nhật (tọa độ vật lý `f32`: `[x0, y0, x1, y1]`).
+#[inline]
+pub(crate) fn intersect_clip(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    let x0 = a[0].max(b[0]);
+    let y0 = a[1].max(b[1]);
+    let x1 = a[2].min(b[2]).max(x0);
+    let y1 = a[3].min(b[3]).max(y0);
+    [x0, y0, x1, y1]
+}

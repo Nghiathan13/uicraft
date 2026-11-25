@@ -1,0 +1,15 @@
+[package]
+name = "bench-suite"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+bench-ui-lab = { path = "../bench-ui-lab" }
+bench-egui = { path = "../bench-egui" }
+bench-gpui = { path = "../bench-gpui" }
+criterion.workspace = true
+
+[[bench]]
+name = "frameworks"
+harness = false

@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-D warnings"
+
+jobs:
+  check:
+    name: Format, Clippy, Test & Docs (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libwayland-dev libx11-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libfontconfig1-dev libasound2-dev pkg-config
+
+      - name: Check formatting
+        if: runner.os == 'Linux'
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Check feature matrix
+        run: |
+          cargo check -p uicraft --no-default-features
+          cargo check -p uicraft --no-default-features --features primitives
+          cargo check -p uicraft --no-default-features --features "runtime,software"
+          cargo check -p uicraft --no-default-features --features "runtime,gpu"
+          cargo check -p uicraft-runtime --no-default-features --features software
+          cargo check -p uicraft-runtime --no-default-features --features gpu
+
+      - name: Run headless tests (CPU / no-GPU CI safe)
+        run: |
+          cargo test -p uicraft-behaviors -p uicraft-primitives -p uicraft-agent -p uicraft-cli -p uicraft --lib --doc
+          cargo test -p uicraft-runtime --no-default-features --features software
+          cargo test -p studio
+
+      - name: Build documentation
+        if: runner.os == 'Linux'
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: cargo doc --workspace --no-deps

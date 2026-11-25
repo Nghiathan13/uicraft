@@ -1,0 +1,28 @@
+[package]
+name = "uicraft"
+description = "UICraft — Unstyled headless, AI-native, GPU/CPU exact-damage UI framework for native Rust desktop apps."
+readme = "README.md"
+# Closed-source while finalizing the core base; remove or flip to `true` when open-sourcing to crates.io.
+publish = false
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[features]
+default = ["primitives", "runtime", "agent", "gpu", "software", "clipboard"]
+primitives = ["dep:uicraft-primitives"]
+runtime = ["dep:uicraft-runtime"]
+agent = ["dep:uicraft-agent"]
+gpu = ["runtime", "uicraft-runtime/gpu"]
+software = ["runtime", "uicraft-runtime/software"]
+clipboard = ["runtime", "uicraft-runtime/clipboard"]
+
+[dependencies]
+uicraft-behaviors.workspace = true
+uicraft-primitives = { workspace = true, optional = true }
+uicraft-runtime = { workspace = true, optional = true }
+uicraft-agent = { workspace = true, optional = true }

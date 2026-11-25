@@ -1,0 +1,18 @@
+[package]
+name = "uicraft-agent"
+description = "AI-native semantic UI bridge providing token-efficient snapshot, query, guarded act, MCP stdio server, and CLI dispatcher."
+readme = "README.md"
+# Closed-source while finalizing the core base; remove or flip to `true` when open-sourcing to crates.io.
+publish = false
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+uicraft-behaviors.workspace = true
+serde.workspace = true
+serde_json.workspace = true

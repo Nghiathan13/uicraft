@@ -1,0 +1,23 @@
+[package]
+name = "uicraft-cli"
+description = "Zero-dependency CLI & shadcn-style copy-paste component registry for UICraft (`uicraft new`, `uicraft add`, `uicraft theme`, `uicraft list`, `uicraft doctor`)."
+readme = "README.md"
+# Closed-source while finalizing the core base; remove or flip to `true` when open-sourcing to crates.io.
+publish = false
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[[bin]]
+name = "uicraft"
+path = "src/main.rs"
+doc = false
+
+[dependencies]
+
+[dev-dependencies]
+uicraft-runtime = { workspace = true, default-features = false, features = ["software"] }

@@ -1,0 +1,24 @@
+[workspace]
+resolver = "3"
+members = [
+    "bench-ui-core",
+    "bench-ui-lab",
+    "bench-egui",
+    "bench-gpui",
+    "bench-suite",
+]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+uicraft-behaviors = { path = "../../crates/uicraft-behaviors" }
+uicraft-primitives = { path = "../../crates/uicraft-primitives" }
+uicraft-runtime = { path = "../../crates/uicraft-runtime" }
+uicraft-agent = { path = "../../crates/uicraft-agent" }
+taffy = "0.15"
+egui = { version = "0.37", features = ["default_fonts"] }
+gpui = { package = "gpui-ce", version = "0.3.0", features = ["test-support"] }
+criterion = { version = "0.8", features = ["html_reports"] }

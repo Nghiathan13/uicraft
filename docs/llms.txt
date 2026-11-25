@@ -1,0 +1,29 @@
+# UICraft
+
+> Unstyled headless, AI-native, GPU/CPU exact-damage UI framework for native Rust desktop apps.
+
+## Core Crates
+- `crates/uicraft`: Umbrella facade crate (`use uicraft::prelude::*;`) with feature flags `primitives`, `runtime`, `agent`, `gpu`, `software`.
+- `crates/uicraft-behaviors`: 30 zero-dependency Sans-I/O interaction behaviors, B-Tree `Rope`, UAX #29 grapheme utilities, `TapGesture`, `Tween`/`Spring` animation, and WAI-ARIA 1.2 `SemanticsTree` + `audit_semantics_tree()`.
+- `crates/uicraft-primitives`: 52 unstyled headless primitives (29/29 WAI-ARIA APG + Reka/Ark/React Aria + `CodeEditor`) with 100% auto-semantics. Depends only on `uicraft-behaviors`.
+- `crates/uicraft-runtime`: Dual `wgpu 30` GPU + `tiny-skia` CPU renderer with 100.00% exact pixel damage, Rich Text & Subpixel LCD AA & Color Emoji, per-line layout cache, `ImageAtlas`, `UnstyledTree`, `Style::when`, live JSON/TOML `StyleHotReloader`, WCAG 2.2 contrast audit, and `TestHarness`.
+- `crates/uicraft-agent`: AI agent semantic bridge (`snapshot`, `query`, `act`), Guardrails (`secret`, `off_limits`, `confirm`), MCP JSON-RPC 2.0 stdio server, and CLI dispatcher.
+- `crates/uicraft-cli`: Zero-dependency CLI (`uicraft new`, `uicraft add`, `uicraft list`, `uicraft theme`, `uicraft doctor`) embedding 10 Geist styled recipes and 3 WCAG AAA TOML themes from `registry/`.
+
+## Agent & Engineering Docs
+- `docs/SKILL.md`: Compact coding-agent skill (< 1,000 tokens).
+- `README.md`: Overview, architecture, quick start, and commands.
+- `ROADMAP.md`: Wave 1–8 engineering roadmap and completion records.
+- `CHANGELOG.md`: Milestone & version history.
+- `docs/conformance-matrix.md`: WAI-ARIA APG / WAI-ARIA 1.2 / WCAG 2.2 conformance matrix.
+- `docs/benchmarks-text-vs-gpui.md`: 100k-line Rich Text / Rope editor benchmark vs GPUI.
+- `docs/benchmarks-frameworks.md`: Framework benchmark vs egui and GPUI.
+- `docs/benchmarks-agent.md`: AI agent token savings and E2E benchmark.
+- `docs/coverage-report.md`: LLVM code coverage report.
+
+## Examples
+- `crates/uicraft/examples/hello.rs`: Minimal window with `uicraft::prelude::*`.
+- `crates/uicraft/examples/counter.rs`: Interactive `Button` + `Style::when` + Auto-Semantics.
+- `crates/uicraft/examples/form.rs`: `TextInput` + `Switch` + `Button` + `FocusVisible` + IME.
+- `crates/uicraft/examples/code_editor.rs`: `CodeEditor` (Rope) + `RustSyntaxHighlighter` + virtual line painting.
+- `examples/studio`: Unified flagship studio showcasing all 52 primitives, 3 live JSON/TOML themes, Rich Text / 100k-line Editor lab, and Live Inspector.

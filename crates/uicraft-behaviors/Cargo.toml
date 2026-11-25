@@ -1,0 +1,18 @@
+[package]
+name = "uicraft-behaviors"
+description = "Zero-dependency Sans-I/O atomic UI interaction behaviors (30 modules), B-Tree Rope, animation engine, and WAI-ARIA 1.2 semantics model."
+readme = "README.md"
+# Closed-source while finalizing the core base; remove or flip to `true` when open-sourcing to crates.io.
+publish = false
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+proptest.workspace = true

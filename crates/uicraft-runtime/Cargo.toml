@@ -1,0 +1,42 @@
+[package]
+name = "uicraft-runtime"
+description = "Dual GPU (wgpu) + CPU (tiny-skia) native UI runtime with 100% exact pixel damage, Rich Text & Subpixel LCD AA, Reka-style unstyled wiring layer, image atlas, and live style hot-reload."
+readme = "README.md"
+# Closed-source while finalizing the core base; remove or flip to `true` when open-sourcing to crates.io.
+publish = false
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[features]
+default = ["software", "gpu", "clipboard"]
+software = ["dep:softbuffer", "dep:tiny-skia"]
+gpu = ["dep:wgpu", "dep:bytemuck", "dep:pollster"]
+clipboard = ["dep:arboard"]
+
+[dependencies]
+uicraft-behaviors.workspace = true
+winit.workspace = true
+taffy.workspace = true
+cosmic-text.workspace = true
+accesskit.workspace = true
+accesskit_winit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+arboard = { workspace = true, optional = true }
+
+softbuffer = { workspace = true, optional = true }
+tiny-skia = { workspace = true, optional = true }
+
+wgpu = { workspace = true, optional = true }
+bytemuck = { workspace = true, optional = true }
+pollster = { workspace = true, optional = true }
+
+[dev-dependencies]
+uicraft-primitives.workspace = true
+uicraft-agent.workspace = true
