@@ -2967,7 +2967,6 @@ dependencies = [
  "bytemuck",
  "cosmic-text",
  "pollster",
- "serde",
  "serde_json",
  "softbuffer",
  "taffy",

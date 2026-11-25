@@ -25,7 +25,6 @@ taffy.workspace = true
 cosmic-text.workspace = true
 accesskit.workspace = true
 accesskit_winit.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 
 arboard = { workspace = true, optional = true }

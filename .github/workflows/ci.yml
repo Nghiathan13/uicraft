@@ -53,7 +53,7 @@ jobs:
 
       - name: Run headless tests (CPU / no-GPU CI safe)
         run: |
-          cargo test -p uicraft-behaviors -p uicraft-primitives -p uicraft-agent -p uicraft-cli -p uicraft --lib --doc
+          cargo test -p uicraft-behaviors -p uicraft-primitives -p uicraft-agent -p uicraft-cli -p uicraft
           cargo test -p uicraft-runtime --no-default-features --features software
           cargo test -p studio
 
