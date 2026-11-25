@@ -107,15 +107,16 @@ pub use uicraft_runtime::{
 /// Convenient re-exports for building applications with UICraft.
 pub mod prelude {
     pub use uicraft_behaviors::{
-        AgentMark, AriaViolation, AriaViolationKind, CheckedState, ComposedPrimitive, CursorIcon,
-        DismissReason, Easing, Effect, FocusRecovery, FocusVisible, InputEvent,
-        InteractionModality, InvalidState, Key, KeyChord, LiveRegion, Modifiers, NodeId,
-        NumericRange, Orientation, PlatformProfile, Point, PointerButton, PopupAlign, PopupOptions,
+        AgentMark, AriaViolation, AriaViolationKind, CanvasOptions, CanvasViewport, CheckedState,
+        ColorScheme, ComposedPrimitive, ContrastPreference, CursorIcon, DismissReason, Easing,
+        Effect, FocusRecovery, FocusVisible, InputEvent, InteractionModality, InvalidState, Key,
+        KeyChord, LiveRegion, MemoryStorage, Modifiers, MotionPreference, NodeId, NumericRange,
+        Orientation, PlatformProfile, Point, PointerButton, PopupAlign, PopupOptions,
         PopupPosition, PopupSide, Rect, Role, Rope, ScrollModel, SelectionMode, SemanticAction,
         SemanticsNode, SemanticsTree, ShortcutBinding, ShortcutId, ShortcutRegistry, Size,
-        SlotFlags, SlotIds, SlotSpec, Spring, SpringConfig, TapEvent, TapGesture, TextBuffer,
-        TimerId, Timestamp, Tween, audit_semantics_tree, compute_popup_position, define_primitive,
-        ensure_caret_visible,
+        SlotFlags, SlotIds, SlotSpec, Spring, SpringConfig, StorageValue, TapEvent, TapGesture,
+        TextBuffer, TimerId, Timestamp, Tween, UiStorage, UserPreferences, audit_semantics_tree,
+        compute_popup_position, define_primitive, ensure_caret_visible,
     };
 
     #[cfg(feature = "primitives")]
@@ -124,12 +125,12 @@ pub mod prelude {
     #[cfg(feature = "runtime")]
     pub use uicraft_runtime::{
         ActiveRenderer, App, Background, BoxShadowSpec, BoxStyle, Color, DamageRect, DamageReport,
-        DamageTracker, DecorationRect, DrawCmd, EventProxy, FontFamily, GlyphBitmap, GlyphCluster,
-        GlyphContent, ImageData, ImageId, LineMetrics, PaintCx, PartRenderer, PartSpec, PartState,
-        PartStateFlags, PartsConfig, PositionedGlyph, RendererPreference, RuntimeCx, Scene,
-        ShapedLayout, SlotBinding, Style, StyleHotReloader, StyleSheet, StyleSheetError,
-        SubpixelMode, TestHarness, TextAlign, TextEditPaintStyle, TextEngine, TextMetrics,
-        TextOverflow, TextRun, TextStyle, TokenValue, UnstyledTree, VirtualCodeLine,
+        DamageTracker, DecorationRect, DrawCmd, EventProxy, FileStorage, FontFamily, GlyphBitmap,
+        GlyphCluster, GlyphContent, ImageData, ImageId, LineMetrics, PaintCx, PartRenderer,
+        PartSpec, PartState, PartStateFlags, PartsConfig, PositionedGlyph, RendererPreference,
+        RuntimeCx, Scene, ShapedLayout, SlotBinding, Style, StyleHotReloader, StyleSheet,
+        StyleSheetError, SubpixelMode, TestHarness, TextAlign, TextEditPaintStyle, TextEngine,
+        TextMetrics, TextOverflow, TextRun, TextStyle, TokenValue, UnstyledTree, VirtualCodeLine,
         VirtualCodePaintStyle, WcagLevel, WindowCommand, WindowConfig, contrast_ratio, meets_wcag,
         paint_text_editor, paint_virtual_code_lines, parse_color_str, relative_luminance, run,
         run_with_renderer, taffy,

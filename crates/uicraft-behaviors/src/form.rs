@@ -73,6 +73,14 @@ impl FormField {
         vec![Effect::RequestRedraw]
     }
 
+    pub fn set_error(&mut self, error: Option<String>) -> Vec<Effect> {
+        if self.error != error {
+            self.error = error;
+            return vec![Effect::RequestRedraw];
+        }
+        Vec::new()
+    }
+
     /// Chạy hàm kiểm tra tùy biến; tự kiểm tra `required` nếu chuỗi rỗng.
     pub fn validate<F>(&mut self, value: &str, validator: F) -> bool
     where

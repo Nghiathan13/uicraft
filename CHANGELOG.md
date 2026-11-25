@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Foundation Behaviors & Everyday Primitives (Mục C — 33 Behaviors · 57 Primitives):**
+  - Added 3 zero-dependency foundation behaviors in `uicraft-behaviors`: `preferences` (`UserPreferences`, `ColorScheme`, `ContrastPreference`, `MotionPreference`, `effective_duration_ms`), `storage` (`UiStorage`, `StorageValue`, `MemoryStorage`), and `canvas` (`CanvasViewport` 2D pan/zoom-around-cursor/fit-bounds).
+  - Added 5 unstyled headless primitives with 100% Auto-Semantics in `uicraft-primitives`: `Field`, `SegmentedControl`, `Avatar`, `Separator`, and `Timeline`.
+  - Wired `winit::WindowEvent::ThemeChanged` → `InputEvent::PreferencesChanged` + `RuntimeCx::preferences()` + `TestHarness::set_preferences`, and added atomic `FileStorage` in `uicraft-runtime`.
 - **Agent Observation (`uicraft-agent::observe`) & Root Coding-Agent Infrastructure:**
   - Added `AgentObserver`, `SnapshotDelta`, `ComponentDelta`, and `diff_snapshots` (0 new deps) for incremental UI change tracking (>80% smaller payloads on single-field edits, `unchanged: true` idle frames, ARIA `live_announcements`, full guardrail preservation).
   - Exposed stateful `observe` tool in `uicraft-agent::mcp` (`McpSession` + 4 MCP tools: `snapshot`, `observe`, `query`, `act`) and `observe [--reset] [--pretty]` in `uicraft-agent::cli` (`dispatch_cli_args_with_observer`).

@@ -2,6 +2,7 @@
 //! Thuần logic, 0 dependencies, không biết OS, winit, accesskit, taffy hay renderer là gì.
 
 pub mod animation;
+pub mod canvas;
 pub mod checked;
 pub mod color;
 pub mod compose;
@@ -18,6 +19,7 @@ pub mod hover_intent;
 pub mod number_spin;
 pub mod pagination;
 pub mod popup;
+pub mod preferences;
 pub mod press;
 pub mod reorder;
 pub mod resizable;
@@ -28,12 +30,14 @@ pub mod scroll;
 pub mod selection;
 pub mod semantics;
 pub mod shortcuts;
+pub mod storage;
 pub mod tap_gesture;
 pub mod text_editing;
 pub mod tree;
 pub mod typeahead;
 
 pub use animation::{Easing, Spring, SpringConfig, Tween};
+pub use canvas::{CanvasOptions, CanvasViewport};
 pub use checked::{CheckedState, ToggleBehavior};
 pub use color::{Color2D, HsvColor};
 pub use compose::{ComposedPrimitive, SlotFlags, SlotIds, SlotSpec};
@@ -53,6 +57,7 @@ pub use hover_intent::{HoverIntent, HoverTransition, SkipDelayGroup};
 pub use number_spin::NumberSpin;
 pub use pagination::{PaginationItem, PaginationModel};
 pub use popup::{PopupAlign, PopupOptions, PopupPosition, PopupSide, compute_popup_position};
+pub use preferences::{ColorScheme, ContrastPreference, MotionPreference, UserPreferences};
 pub use press::PressBehavior;
 pub use reorder::ReorderBehavior;
 pub use resizable::ResizableBehavior;
@@ -66,6 +71,7 @@ pub use semantics::{
     SemanticAction, SemanticsNode, SemanticsTree, audit_semantics_tree,
 };
 pub use shortcuts::{KeyChord, PlatformProfile, ShortcutBinding, ShortcutId, ShortcutRegistry};
+pub use storage::{MemoryStorage, StorageValue, UiStorage};
 pub use tap_gesture::{TapEvent, TapGesture};
 pub use text_editing::{
     TextBuffer, ensure_caret_visible, next_grapheme_boundary, prev_grapheme_boundary,
@@ -247,6 +253,8 @@ pub enum InputEvent {
     },
     TimerFired(TimerId),
     WindowFocused(bool),
+    /// Hệ điều hành vừa thay đổi tùy chọn giao diện (Dark/Light, Reduced Motion, High Contrast).
+    PreferencesChanged(UserPreferences),
 }
 
 /// Tác vụ (Command) mà Tầng 2 trả ra để Adapter thực thi.

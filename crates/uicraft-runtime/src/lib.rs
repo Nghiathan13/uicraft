@@ -12,6 +12,7 @@ pub mod image;
 pub mod scene;
 #[cfg(feature = "software")]
 pub mod software;
+pub mod storage;
 pub mod style;
 pub mod stylesheet;
 pub mod testing;
@@ -28,15 +29,15 @@ use accesskit_winit::{
     Adapter as AccessKitAdapter, Event as AccessKitEvent, WindowEvent as AkEvent,
 };
 use uicraft_behaviors::{
-    CursorIcon as UiCursorIcon, Effect, InputEvent, Key, Modifiers, NodeId, Point, PointerButton,
-    Rect, SemanticsTree, Size, TimerId, Timestamp,
+    ColorScheme, CursorIcon as UiCursorIcon, Effect, InputEvent, Key, Modifiers, NodeId, Point,
+    PointerButton, Rect, SemanticsTree, Size, TimerId, Timestamp, UserPreferences,
 };
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key as WinitKey, NamedKey};
-use winit::window::{CursorIcon as WinitCursorIcon, Window, WindowId, WindowLevel};
+use winit::window::{CursorIcon as WinitCursorIcon, Theme, Window, WindowId, WindowLevel};
 
 pub use clipboard::OsClipboard;
 pub use damage::{DamageRect, DamageReport, DamageTracker};
@@ -46,6 +47,7 @@ pub use image::{ImageData, ImageId};
 pub use scene::{Color, DrawCmd, PaintCx, Scene, TextAlign};
 #[cfg(feature = "software")]
 pub use software::SoftwareRenderer;
+pub use storage::FileStorage;
 pub use style::{
     Background, BoxShadowSpec, BoxStyle, PartState, PartStateFlags, Style, WcagLevel,
     contrast_ratio, meets_wcag, relative_luminance,
@@ -270,6 +272,7 @@ pub struct RuntimeCx {
     pub(crate) is_maximized: bool,
     pub(crate) is_minimized: bool,
     pub(crate) close_requested: bool,
+    pub(crate) preferences: UserPreferences,
     pub(crate) event_proxy: Option<EventProxy>,
 }
 
@@ -293,6 +296,7 @@ impl RuntimeCx {
             is_maximized: false,
             is_minimized: false,
             close_requested: false,
+            preferences: UserPreferences::default(),
             event_proxy: None,
         }
     }
@@ -334,6 +338,11 @@ impl RuntimeCx {
     /// Vùng con trỏ IME gần nhất đã được ứng dụng gửi xuống Runtime (hữu ích cho `TestHarness`).
     pub fn ime_cursor_area(&self) -> Option<Rect> {
         self.last_ime_area
+    }
+
+    /// Tùy chọn hệ điều hành hiện tại (Dark/Light mode, Reduced Motion, High Contrast).
+    pub fn preferences(&self) -> UserPreferences {
+        self.preferences
     }
 
     /// Lấy [`EventProxy`] để truyền sang background thread / async runtime nhằm đánh thức UI thread.
@@ -883,6 +892,12 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
         let mut cx = RuntimeCx::new(viewport);
         cx.window_title = self.config.title.clone();
         cx.is_maximized = self.config.maximized;
+        if let Some(theme) = window.theme() {
+            cx.preferences.color_scheme = match theme {
+                Theme::Dark => ColorScheme::Dark,
+                Theme::Light => ColorScheme::Light,
+            };
+        }
         cx.event_proxy = Some(EventProxy::from_winit(self.proxy.clone()));
 
         self.app.on_init(&mut cx);
@@ -970,6 +985,16 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
             WindowEvent::ScaleFactorChanged { .. } => {
                 host.damage.invalidate_all();
                 host.window.request_redraw();
+            }
+
+            WindowEvent::ThemeChanged(theme) => {
+                host.cx.preferences.color_scheme = match theme {
+                    Theme::Dark => ColorScheme::Dark,
+                    Theme::Light => ColorScheme::Light,
+                };
+                let prefs = host.cx.preferences;
+                host.window.request_redraw();
+                self.dispatch(InputEvent::PreferencesChanged(prefs), Some(event_loop));
             }
 
             WindowEvent::ModifiersChanged(mods) => {

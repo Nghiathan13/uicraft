@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering;
 
 use uicraft_behaviors::{
     InputEvent, Key, Modifiers, NodeId, Point, PointerButton, SemanticAction, SemanticsTree, Size,
-    Timestamp,
+    Timestamp, UserPreferences,
 };
 
 use crate::{App, EventProxy, RuntimeCx, TestWakeupQueue};
@@ -195,6 +195,11 @@ impl<A: App> TestHarness<A> {
 
     pub fn wake(&mut self, tag: u64) {
         self.dispatch(InputEvent::UserWakeup(tag));
+    }
+
+    pub fn set_preferences(&mut self, prefs: UserPreferences) {
+        self.cx.preferences = prefs;
+        self.dispatch(InputEvent::PreferencesChanged(prefs));
     }
 
     /// Xả toàn bộ tín hiệu [`EventProxy::wake`] và `request_redraw` được gửi từ background thread.
