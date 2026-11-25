@@ -27,4 +27,4 @@ VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json cargo test --workspace -
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 ```
 - Always assert `audit_semantics_tree(&tree).is_empty()` for any UI tree test.
-- Keep `publish = false` on all crates while the repository is private/closed-source (License: Apache-2.0).
+- Keep `publish = false` on all crates while the repository is private/closed-source (License: `MIT OR Apache-2.0`).

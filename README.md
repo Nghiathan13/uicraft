@@ -151,4 +151,9 @@ cargo check -p uicraft-runtime --no-default-features --features gpu
 
 ## License
 
-Licensed under the [Apache License, Version 2.0](LICENSE).
+Dual-licensed under either of:
+
+- [Apache License, Version 2.0](LICENSE-APACHE)
+- [MIT License](LICENSE-MIT)
+
+at your option.

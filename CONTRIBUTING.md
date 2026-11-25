@@ -50,4 +50,4 @@ python3 scripts/check_budget.py --check-cli-binary
 
 1. Keep PRs focused and well-scoped; use conventional commit prefixes (`feat:`, `fix:`, `perf:`, `docs:`, `refactor:`, `test:`, `chore:`).
 2. Fill out the PR template checklist completely.
-3. All contributions are licensed under the [Apache License, Version 2.0](LICENSE).
+3. Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual-licensed under [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), without any additional terms or conditions.
