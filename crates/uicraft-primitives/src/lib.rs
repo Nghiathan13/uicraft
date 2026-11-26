@@ -69,7 +69,7 @@ pub use code_editor::{
 };
 pub use color_picker::ColorPicker;
 pub use combobox::{Combobox, ComboboxItem};
-pub use command::{CommandItem, CommandPalette};
+pub use command::{CommandItem, CommandPalette, fuzzy_score};
 pub use data_grid::{DataGrid, DataGridCellCoord, DataGridColumn, SortDirection, SortState};
 pub use date_picker::DatePicker;
 pub use date_range_picker::DateRangePicker;

@@ -92,9 +92,9 @@ Tài liệu này khóa minh bạch **100% nguồn chuẩn tham chiếu** cho to�
 | `Popover` | `popover.rs` | W3C Open UI Popover + Radix `Popover` | ✅ | Non-modal, `LayerStack`, `FocusRecovery`, click-outside |
 | `HoverCard` | `hover_card.rs` | Radix `HoverCard` + Floating UI `SafePolygon` | ✅ | Delay mở/đóng + hành lang chuột an toàn |
 | `NavigationMenu` | `navigation_menu.rs` | Radix / Reka `NavigationMenu` | ✅ | Mega-menu ngang + `SafePolygon` + keyboard |
-| `CommandPalette` | `command.rs` | VS Code / Linear / `cmdk` Command Palette | 🟡 Phase 4 | Bổ sung fuzzy subsequence scoring, `group`, recent boost |
-| `ToastQueue` | `toast.rs` | W3C Open UI + Sonner / Zag.js `Toast` + WCAG 2.2.1 | 🟡 Phase 4 | Bổ sung auto hover-pause/resume trong `handle_event` |
-| `Sheet` | `sheet.rs` | Vaul / Apple HIG Sheet + Radix Dialog | 🟡 Phase 4 | Bổ sung backdrop click-outside + swipe-to-dismiss 4 cạnh |
+| `CommandPalette` | `command.rs` | VS Code / Linear / `cmdk` Command Palette | ✅ | Fuzzy subsequence scoring (`fuzzy_score`), `group` + `grouped_commands()`, `record_recent()` MRU boost |
+| `ToastQueue` | `toast.rs` | W3C Open UI + Sonner / Zag.js `Toast` + WCAG 2.2.1 | ✅ | Auto hover-pause & resume qua `handle_event_at(event, now)` + `.with_pause_on_hover(bool)` |
+| `Sheet` | `sheet.rs` | Vaul / Apple HIG Sheet + Radix Dialog | ✅ | `.with_backdrop(NodeId)` click-outside + swipe-to-dismiss 4 cạnh (`.with_swipe_threshold`, `swipe_offset`) |
 | `Progress` | `progress.rs` | WAI-ARIA `progressbar` (Determinate & Indeterminate) | ✅ | Tự gắn `NumericRange` / indeterminate |
 | `Pagination` | `pagination.rs` | Ark UI / Material Pagination | ✅ | Ellipsis động, Prev/Next disable tại biên |
 | `Stepper` | `stepper.rs` | Reka / Ark UI `Stepper` | ✅ | Linear/non-linear, 4 trạng thái bước |

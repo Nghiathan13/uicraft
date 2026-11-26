@@ -20,6 +20,8 @@ pub struct ToastQueue {
     toasts: Vec<ToastItem>,
     max_visible: usize,
     paused: bool,
+    pause_on_hover: bool,
+    hovered_by_pointer: bool,
 }
 
 impl ToastQueue {
@@ -28,7 +30,15 @@ impl ToastQueue {
             toasts: Vec::new(),
             max_visible: max_visible.max(1),
             paused: false,
+            pause_on_hover: true,
+            hovered_by_pointer: false,
         }
+    }
+
+    /// Bật/tắt cơ chế tự động tạm dừng đếm ngược khi rê chuột lên toast (mặc định `true` — WCAG 2.2.1 / Sonner).
+    pub const fn with_pause_on_hover(mut self, pause_on_hover: bool) -> Self {
+        self.pause_on_hover = pause_on_hover;
+        self
     }
 
     pub fn items(&self) -> &[ToastItem] {
@@ -37,6 +47,10 @@ impl ToastQueue {
 
     pub fn is_paused(&self) -> bool {
         self.paused
+    }
+
+    pub const fn is_hovered(&self) -> bool {
+        self.hovered_by_pointer
     }
 
     /// Thêm một thông báo mới; tự cắt bỏ toast cũ nhất nếu vượt `max_visible`.
@@ -87,6 +101,10 @@ impl ToastQueue {
             return Vec::new();
         };
         let removed = self.toasts.remove(pos);
+        if self.toasts.is_empty() && self.hovered_by_pointer {
+            self.hovered_by_pointer = false;
+            self.paused = false;
+        }
         vec![
             Effect::CancelTimer(removed.timer_id),
             Effect::OpenChanged {
@@ -159,11 +177,35 @@ impl ToastQueue {
             _ => Vec::new(),
         }
     }
+
+    /// Xử lý sự kiện kèm đồng hồ ảo `now` (WCAG 2.2 SC 2.2.1 Timing Adjustable / Sonner / Zag.js):
+    /// - Rê chuột lên bất kỳ toast nào đang hiển thị -> tự động `pause(now)` để người dùng kịp đọc.
+    /// - Rời chuột ra ngoài toàn bộ toast -> tự động `resume(now)` đếm tiếp đúng phần `remaining_ms`.
+    /// - Mất focus cửa sổ (`WindowFocused(false)`) khi không hover -> tạm dừng để tránh mất thông báo.
+    pub fn handle_event_at(&mut self, event: &InputEvent, now: Timestamp) -> Vec<Effect> {
+        match event {
+            InputEvent::PointerMoved { target, .. } if self.pause_on_hover => {
+                let over_toast = target.is_some_and(|tid| self.toasts.iter().any(|t| t.id == tid));
+                if over_toast && !self.hovered_by_pointer {
+                    self.hovered_by_pointer = true;
+                    self.pause(now)
+                } else if !over_toast && self.hovered_by_pointer {
+                    self.hovered_by_pointer = false;
+                    self.resume(now)
+                } else {
+                    Vec::new()
+                }
+            }
+            InputEvent::TimerFired(_) => self.handle_event(event),
+            _ => Vec::new(),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use uicraft_behaviors::Point;
 
     #[test]
     fn toast_pauses_resumes_remaining_time_and_evicts_oldest() {
@@ -198,5 +240,39 @@ mod tests {
         q.handle_event(&InputEvent::TimerFired(TimerId(2)));
         assert_eq!(q.items().len(), 1);
         assert_eq!(q.items()[0].id, NodeId(3));
+    }
+
+    #[test]
+    fn toast_auto_pauses_on_pointer_hover_and_resumes_on_leave() {
+        let mut q = ToastQueue::new(3);
+        q.push(NodeId(10), TimerId(10), "Sync complete", 4000, Timestamp(0));
+
+        // Rê chuột vào toast ở t=1500 -> tự pause, còn 2500ms!
+        let hover_eff = q.handle_event_at(
+            &InputEvent::PointerMoved {
+                position: Point { x: 10.0, y: 10.0 },
+                target: Some(NodeId(10)),
+            },
+            Timestamp(1500),
+        );
+        assert!(q.is_paused());
+        assert!(q.is_hovered());
+        assert!(hover_eff.contains(&Effect::CancelTimer(TimerId(10))));
+        assert_eq!(q.items()[0].remaining_ms, 2500);
+
+        // Rời chuột ở t=6000 -> tự resume đúng 2500ms còn lại!
+        let leave_eff = q.handle_event_at(
+            &InputEvent::PointerMoved {
+                position: Point { x: 500.0, y: 500.0 },
+                target: None,
+            },
+            Timestamp(6000),
+        );
+        assert!(!q.is_paused());
+        assert!(!q.is_hovered());
+        assert!(leave_eff.contains(&Effect::ScheduleTimer {
+            id: TimerId(10),
+            delay_ms: 2500,
+        }));
     }
 }

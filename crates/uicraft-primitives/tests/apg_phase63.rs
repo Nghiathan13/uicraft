@@ -463,6 +463,7 @@ fn auto_semantics_100_percent_wave1_to_wave4_primitives_pass_aria_audit() {
             id: NodeId(113),
             label: "Open File".into(),
             keywords: vec![],
+            group: None,
             disabled: false,
         }],
         PlatformProfile::WindowsLinux,

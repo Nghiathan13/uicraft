@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Overlays & Productivity Primitive Conformance Upgrades (Phase 4 — Open UI · Sonner · Vaul · VS Code/Linear `cmdk`):**
+  - `ToastQueue`: added `.with_pause_on_hover(bool)`, `is_hovered()`, and `handle_event_at(event, now)` automatically pausing countdown timers on pointer hover and resuming remaining time on leave (WCAG 2.2 SC 2.2.1).
+  - `Sheet`: added `.with_backdrop(NodeId)` click-outside dismissal and 4-edge swipe-to-dismiss (`.with_swipe_to_dismiss`, `.with_swipe_threshold`, `swipe_offset()`, `is_swiping()`, backed by `DragBehavior` hysteresis).
+  - `CommandPalette`: added zero-dep DP `fuzzy_score` (prefix/word-boundary/camelCase/contiguous bonuses), `CommandItem::group` + fluent builders (`CommandItem::new`), `grouped_commands()`, and MRU `record_recent(id)` ranking boost.
 - **Form & Input Primitive Conformance Upgrades (Phase 3 — Zag.js · React Aria · CSS Color 4):**
   - `OtpInput`: added `.with_mask(bool)`, `set_masked`, `is_masked`, `display_slot` (`'•'`), and automatic `Role::PasswordInput` + `.with_secret()` guardrail in `semantics_nodes()`.
   - `TagsInput`: added `.with_delimiters(...)` and `InputEvent::ClipboardPaste` multi-tag splitting respecting `delimiters`/newlines, `allow_duplicates`, and `max_tags`.
