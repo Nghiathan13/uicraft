@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Core Behavior Conformance Upgrades (Phase 2 — W3C Pointer Events L3 · Floating UI · CSS MQ L5):**
+  - `DragBehavior`: added `.with_threshold(px)` (hysteresis drag threshold with `is_pending()`), `handle_key_down(&Key::Escape)` cancellation, and `is_cancelled()` (0 breaking changes; default threshold `0.0`).
+  - `PopupOptions` / `PopupPosition`: added `arrow_padding` (with fluent builders) and clamped `arrow_offset: Option<f64>` tracking the anchor center across `flip` and `shift`.
+  - `Tween` & `Spring`: integrated `UserPreferences` (`prefers-reduced-motion`) via `Tween::new_with_prefs`, `Tween::retarget_with_prefs`, `Spring::with_reduced_motion`, `Spring::set_reduced_motion`, `Spring::apply_preferences`, and `Spring::set_target_with_prefs`.
+  - Added unit, contract, and `proptest` coverage for all new invariants.
 - **100% Spec Registry & Source Traceability (Phase 1):**
   - Added `docs/specs-and-references.md` mapping all 34 behaviors (`uicraft-behaviors`), all 28 extended non-ARIA primitives (`uicraft-primitives`), and Runtime/Agent layers 1-to-1 to authoritative industry specifications (WAI-ARIA 1.2/APG, WCAG 2.2, W3C Pointer Events L3, CSS Selectors L4, CSS Media Queries L5, CSS Color 4, Unicode UAX #9/#14/#29, Floating UI, Open UI, React Aria, Zag.js, Radix/Reka, Apple HIG, VS Code/Zed/Figma/Vaul/Sonner/dnd-kit, MCP).
   - Updated `docs/conformance-matrix.md` to match `uicraft-*` crate names and current counts (34 behaviors · 57 primitives · 29/29 WAI-ARIA APG).

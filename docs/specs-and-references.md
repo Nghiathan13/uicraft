@@ -30,7 +30,7 @@ Tài liệu này khóa minh bạch **100% nguồn chuẩn tham chiếu** cho to�
 
 | Module | Primary Spec | Bất biến cốt lõi | Trạng thái | Contract Tests |
 | :--- | :--- | :--- | :---: | :--- |
-| `animation` | W3C CSS Easing L2 + Apple Spring + CSS MQ L5 | Cubic Bézier đơn điệu, Spring giữ vận tốc khi retarget, *Phase 2: `prefers-reduced-motion` snap* | 🟡 Phase 2 | `animation::tests` |
+| `animation` | W3C CSS Easing L2 + Apple Spring + CSS MQ L5 | Cubic Bézier đơn điệu, Spring giữ vận tốc khi retarget, `prefers-reduced-motion` snap tức thì (`retarget_with_prefs`, `Spring::set_reduced_motion`) | ✅ | `animation::tests`, `properties.rs` |
 | `canvas` | Figma / tldraw 2D Direct Manipulation | `zoom_at` giữ cố định điểm world dưới con trỏ, pan capture, `fit_bounds`, `Ctrl+0` reset | ✅ | `canvas::tests`, `phase_c_foundation.rs` |
 | `checked` | WAI-ARIA 1.2 (`aria-checked`) | Chuyển trạng thái 2-nấc / 3-nấc (`Indeterminate` → `Checked`) | ✅ | `checked::tests` |
 | `color` | W3C CSS Color 4 + React Aria Color | HSV ↔ RGB ↔ HEX chính xác, *Phase 3: HSL `to_hsl`/`from_hsl`* | 🟡 Phase 3 | `color::tests`, `properties.rs` |
@@ -38,7 +38,7 @@ Tài liệu này khóa minh bạch **100% nguồn chuẩn tham chiếu** cho to�
 | `cross_dnd` | Atlassian Pragmatic DnD + dnd-kit + React Aria DnD | Kéo-thả đa vùng chứa (pointer + keyboard fallback + `Escape` hủy), bảo toàn multiset | ✅ | `cross_dnd::tests`, `phase61_behaviors.rs` |
 | `disclosure` | WAI-ARIA APG Disclosure | Emit `OpenChanged` chỉ khi trạng thái thực sự đổi | ✅ | `disclosure::tests`, `overlays_geometry.rs` |
 | `dismiss` | Radix / Reka DismissableLayer + FocusRecovery | Chồng lớp `LayerStack` LIFO, `FocusRecovery` khôi phục đúng 1 lần | ✅ | `dismiss::tests`, `overlays_geometry.rs` |
-| `drag` | W3C Pointer Events L3 + React Aria `useMove` | Pointer Capture, blur cancel, *Phase 2: hysteresis `threshold` + `Escape` cancel* | 🟡 Phase 2 | `drag::tests`, `pointer_drag.rs` |
+| `drag` | W3C Pointer Events L3 + React Aria `useMove` | Pointer Capture, blur cancel, hysteresis `with_threshold(px)` + `Escape` cancel (`is_cancelled()`) | ✅ | `drag::tests`, `pointer_drag.rs`, `properties.rs` |
 | `focus_trap` | WAI-ARIA APG Dialog Modal | Vòng `Tab`/`Shift+Tab` bỏ qua mục disabled, chặn focus lọt ra ngoài | ✅ | `focus_trap::tests`, `focus_navigation.rs` |
 | `focus_visible` | W3C CSS Selectors L4 (`:focus-visible`) + React Aria | Phân biệt Keyboard / Pointer / TextInput / SemanticAction, giữ modality qua window blur | ✅ | `focus_visible::tests`, `phase61_behaviors.rs` |
 | `form` | React Aria / Zag.js Form Validation Lifecycle | Ẩn lỗi trước khi `touched` hoặc `submitted`, `set_error` / `validate` | ✅ | `form::tests`, `text_history_keys.rs` |
@@ -47,7 +47,7 @@ Tài liệu này khóa minh bạch **100% nguồn chuẩn tham chiếu** cho to�
 | `hover_intent` | Radix Tooltip + Floating UI `HoverIntent` | Delay mở/đóng theo đồng hồ ảo, `SkipDelayGroup` mở tức thì khi chuyển nhanh | ✅ | `hover_intent::tests`, `pointer_drag.rs` |
 | `number_spin` | WAI-ARIA APG Spinbutton + React Aria NumberField | Kẹp `[min, max]`, `step`/`large_step`, chống trôi số thực IEEE-754 | ✅ | `number_spin::tests`, `properties.rs` |
 | `pagination` | Material / Ark UI Pagination | Thu gọn dấu `…` trái/phải/2 phía, luôn kẹp an toàn khi `total_pages` co | ✅ | `pagination::tests`, `phase61_behaviors.rs` |
-| `popup` | Floating UI (`flip`/`shift`) + CSS Anchor Positioning | Auto-flip 4 cạnh, clamp viewport, *Phase 2: `arrow_offset` clamping* | 🟡 Phase 2 | `popup::tests`, `overlays_geometry.rs`, `properties.rs` |
+| `popup` | Floating UI (`flip`/`shift`/`arrow`) + CSS Anchor Positioning | Auto-flip 4 cạnh, clamp viewport, `arrow_offset` clamping sau `flip`/`shift` (`arrow_padding`) | ✅ | `popup::tests`, `overlays_geometry.rs`, `properties.rs` |
 | `preferences` | W3C CSS Media Queries L5 (`prefers-*`) | `ColorScheme`, `ContrastPreference`, `MotionPreference`, `effective_duration_ms()` | ✅ | `preferences::tests`, `phase_c_foundation.rs` |
 | `press` | W3C WCAG 2.5.2 Pointer Cancellation + React Aria `usePress` | Chỉ kích hoạt tại `PointerUp` trên đúng target, bỏ qua key `repeat: true` | ✅ | `press::tests`, `pointer_drag.rs` |
 | `reorder` | dnd-kit / React Aria Sortable | Đổi thứ tự bằng chuột + bàn phím (`Escape` khôi phục mảng cũ) | ✅ | `reorder::tests`, `pointer_drag.rs` |

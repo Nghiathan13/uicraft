@@ -26,6 +26,9 @@ pub struct PopupOptions {
     pub offset: f64,
     /// Lề an toàn cách mép cửa sổ.
     pub viewport_padding: f64,
+    /// Khoảng lề tối thiểu từ 2 góc trái/phải của popup dành cho mũi tên (`arrow_offset`),
+    /// theo chuẩn Floating UI `arrow({ padding })` để mũi tên không đè lên góc bo tròn.
+    pub arrow_padding: f64,
 }
 
 impl Default for PopupOptions {
@@ -35,7 +38,35 @@ impl Default for PopupOptions {
             align: PopupAlign::Start,
             offset: 6.0,
             viewport_padding: 12.0,
+            arrow_padding: 8.0,
         }
+    }
+}
+
+impl PopupOptions {
+    pub const fn with_side(mut self, side: PopupSide) -> Self {
+        self.preferred_side = side;
+        self
+    }
+
+    pub const fn with_align(mut self, align: PopupAlign) -> Self {
+        self.align = align;
+        self
+    }
+
+    pub const fn with_offset(mut self, offset: f64) -> Self {
+        self.offset = offset;
+        self
+    }
+
+    pub const fn with_viewport_padding(mut self, viewport_padding: f64) -> Self {
+        self.viewport_padding = viewport_padding;
+        self
+    }
+
+    pub const fn with_arrow_padding(mut self, arrow_padding: f64) -> Self {
+        self.arrow_padding = arrow_padding;
+        self
     }
 }
 
@@ -43,6 +74,10 @@ impl Default for PopupOptions {
 pub struct PopupPosition {
     pub rect: Rect,
     pub side: PopupSide,
+    /// Tọa độ ngang tương đối (so với `rect.x`) của mũi tên chỉ vào tâm ngang của `anchor`,
+    /// đã được kẹp an toàn trong `[arrow_padding, rect.width - arrow_padding]` sau khi `flip`/`shift`.
+    /// Trả `None` nếu `popup_size.width <= 0.0`.
+    pub arrow_offset: Option<f64>,
 }
 
 /// Tính tọa độ `Rect` tối ưu cho popup sao cho bám sát `anchor` và không bị cắt ngoài `viewport`.
@@ -95,6 +130,24 @@ pub fn compute_popup_position(
     let x = raw_x.clamp(pad, max_x);
     let y = raw_y.clamp(pad, max_y);
 
+    // 3. Tính vị trí mũi tên bám tâm ngang của anchor và kẹp trong [arrow_padding, width - arrow_padding].
+    let arrow_offset = if popup_size.width > 0.0 {
+        let anchor_center_x = anchor.x + anchor.width * 0.5;
+        let raw_arrow = anchor_center_x - x;
+        let arrow_pad = if options.arrow_padding.is_finite() {
+            options.arrow_padding.max(0.0)
+        } else {
+            0.0
+        };
+        if arrow_pad * 2.0 >= popup_size.width {
+            Some(popup_size.width * 0.5)
+        } else {
+            Some(raw_arrow.clamp(arrow_pad, popup_size.width - arrow_pad))
+        }
+    } else {
+        None
+    };
+
     PopupPosition {
         rect: Rect {
             x,
@@ -103,6 +156,7 @@ pub fn compute_popup_position(
             height: popup_size.height,
         },
         side,
+        arrow_offset,
     }
 }
 
@@ -206,12 +260,15 @@ mod tests {
                 align: PopupAlign::End,
                 offset: 6.0,
                 viewport_padding: 12.0,
+                ..PopupOptions::default()
             },
         );
         // Sát mép trên -> lật xuống dưới; Align::End -> x = 300 + 100 - 160 = 240.
         assert_eq!(pos.side, PopupSide::Bottom);
         assert_eq!(pos.rect.x, 240.0);
         assert_eq!(pos.rect.y, 76.0);
+        // Tâm anchor = 350, popup.x = 240 -> arrow_offset = 110.0.
+        assert_eq!(pos.arrow_offset, Some(110.0));
     }
 
     #[test]
@@ -236,5 +293,51 @@ mod tests {
         // Không bao giờ ra tọa độ âm, luôn nằm ở viewport_padding (12.0).
         assert_eq!(pos.rect.x, 12.0);
         assert_eq!(pos.rect.y, 12.0);
+        assert_eq!(pos.arrow_offset, Some(48.0)); // center = 60, rect.x = 12 -> 48
+    }
+
+    #[test]
+    fn arrow_offset_tracks_anchor_after_shift_and_clamps_to_arrow_padding() {
+        // Anchor nằm sát mép phải (x=860, w=30 -> center=875), popup bị shift sang trái ở x=648 (w=240).
+        // raw_arrow = 875 - 648 = 227; với arrow_padding=16 -> clamp về 240 - 16 = 224.
+        let pos = compute_popup_position(
+            Rect {
+                x: 860.0,
+                y: 100.0,
+                width: 30.0,
+                height: 32.0,
+            },
+            Size {
+                width: 240.0,
+                height: 120.0,
+            },
+            Size {
+                width: 900.0,
+                height: 600.0,
+            },
+            PopupOptions::default().with_arrow_padding(16.0),
+        );
+        assert_eq!(pos.rect.x, 648.0);
+        assert_eq!(pos.arrow_offset, Some(224.0));
+
+        // Popup rộng 0 -> arrow_offset = None.
+        let zero = compute_popup_position(
+            Rect {
+                x: 100.0,
+                y: 100.0,
+                width: 40.0,
+                height: 20.0,
+            },
+            Size {
+                width: 0.0,
+                height: 100.0,
+            },
+            Size {
+                width: 800.0,
+                height: 600.0,
+            },
+            PopupOptions::default(),
+        );
+        assert_eq!(zero.arrow_offset, None);
     }
 }

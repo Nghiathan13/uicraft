@@ -6,7 +6,7 @@
 //!
 //! Spec: W3C CSS Easing Functions Level 2 + Apple SwiftUI Spring Physics + W3C CSS Media Queries Level 5 (`prefers-reduced-motion`)
 
-use crate::Timestamp;
+use crate::{Timestamp, UserPreferences};
 
 /// Đường cong tốc độ cho [`Tween`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -121,12 +121,43 @@ impl Tween {
         now.elapsed_since(self.started_at) >= self.duration_ms
     }
 
+    /// Khởi tạo [`Tween`] có tôn trọng `prefers-reduced-motion` từ [`UserPreferences`]
+    /// (nếu `prefers_reduced_motion() == true`, thời lượng rút về `0ms` để nhảy tức thì tới đích).
+    pub const fn new_with_prefs(
+        from: f32,
+        to: f32,
+        started_at: Timestamp,
+        duration_ms: u64,
+        easing: Easing,
+        prefs: UserPreferences,
+    ) -> Self {
+        Self::new(
+            from,
+            to,
+            started_at,
+            prefs.effective_duration_ms(duration_ms),
+            easing,
+        )
+    }
+
     /// Đảo mục tiêu mượt mà từ vị trí hiện tại (không bị giật khi người dùng đổi ý giữa chừng).
     pub fn retarget(&mut self, next_to: f32, now: Timestamp, duration_ms: u64) {
         self.from = self.value(now);
         self.to = next_to;
         self.started_at = now;
         self.duration_ms = duration_ms;
+    }
+
+    /// Đảo mục tiêu có tôn trọng `prefers-reduced-motion` (WCAG 2.3.3 / CSS Media Queries L5):
+    /// khi người dùng bật giảm chuyển động, chuyển thẳng tới `next_to` trong `0ms`.
+    pub fn retarget_with_prefs(
+        &mut self,
+        next_to: f32,
+        now: Timestamp,
+        duration_ms: u64,
+        prefs: UserPreferences,
+    ) {
+        self.retarget(next_to, now, prefs.effective_duration_ms(duration_ms));
     }
 }
 
@@ -185,6 +216,7 @@ pub struct Spring {
     config: SpringConfig,
     last_timestamp: Timestamp,
     settled: bool,
+    reduced_motion: bool,
 }
 
 impl Spring {
@@ -196,7 +228,34 @@ impl Spring {
             config,
             last_timestamp: now,
             settled: true,
+            reduced_motion: false,
         }
+    }
+
+    /// Cấu hình chế độ giảm chuyển động (`prefers-reduced-motion` — WCAG 2.3.3 / CSS MQ L5).
+    pub const fn with_reduced_motion(mut self, reduced: bool) -> Self {
+        self.reduced_motion = reduced;
+        self
+    }
+
+    pub const fn is_reduced_motion(&self) -> bool {
+        self.reduced_motion
+    }
+
+    /// Bật/tắt chế độ giảm chuyển động trong lúc đang chạy.
+    /// Nếu bật `true` khi lò xo đang chuyển động, lập tức chốt thẳng về `target` với vận tốc `0`.
+    pub fn set_reduced_motion(&mut self, reduced: bool) {
+        self.reduced_motion = reduced;
+        if reduced && !self.settled {
+            self.value = self.target;
+            self.velocity = 0.0;
+            self.settled = true;
+        }
+    }
+
+    /// Đồng bộ cờ giảm chuyển động trực tiếp từ [`UserPreferences`].
+    pub fn apply_preferences(&mut self, prefs: UserPreferences) {
+        self.set_reduced_motion(prefs.prefers_reduced_motion());
     }
 
     pub const fn value(&self) -> f32 {
@@ -216,7 +275,12 @@ impl Spring {
     }
 
     /// Đặt mục tiêu mới (giữ nguyên vận tốc hiện tại để chuyển động tự nhiên 100%).
+    /// Khi `reduced_motion == true`, tự động snap thẳng tới `target` mà không dao động.
     pub fn set_target(&mut self, target: f32, now: Timestamp) {
+        if self.reduced_motion {
+            self.snap_to(target, now);
+            return;
+        }
         if (self.target - target).abs() > f32::EPSILON {
             if self.settled {
                 self.last_timestamp = now;
@@ -224,6 +288,12 @@ impl Spring {
             self.target = target;
             self.settled = false;
         }
+    }
+
+    /// Đặt mục tiêu mới đồng thời áp dụng `prefers-reduced-motion` từ [`UserPreferences`].
+    pub fn set_target_with_prefs(&mut self, target: f32, now: Timestamp, prefs: UserPreferences) {
+        self.reduced_motion = prefs.prefers_reduced_motion();
+        self.set_target(target, now);
     }
 
     /// Nhảy thẳng tới giá trị `value` và dừng ngay (dùng cho `prefers-reduced-motion`).
@@ -329,5 +399,56 @@ mod tests {
         assert!(s.is_settled(), "Lò xo phải tự dừng gọn sau < 1.5s");
         assert_eq!(s.value(), 100.0);
         assert_eq!(s.velocity(), 0.0);
+    }
+
+    #[test]
+    fn tween_and_spring_respect_prefers_reduced_motion() {
+        use crate::{ColorScheme, ContrastPreference, MotionPreference};
+
+        let reduced = UserPreferences::new(
+            ColorScheme::Dark,
+            ContrastPreference::NoPreference,
+            MotionPreference::Reduce,
+        );
+        let normal = UserPreferences::default();
+
+        // Tween::new_with_prefs -> snap ngay 0ms khi reduced motion.
+        let mut tw =
+            Tween::new_with_prefs(0.0, 100.0, Timestamp(10), 250, Easing::EaseOut, reduced);
+        assert!(tw.is_finished(Timestamp(10)));
+        assert_eq!(tw.value(Timestamp(10)), 100.0);
+
+        // Retarget với normal -> chạy mượt trong 200ms; retarget với reduced -> chốt ngay ở t=50.
+        tw.retarget_with_prefs(0.0, Timestamp(20), 200, normal);
+        assert!(!tw.is_finished(Timestamp(50)));
+        tw.retarget_with_prefs(50.0, Timestamp(50), 200, reduced);
+        assert!(tw.is_finished(Timestamp(50)));
+        assert_eq!(tw.value(Timestamp(50)), 50.0);
+
+        // Spring với reduced_motion -> set_target snap tức thì, không tốn vòng vẽ.
+        let mut s =
+            Spring::new(0.0, SpringConfig::bouncy(), Timestamp(0)).with_reduced_motion(true);
+        assert!(s.is_reduced_motion());
+        s.set_target(120.0, Timestamp(16));
+        assert!(s.is_settled());
+        assert_eq!(s.value(), 120.0);
+        assert_eq!(s.velocity(), 0.0);
+
+        // Tắt reduced_motion -> lò xo chạy bình thường; bật lại giữa chừng -> chốt thẳng về target!
+        s.apply_preferences(normal);
+        s.set_target(0.0, Timestamp(32));
+        assert!(!s.is_settled());
+        assert!(s.step_to(Timestamp(48)));
+        assert!(!s.is_settled());
+
+        s.apply_preferences(reduced);
+        assert!(s.is_settled());
+        assert_eq!(s.value(), 0.0);
+        assert_eq!(s.velocity(), 0.0);
+
+        // set_target_with_prefs đồng bộ luôn cờ và nhảy thẳng về đích.
+        s.set_target_with_prefs(42.0, Timestamp(64), reduced);
+        assert!(s.is_settled());
+        assert_eq!(s.value(), 42.0);
     }
 }

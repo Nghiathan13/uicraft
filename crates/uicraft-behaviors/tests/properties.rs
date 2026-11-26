@@ -4,8 +4,10 @@
 
 use proptest::prelude::*;
 use uicraft_behaviors::{
-    History, HsvColor, NodeId, NumberSpin, PopupAlign, PopupOptions, PopupSide, Rect, ScrollModel,
-    Size, TextBuffer, Timestamp, compute_popup_position, virtual_visible_range,
+    ColorScheme, ContrastPreference, DragBehavior, Easing, History, HsvColor, Key,
+    MotionPreference, NodeId, NumberSpin, Point, PointerButton, PopupAlign, PopupOptions,
+    PopupSide, Rect, ScrollModel, Size, Spring, SpringConfig, TextBuffer, Timestamp, Tween,
+    UserPreferences, compute_popup_position, virtual_visible_range,
 };
 
 #[derive(Debug, Clone)]
@@ -75,7 +77,7 @@ proptest! {
         }
     }
 
-    /// Bất biến PopupPlacement: tọa độ luôn >= padding, và nếu popup vừa trong viewport thì không bao giờ tràn!
+    /// Bất biến PopupPlacement: tọa độ luôn >= padding, không tràn viewport, và arrow_offset luôn kẹp trong [arrow_padding, pw - arrow_padding].
     #[test]
     fn popup_placement_always_clamps_within_safe_bounds(
         ax in 0.0_f64..1200.0,
@@ -86,6 +88,7 @@ proptest! {
         ph in 20.0_f64..400.0,
         vw in 100.0_f64..1400.0,
         vh in 100.0_f64..1000.0,
+        arrow_pad in 0.0_f64..24.0,
         prefer_top in any::<bool>(),
         align_end in any::<bool>(),
     ) {
@@ -99,6 +102,7 @@ proptest! {
                 align: if align_end { PopupAlign::End } else { PopupAlign::Start },
                 offset: 6.0,
                 viewport_padding: pad,
+                arrow_padding: arrow_pad,
             },
         );
 
@@ -109,6 +113,12 @@ proptest! {
         }
         if ph + pad * 2.0 <= vh {
             prop_assert!(pos.rect.y + ph <= vh - pad + 1e-6);
+        }
+        let arrow = pos.arrow_offset.expect("popup width > 0 phải có arrow_offset");
+        if arrow_pad * 2.0 >= pw {
+            prop_assert!((arrow - pw * 0.5).abs() < 1e-6);
+        } else {
+            prop_assert!(arrow >= arrow_pad - 1e-6 && arrow <= pw - arrow_pad + 1e-6);
         }
     }
 
@@ -178,5 +188,61 @@ proptest! {
         prop_assert_eq!(hex.len(), 7);
         prop_assert!(hex.starts_with('#'));
         prop_assert!(hex[1..].chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    /// Bất biến DragBehavior: không phát DragDelta khi khoảng cách Euclid < threshold,
+    /// và Escape luôn kết thúc phiên kéo cùng `is_cancelled() == true`.
+    #[test]
+    fn drag_hysteresis_and_escape_invariants(
+        threshold in 0.5_f64..50.0,
+        dx in -100.0_f64..100.0,
+        dy in -100.0_f64..100.0,
+    ) {
+        let mut drag = DragBehavior::new().with_threshold(threshold);
+        let start = Point { x: 200.0, y: 200.0 };
+        drag.pointer_down(PointerButton::Primary, NodeId(1), start);
+
+        let moved = drag.pointer_move(Point { x: start.x + dx, y: start.y + dy });
+        let dist = dx.hypot(dy);
+        if dist < threshold {
+            prop_assert!(moved.is_none());
+            prop_assert!(!drag.is_dragging());
+            prop_assert!(drag.is_pending());
+        } else {
+            let delta = moved.expect("dist >= threshold phải phát DragDelta");
+            prop_assert!(drag.is_dragging());
+            prop_assert!((delta.dx - dx).abs() < 1e-9);
+            prop_assert!((delta.dy - dy).abs() < 1e-9);
+        }
+
+        let esc = drag.handle_key_down(&Key::Escape);
+        prop_assert!(!esc.is_empty());
+        prop_assert!(drag.is_cancelled());
+        prop_assert!(!drag.is_dragging());
+        prop_assert!(!drag.is_pending());
+    }
+
+    /// Bất biến Reduced Motion: khi `MotionPreference::Reduce` bật, cả Tween và Spring đều snap tức thì tới đích.
+    #[test]
+    fn reduced_motion_always_snaps_tween_and_spring_immediately(
+        from in -1000.0_f32..1000.0,
+        to in -1000.0_f32..1000.0,
+        duration_ms in 1_u64..2000,
+    ) {
+        let reduced = UserPreferences::new(
+            ColorScheme::NoPreference,
+            ContrastPreference::NoPreference,
+            MotionPreference::Reduce,
+        );
+        let mut tw = Tween::new(from, from, Timestamp(0), duration_ms, Easing::EaseInOut);
+        tw.retarget_with_prefs(to, Timestamp(10), duration_ms, reduced);
+        prop_assert!(tw.is_finished(Timestamp(10)));
+        prop_assert!((tw.value(Timestamp(10)) - to).abs() < 1e-4);
+
+        let mut sp = Spring::new(from, SpringConfig::snappy(), Timestamp(0));
+        sp.set_target_with_prefs(to, Timestamp(10), reduced);
+        prop_assert!(sp.is_settled());
+        prop_assert!((sp.value() - to).abs() < 1e-4);
+        prop_assert_eq!(sp.velocity(), 0.0);
     }
 }

@@ -67,11 +67,13 @@ fn popup_placement_all_flip_and_clamp_corners() {
             align: PopupAlign::Start,
             offset: 6.0,
             viewport_padding: 12.0,
+            ..PopupOptions::default()
         },
     );
     assert_eq!(tl.side, PopupSide::Bottom);
     assert_eq!(tl.rect.x, 12.0);
     assert_eq!(tl.rect.y, 46.0);
+    assert_eq!(tl.arrow_offset, Some(28.0)); // anchor center = 40, rect.x = 12 -> 28
 
     // 2. Góc dưới-phải -> ưu tiên Bottom nhưng tràn -> lật lên Top & Align::End bám mép phải.
     let br = compute_popup_position(
@@ -88,11 +90,13 @@ fn popup_placement_all_flip_and_clamp_corners() {
             align: PopupAlign::End,
             offset: 6.0,
             viewport_padding: 12.0,
+            ..PopupOptions::default()
         },
     );
     assert_eq!(br.side, PopupSide::Top);
     assert_eq!(br.rect.x, 580.0); // 680 + 100 - 200
     assert_eq!(br.rect.y, 354.0); // 540 - 6 - 180
+    assert_eq!(br.arrow_offset, Some(150.0)); // anchor center = 730, rect.x = 580 -> 150
 }
 
 #[test]
