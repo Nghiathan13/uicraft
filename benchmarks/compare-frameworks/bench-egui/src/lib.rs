@@ -1,5 +1,7 @@
 //! Heavy, fair benchmark workloads for `egui 0.37.0` (`1280x720`, 100k×8 table, 500 widgets + tessellate).
 
+pub mod phase1_2;
+
 use egui::{Context, Event, Key, Modifiers, Pos2, RawInput, Rect, ScrollArea, Vec2};
 
 const VP_W: f32 = 1280.0;

@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Phase 1.2 Deep Head-to-Head Benchmark (`UICraft` vs `egui 0.37.0`):**
+  - Added symmetric Phase 1.2 suite (`bench-egui::phase1_2`, isolated `bench_vs_egui` with `CountingAllocator`, and `run_phase1_2_egui.py`) covering B1–B9 including `epaint 0.37` (`harfrust`+`skrifa`+`GalleyCache`), `ScrollArea::show_rows`/`show_viewport`, `Painter::galley` 100k editor, `TextEdit::multiline` 1k-line probe, and real `AccessKit`.
+  - Published `docs/benchmarks-vs-egui.md` + raw `benchmarks/compare-frameworks/results/phase1_2_egui.json` with a 20-criteria matrix and confirmed P0/P1 Gap Ledger.
 - **Phase 1.1 Deep Head-to-Head Benchmark (`UICraft` vs `gpui-ce 0.3.0`):**
   - Added symmetric Phase 1.1 suites in `benchmarks/compare-frameworks/` (`bench-gpui::phase1_1`, `bench-ui-lab::phase1_1`, isolated runner `bench_vs_gpui` with `CountingAllocator` + `median`/`p95`/`p99`/`VmHWM`, and orchestrator `run_phase1_1_gpui.py`).
   - Benchmarked GPUI at its true idiomatic best (`Entity::cached` Retained View Replay on 500/2,000/5,000 widgets, `SharedString`, Zed-idiomatic `canvas() + shape_line()` 100k editor, `list()` 10k variable-height, and real `AccessKit` via `set_a11y_forced(true)`).
