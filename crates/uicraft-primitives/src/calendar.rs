@@ -173,6 +173,29 @@ impl Calendar {
         self.selected_end = None;
     }
 
+    pub(crate) fn set_selected_range(
+        &mut self,
+        start: CalendarDate,
+        end: CalendarDate,
+    ) -> Vec<Effect> {
+        let (s, e) = if start <= end {
+            (start, end)
+        } else {
+            (end, start)
+        };
+        self.selected_start = Some(s);
+        self.selected_end = Some(e);
+        let mut effects = self.focus_date(s);
+        let ids = if s != e {
+            vec![s.to_node_id(), e.to_node_id()]
+        } else {
+            vec![s.to_node_id()]
+        };
+        effects.push(Effect::SelectionChanged(ids));
+        effects.push(Effect::RequestRedraw);
+        effects
+    }
+
     pub fn is_date_selected(&self, date: CalendarDate) -> bool {
         self.selected_range()
             .is_some_and(|(s, e)| date >= s && date <= e)

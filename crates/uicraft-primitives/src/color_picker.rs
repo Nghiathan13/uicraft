@@ -46,6 +46,25 @@ impl ColorPicker {
         self.area.color().to_hex()
     }
 
+    /// Trả về tọa độ màu **HSL** `(h: 0..360, s: 0..=1, l: 0..=1)` chuẩn CSS Color 4.
+    pub fn hsl(&self) -> (f64, f64, f64) {
+        self.area.color().to_hsl()
+    }
+
+    /// Đặt màu mới đồng bộ trọn vẹn vùng 2D, thanh trượt Hue và thanh trượt Alpha.
+    pub fn set_color(&mut self, color: HsvColor) -> Vec<Effect> {
+        let mut effects = self.area.set_color(color);
+        effects.extend(self.hue.set_value(color.h));
+        effects.extend(self.alpha.set_value(color.a * 100.0));
+        effects
+    }
+
+    /// Phân tích chuỗi `#RGB` / `#RGBA` / `#RRGGBB` / `#RRGGBBAA` và cập nhật màu hiện tại.
+    pub fn set_from_hex(&mut self, hex: &str) -> Option<Vec<Effect>> {
+        let parsed = HsvColor::from_hex(hex)?;
+        Some(self.set_color(parsed))
+    }
+
     pub fn hue_slider(&self) -> &Slider {
         &self.hue
     }
@@ -61,6 +80,21 @@ impl ColorPicker {
         hue_rect: Rect,
         alpha_rect: Rect,
     ) -> Vec<Effect> {
+        // Hỗ trợ dán trực tiếp mã màu `#RGB` / `#RRGGBB` / `#RRGGBBAA` khi bất kỳ phần nào của ColorPicker đang focus.
+        if let InputEvent::ClipboardPaste(text) = event {
+            if (self.area_focused || self.hue.is_focused() || self.alpha.is_focused())
+                && let Some(mut eff) = self.set_from_hex(text)
+            {
+                eff.push(Effect::TextChanged {
+                    target: self.area_id,
+                    text: self.hex(),
+                });
+                eff.push(Effect::RequestRedraw);
+                return eff;
+            }
+            return Vec::new();
+        }
+
         let mut effects = Vec::new();
 
         // 1. Vùng chọn màu 2D (Saturation x Value).
@@ -167,5 +201,53 @@ mod tests {
             alpha_rect,
         );
         assert!((cp.color().a - 0.5).abs() < 0.01);
+    }
+
+    #[test]
+    fn color_picker_supports_hsl_and_clipboard_hex_paste() {
+        let r = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 200.0,
+            height: 200.0,
+        };
+        let mut cp = ColorPicker::new(
+            NodeId(1),
+            NodeId(2),
+            NodeId(3),
+            HsvColor::new(0.0, 1.0, 1.0, 1.0),
+        );
+        // Chưa focus -> bỏ qua paste.
+        assert!(
+            cp.handle_event(&InputEvent::ClipboardPaste("#00FF00".into()), r, r, r)
+                .is_empty()
+        );
+        assert_eq!(cp.hex(), "#FF0000");
+
+        // Focus vào vùng 2D rồi dán #3B82F6 -> đồng bộ màu, HSL và sliders!
+        cp.handle_event(
+            &InputEvent::PointerDown {
+                position: Point { x: 100.0, y: 100.0 },
+                button: PointerButton::Primary,
+                target: Some(NodeId(1)),
+            },
+            r,
+            r,
+            r,
+        );
+        let eff = cp.handle_event(&InputEvent::ClipboardPaste(" #3b82f6 ".into()), r, r, r);
+        assert_eq!(cp.hex(), "#3B82F6");
+        assert!(eff.contains(&Effect::TextChanged {
+            target: NodeId(1),
+            text: "#3B82F6".into(),
+        }));
+        let (h, s, l) = cp.hsl();
+        assert!((h - 217.2).abs() < 1.0 && s > 0.85 && l > 0.5 && l < 0.7);
+        assert!((cp.hue_slider().value() - 217.0).abs() <= 1.0);
+
+        // Dán mã rút gọn #0f88 có alpha -> cập nhật alpha slider ~53%.
+        let _ = cp.handle_event(&InputEvent::ClipboardPaste("#0f88".into()), r, r, r);
+        assert_eq!(cp.hex(), "#00FF88");
+        assert!((cp.alpha_slider().value() - 53.0).abs() <= 1.0);
     }
 }

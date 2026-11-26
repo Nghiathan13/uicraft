@@ -33,7 +33,7 @@ Tài liệu này khóa minh bạch **100% nguồn chuẩn tham chiếu** cho to�
 | `animation` | W3C CSS Easing L2 + Apple Spring + CSS MQ L5 | Cubic Bézier đơn điệu, Spring giữ vận tốc khi retarget, `prefers-reduced-motion` snap tức thì (`retarget_with_prefs`, `Spring::set_reduced_motion`) | ✅ | `animation::tests`, `properties.rs` |
 | `canvas` | Figma / tldraw 2D Direct Manipulation | `zoom_at` giữ cố định điểm world dưới con trỏ, pan capture, `fit_bounds`, `Ctrl+0` reset | ✅ | `canvas::tests`, `phase_c_foundation.rs` |
 | `checked` | WAI-ARIA 1.2 (`aria-checked`) | Chuyển trạng thái 2-nấc / 3-nấc (`Indeterminate` → `Checked`) | ✅ | `checked::tests` |
-| `color` | W3C CSS Color 4 + React Aria Color | HSV ↔ RGB ↔ HEX chính xác, *Phase 3: HSL `to_hsl`/`from_hsl`* | 🟡 Phase 3 | `color::tests`, `properties.rs` |
+| `color` | W3C CSS Color 4 + React Aria Color | HSV ↔ RGB ↔ HEX (`#RGB`/`#RGBA`/`#RRGGBB`/`#RRGGBBAA`) ↔ HSL (`to_hsl`/`from_hsl`) chính xác | ✅ | `color::tests`, `properties.rs` |
 | `compose` | Vercel UI SDK `definePrimitive` + Reka Parts | `SlotIds` tất định, conditional `.present(bool)`, `SlotFlags` 1-1 `PartStateFlags`, auto-semantics | ✅ | `compose::tests`, `composable_primitives.rs` |
 | `cross_dnd` | Atlassian Pragmatic DnD + dnd-kit + React Aria DnD | Kéo-thả đa vùng chứa (pointer + keyboard fallback + `Escape` hủy), bảo toàn multiset | ✅ | `cross_dnd::tests`, `phase61_behaviors.rs` |
 | `disclosure` | WAI-ARIA APG Disclosure | Emit `OpenChanged` chỉ khi trạng thái thực sự đổi | ✅ | `disclosure::tests`, `overlays_geometry.rs` |
@@ -77,10 +77,10 @@ Tài liệu này khóa minh bạch **100% nguồn chuẩn tham chiếu** cho to�
 | `PasswordInput` | `password_input.rs` | React Aria / Zag.js PasswordInput + `uicraft-agent` | ✅ | Tự gắn `.with_secret()`, toggle reveal |
 | `Editable` | `editable.rs` | Ark UI / Zag.js Editable | ✅ | Chế độ đọc/sửa tại chỗ, `Enter` commit, `Escape` revert |
 | `CodeEditor` | `code_editor.rs` | VS Code / Zed / Xi-Editor Rope Editor | ✅ | B-Tree `Rope`, Multi-Cursor, $O(\log N)$ Undo/Redo, Virtual Viewport, `SyntaxHighlighter` |
-| `OtpInput` | `otp_input.rs` | Zag.js `PinInput` + WebAuthn OTP UX | 🟡 Phase 3 | Bổ sung `.with_mask(bool)` + auto `.with_secret()` |
-| `TagsInput` | `tags_input.rs` | Zag.js / Reka `TagsInput` | 🟡 Phase 3 | Bổ sung `ClipboardPaste` tự tách theo `delimiters` |
-| `ColorPicker` | `color_picker.rs` | React Aria Color + W3C CSS Color 4 | 🟡 Phase 3 | Bổ sung HSL + `ClipboardPaste` `#hex` |
-| `DateRangePicker` | `date_range_picker.rs` | React Aria `DateRangePicker` | 🟡 Phase 3 | Bổ sung `min_date`/`max_date` + quick presets |
+| `OtpInput` | `otp_input.rs` | Zag.js `PinInput` + WebAuthn OTP UX | ✅ | `.with_mask(bool)` + `display_slot` + tự gắn `Role::PasswordInput` & `.with_secret()` |
+| `TagsInput` | `tags_input.rs` | Zag.js / Reka `TagsInput` | ✅ | `ClipboardPaste` tự tách đa thẻ theo `delimiters`/newline, tôn trọng `allow_duplicates` & `max_tags` |
+| `ColorPicker` | `color_picker.rs` | React Aria Color + W3C CSS Color 4 | ✅ | `hsl()`, `set_from_hex()`, `ClipboardPaste` `#RGB`/`#RGBA`/`#RRGGBB`/`#RRGGBBAA` |
+| `DateRangePicker` | `date_range_picker.rs` | React Aria `DateRangePicker` | ✅ | `.with_min_date()`/`.with_max_date()`, `is_date_allowed()`, `apply_preset()` tự kẹp biên |
 | `TimeField` | `time_field.rs` | React Aria `TimeField` | ✅ | Chia ô Hour/Minute/Second/AM-PM, 12h/24h |
 | `Field` | `field.rs` | React Aria / Ark UI / Vercel UI SDK `Field` | ✅ | Tự nối `labelled_by`, `described_by`, `error_message`, `Alert` live |
 | `SegmentedControl` | `segmented_control.rs` | Apple macOS HIG + Vercel UI SDK `SegmentedControl` | ✅ | `RadioGroup` + `Radio`, bỏ qua disabled |

@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Form & Input Primitive Conformance Upgrades (Phase 3 — Zag.js · React Aria · CSS Color 4):**
+  - `OtpInput`: added `.with_mask(bool)`, `set_masked`, `is_masked`, `display_slot` (`'•'`), and automatic `Role::PasswordInput` + `.with_secret()` guardrail in `semantics_nodes()`.
+  - `TagsInput`: added `.with_delimiters(...)` and `InputEvent::ClipboardPaste` multi-tag splitting respecting `delimiters`/newlines, `allow_duplicates`, and `max_tags`.
+  - `HsvColor` & `ColorPicker`: added CSS Color 4 `to_hsl`/`from_hsl`, `from_rgb8`, `from_hex` (`#RGB`/`#RGBA`/`#RRGGBB`/`#RRGGBBAA`), `ColorPicker::hsl()`, `set_color()`, `set_from_hex()`, and `ClipboardPaste` `#hex` parsing.
+  - `DateRangePicker`: added `.with_min_date`/`.with_max_date`, `is_date_allowed`, out-of-bounds click/hover/keyboard guards, and clamped `apply_preset(start, end)`.
 - **Core Behavior Conformance Upgrades (Phase 2 — W3C Pointer Events L3 · Floating UI · CSS MQ L5):**
   - `DragBehavior`: added `.with_threshold(px)` (hysteresis drag threshold with `is_pending()`), `handle_key_down(&Key::Escape)` cancellation, and `is_cancelled()` (0 breaking changes; default threshold `0.0`).
   - `PopupOptions` / `PopupPosition`: added `arrow_padding` (with fluent builders) and clamped `arrow_offset: Option<f64>` tracking the anchor center across `flip` and `shift`.

@@ -76,7 +76,7 @@ impl Slider {
         (self.min + steps * self.step).clamp(self.min, self.max)
     }
 
-    fn set_value(&mut self, next: f64) -> Vec<Effect> {
+    pub(crate) fn set_value(&mut self, next: f64) -> Vec<Effect> {
         let snapped = self.clamp_and_snap(next);
         if (self.value - snapped).abs() < f64::EPSILON {
             return Vec::new();

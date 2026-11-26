@@ -580,14 +580,19 @@ impl OtpInput {
                 .with_children(self.slot_ids.iter().copied()),
         );
         for (idx, &slot_id) in self.slot_ids.iter().enumerate() {
-            let mut slot = SemanticsNode::new(
-                slot_id,
-                Role::TextInput,
-                format!("OTP Digit {} of {}", idx + 1, len),
-            )
-            .with_bounds(bounds_for(slot_id))
-            .with_pos_in_set(idx + 1)
-            .with_set_size(len);
+            let role = if self.is_masked() {
+                Role::PasswordInput
+            } else {
+                Role::TextInput
+            };
+            let mut slot =
+                SemanticsNode::new(slot_id, role, format!("OTP Digit {} of {}", idx + 1, len))
+                    .with_bounds(bounds_for(slot_id))
+                    .with_pos_in_set(idx + 1)
+                    .with_set_size(len);
+            if self.is_masked() {
+                slot = slot.with_secret();
+            }
             if let Some(ch) = self.slot_value(idx) {
                 slot = slot.with_text_value(ch.to_string());
             }

@@ -176,7 +176,8 @@ proptest! {
         }
     }
 
-    /// Bất biến HsvColor: to_hex luôn sinh đúng chuẩn 7 ký tự #RRGGBB.
+    /// Bất biến HsvColor: to_hex luôn sinh đúng chuẩn 7 ký tự #RRGGBB,
+    /// from_hex(to_hex()) bảo toàn RGB8 100%, và HSV <-> HSL roundtrip ổn định.
     #[test]
     fn hsv_color_always_formats_valid_hex(
         h in -720.0_f64..720.0,
@@ -184,10 +185,23 @@ proptest! {
         v in -1.0_f64..2.0,
         a in -1.0_f64..2.0,
     ) {
-        let hex = HsvColor::new(h, s, v, a).to_hex();
+        let c = HsvColor::new(h, s, v, a);
+        let hex = c.to_hex();
         prop_assert_eq!(hex.len(), 7);
         prop_assert!(hex.starts_with('#'));
-        prop_assert!(hex[1..].chars().all(|c| c.is_ascii_hexdigit()));
+        prop_assert!(hex[1..].chars().all(|ch| ch.is_ascii_hexdigit()));
+
+        let parsed = HsvColor::from_hex(&hex).expect("to_hex phải parse ngược lại được");
+        prop_assert_eq!(parsed.to_rgb8(), c.to_rgb8());
+
+        let (hh, ss, ll) = c.to_hsl();
+        prop_assert!((0.0..=360.0).contains(&hh));
+        prop_assert!((0.0..=1.0).contains(&ss));
+        prop_assert!((0.0..=1.0).contains(&ll));
+        let back = HsvColor::from_hsl(hh, ss, ll, c.a);
+        let (r1, g1, b1) = c.to_rgb8();
+        let (r2, g2, b2) = back.to_rgb8();
+        prop_assert!(r1.abs_diff(r2) <= 1 && g1.abs_diff(g2) <= 1 && b1.abs_diff(b2) <= 1);
     }
 
     /// Bất biến DragBehavior: không phát DragDelta khi khoảng cách Euclid < threshold,

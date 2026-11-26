@@ -84,6 +84,11 @@ impl TagsInput {
         self
     }
 
+    pub fn with_delimiters<I: IntoIterator<Item = char>>(mut self, delimiters: I) -> Self {
+        self.delimiters = delimiters.into_iter().collect();
+        self
+    }
+
     pub const fn group_id(&self) -> NodeId {
         self.group_id
     }
@@ -273,6 +278,39 @@ impl TagsInput {
                 }
                 _ => Vec::new(),
             },
+            InputEvent::ClipboardPaste(raw) if self.focused && !self.read_only => {
+                self.highlighted_tag = None;
+                let has_delim = raw
+                    .chars()
+                    .any(|c| self.delimiters.contains(&c) || c == '\n' || c == '\r');
+                if has_delim {
+                    let combined = if self.buffer.text().is_empty() {
+                        raw.clone()
+                    } else {
+                        format!("{}{}", self.buffer.text(), raw)
+                    };
+                    let had_buf = !self.buffer.text().is_empty();
+                    let _ = self.buffer.set_text(String::new(), now);
+                    let parts: Vec<&str> = combined
+                        .split(|c| self.delimiters.contains(&c) || c == '\n' || c == '\r')
+                        .collect();
+                    let mut any = false;
+                    for part in parts {
+                        if self.add_tag(part) {
+                            any = true;
+                        }
+                    }
+                    if any {
+                        self.emit_changed()
+                    } else if had_buf {
+                        vec![Effect::RequestRedraw]
+                    } else {
+                        Vec::new()
+                    }
+                } else {
+                    self.buffer.insert_text(raw, now)
+                }
+            }
             InputEvent::SemanticAction { target, action } => {
                 if let Some(idx) = self.tags.iter().position(|t| t.remove_id == *target)
                     && matches!(action, SemanticAction::Click)
@@ -338,5 +376,42 @@ impl TagsInput {
                 .with_text_value(self.buffer.text().to_string()),
         );
         nodes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tags_input_clipboard_paste_splits_delimiters_respects_duplicates_and_max_tags() {
+        let mut tags = TagsInput::new(NodeId(1), NodeId(2), 100).with_max_tags(3);
+        tags.set_focused(true);
+
+        // Dán chuỗi có dấu phân cách + trùng lặp hoa/thường + quá max_tags(3).
+        let eff = tags.handle_event(
+            &InputEvent::ClipboardPaste("rust, ui, RUST; wgpu, extra".into()),
+            Timestamp(10),
+        );
+        assert_eq!(tags.tag_values(), vec!["rust", "ui", "wgpu"]);
+        assert!(eff.contains(&Effect::TextChanged {
+            target: NodeId(2),
+            text: "rust,ui,wgpu".into(),
+        }));
+
+        // Dán chuỗi đơn không chứa delimiter -> chèn vào buffer bình thường để tiếp tục sửa.
+        let mut tags2 = TagsInput::new(NodeId(1), NodeId(2), 200);
+        tags2.set_focused(true);
+        let _ = tags2.handle_event(&InputEvent::ClipboardPaste("draft".into()), Timestamp(20));
+        assert_eq!(tags2.input_text(), "draft");
+        assert!(tags2.tags().is_empty());
+
+        // Dán phần nối tiếp có delimiter -> ghép buffer "draft" + "ed, next\nfinal".
+        let _ = tags2.handle_event(
+            &InputEvent::ClipboardPaste("ed, next\nfinal".into()),
+            Timestamp(30),
+        );
+        assert_eq!(tags2.input_text(), "");
+        assert_eq!(tags2.tag_values(), vec!["drafted", "next", "final"]);
     }
 }

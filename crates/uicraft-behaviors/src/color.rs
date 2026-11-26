@@ -51,6 +51,102 @@ impl HsvColor {
         let (r, g, b) = self.to_rgb8();
         format!("#{r:02X}{g:02X}{b:02X}")
     }
+
+    /// Chuyển từ RGB 8-bit (`0..=255`) + alpha (`0.0..=1.0`) sang [`HsvColor`] (CSS Color 4).
+    pub fn from_rgb8(r: u8, g: u8, b: u8, a: f64) -> Self {
+        let rf = f64::from(r) / 255.0;
+        let gf = f64::from(g) / 255.0;
+        let bf = f64::from(b) / 255.0;
+        let max = rf.max(gf).max(bf);
+        let min = rf.min(gf).min(bf);
+        let delta = max - min;
+
+        let h = if delta <= f64::EPSILON {
+            0.0
+        } else if (max - rf).abs() <= f64::EPSILON {
+            60.0 * (((gf - bf) / delta).rem_euclid(6.0))
+        } else if (max - gf).abs() <= f64::EPSILON {
+            60.0 * (((bf - rf) / delta) + 2.0)
+        } else {
+            60.0 * (((rf - gf) / delta) + 4.0)
+        };
+        let s = if max <= f64::EPSILON {
+            0.0
+        } else {
+            delta / max
+        };
+        Self::new(h, s, max, a)
+    }
+
+    /// Phân tích chuỗi màu HEX chuẩn CSS Color 4: `#RGB`, `#RGBA`, `#RRGGBB`, `#RRGGBBAA`
+    /// (không phân biệt hoa/thường, cho phép bỏ `#` và tự cắt khoảng trắng hai đầu).
+    pub fn from_hex(hex: &str) -> Option<Self> {
+        let s = hex.trim().strip_prefix('#').unwrap_or(hex.trim());
+        let bytes = s.as_bytes();
+        let hex_nibble = |b: u8| -> Option<u8> {
+            match b {
+                b'0'..=b'9' => Some(b - b'0'),
+                b'a'..=b'f' => Some(b - b'a' + 10),
+                b'A'..=b'F' => Some(b - b'A' + 10),
+                _ => None,
+            }
+        };
+        let hex_byte =
+            |hi: u8, lo: u8| -> Option<u8> { Some((hex_nibble(hi)? << 4) | hex_nibble(lo)?) };
+        match bytes.len() {
+            3 => {
+                let r = hex_byte(bytes[0], bytes[0])?;
+                let g = hex_byte(bytes[1], bytes[1])?;
+                let b = hex_byte(bytes[2], bytes[2])?;
+                Some(Self::from_rgb8(r, g, b, 1.0))
+            }
+            4 => {
+                let r = hex_byte(bytes[0], bytes[0])?;
+                let g = hex_byte(bytes[1], bytes[1])?;
+                let b = hex_byte(bytes[2], bytes[2])?;
+                let a = hex_byte(bytes[3], bytes[3])?;
+                Some(Self::from_rgb8(r, g, b, f64::from(a) / 255.0))
+            }
+            6 => {
+                let r = hex_byte(bytes[0], bytes[1])?;
+                let g = hex_byte(bytes[2], bytes[3])?;
+                let b = hex_byte(bytes[4], bytes[5])?;
+                Some(Self::from_rgb8(r, g, b, 1.0))
+            }
+            8 => {
+                let r = hex_byte(bytes[0], bytes[1])?;
+                let g = hex_byte(bytes[2], bytes[3])?;
+                let b = hex_byte(bytes[4], bytes[5])?;
+                let a = hex_byte(bytes[6], bytes[7])?;
+                Some(Self::from_rgb8(r, g, b, f64::from(a) / 255.0))
+            }
+            _ => None,
+        }
+    }
+
+    /// Chuyển sang mô hình **HSL** `(h: 0..360, s: 0..=1, l: 0..=1)` chuẩn W3C CSS Color 4.
+    pub fn to_hsl(self) -> (f64, f64, f64) {
+        let l = self.v * (1.0 - self.s * 0.5);
+        let s_hsl = if l <= f64::EPSILON || (1.0 - l) <= f64::EPSILON {
+            0.0
+        } else {
+            ((self.v - l) / l.min(1.0 - l)).clamp(0.0, 1.0)
+        };
+        (self.h.rem_euclid(360.0), s_hsl, l.clamp(0.0, 1.0))
+    }
+
+    /// Tạo [`HsvColor`] từ **HSL** `(h, s, l)` + `a` chuẩn W3C CSS Color 4.
+    pub fn from_hsl(h: f64, s: f64, l: f64, a: f64) -> Self {
+        let s = s.clamp(0.0, 1.0);
+        let l = l.clamp(0.0, 1.0);
+        let v = l + s * l.min(1.0 - l);
+        let s_hsv = if v <= f64::EPSILON {
+            0.0
+        } else {
+            (2.0 * (1.0 - l / v)).clamp(0.0, 1.0)
+        };
+        Self::new(h, s_hsv, v, a)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -94,6 +190,14 @@ impl Color2D {
             return Vec::new();
         }
         self.color.a = next;
+        vec![Effect::RequestRedraw]
+    }
+
+    pub fn set_color(&mut self, color: HsvColor) -> Vec<Effect> {
+        if self.color == color {
+            return Vec::new();
+        }
+        self.color = color;
         vec![Effect::RequestRedraw]
     }
 
@@ -183,5 +287,36 @@ mod tests {
 
         c.handle_key_down(&Key::ArrowDown, true); // -0.10
         assert!((c.color().v - 0.9).abs() < 0.001);
+    }
+
+    #[test]
+    fn hsl_and_hex_css_color_4_roundtrip() {
+        // Đỏ thuần HSV(0, 1, 1) <-> HSL(0, 1, 0.5)
+        let red = HsvColor::new(0.0, 1.0, 1.0, 1.0);
+        let (h, s, l) = red.to_hsl();
+        assert!((h - 0.0).abs() < 1e-6);
+        assert!((s - 1.0).abs() < 1e-6);
+        assert!((l - 0.5).abs() < 1e-6);
+        assert_eq!(HsvColor::from_hsl(h, s, l, 1.0).to_hex(), "#FF0000");
+
+        // Xám trung tính -> s_hsl = 0
+        let gray = HsvColor::from_hsl(180.0, 0.0, 0.5, 1.0);
+        assert_eq!(gray.to_rgb8(), (128, 128, 128));
+
+        // Parse đủ 4 định dạng HEX: #RGB, #RGBA, #RRGGBB, #RRGGBBAA
+        assert_eq!(HsvColor::from_hex("#0f8").unwrap().to_hex(), "#00FF88");
+        let rgba4 = HsvColor::from_hex("#f0a8").unwrap();
+        assert_eq!(rgba4.to_hex(), "#FF00AA");
+        assert!((rgba4.a - (0x88 as f64 / 255.0)).abs() < 1e-3);
+
+        let hex6 = HsvColor::from_hex("  #3B82F6  ").unwrap();
+        assert_eq!(hex6.to_hex(), "#3B82F6");
+        let hex8 = HsvColor::from_hex("3b82f680").unwrap();
+        assert_eq!(hex8.to_hex(), "#3B82F6");
+        assert!((hex8.a - (128.0 / 255.0)).abs() < 1e-3);
+
+        // Chuỗi sai định dạng -> None
+        assert!(HsvColor::from_hex("#ZZZZZZ").is_none());
+        assert!(HsvColor::from_hex("#12345").is_none());
     }
 }

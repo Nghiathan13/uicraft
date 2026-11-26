@@ -15,6 +15,7 @@ pub struct OtpInput {
     values: Vec<Option<char>>,
     focused_index: Option<usize>,
     numeric_only: bool,
+    masked: bool,
 }
 
 impl OtpInput {
@@ -26,7 +27,29 @@ impl OtpInput {
             values: vec![None; len],
             focused_index: None,
             numeric_only,
+            masked: false,
         }
+    }
+
+    /// Bật chế độ ẩn ký tự PIN/bảo mật (Zag.js `PinInput` `mask`):
+    /// - [`Self::display_slot`] trả `'•'` thay cho ký tự thật.
+    /// - [`Self::semantics_nodes`] tự động dùng `Role::PasswordInput` + `.with_secret()`
+    ///   để bảo vệ tuyệt đối trước AI Agent (`uicraft-agent`).
+    pub const fn with_mask(mut self, masked: bool) -> Self {
+        self.masked = masked;
+        self
+    }
+
+    pub const fn is_masked(&self) -> bool {
+        self.masked
+    }
+
+    pub fn set_masked(&mut self, masked: bool) -> Vec<Effect> {
+        if self.masked == masked {
+            return Vec::new();
+        }
+        self.masked = masked;
+        vec![Effect::RequestRedraw]
     }
 
     pub fn code(&self) -> String {
@@ -44,6 +67,12 @@ impl OtpInput {
 
     pub fn slot_value(&self, index: usize) -> Option<char> {
         self.values.get(index).copied().flatten()
+    }
+
+    /// Ký tự hiển thị lên giao diện: trả `Some('•')` nếu ô có giá trị và đang bật `mask`.
+    pub fn display_slot(&self, index: usize) -> Option<char> {
+        self.slot_value(index)
+            .map(|ch| if self.masked { '•' } else { ch })
     }
 
     fn set_focus_index(&mut self, idx: Option<usize>) -> Vec<Effect> {
@@ -199,5 +228,43 @@ mod tests {
         assert_eq!(otp.code(), "9876");
         assert!(otp.is_complete());
         assert!(effects.contains(&Effect::Activated(NodeId(100))));
+    }
+
+    #[test]
+    fn otp_mask_mode_hides_display_and_marks_semantics_secret() {
+        use uicraft_behaviors::{Rect, Role};
+
+        let mut pin = OtpInput::new(
+            NodeId(200),
+            vec![NodeId(11), NodeId(12), NodeId(13), NodeId(14)],
+            true,
+        )
+        .with_mask(true);
+        assert!(pin.is_masked());
+
+        pin.handle_event(&InputEvent::PointerDown {
+            position: Default::default(),
+            button: PointerButton::Primary,
+            target: Some(NodeId(11)),
+        });
+        pin.handle_event(&InputEvent::ClipboardPaste("2468".into()));
+        assert_eq!(pin.code(), "2468");
+        assert_eq!(pin.slot_value(0), Some('2'));
+        assert_eq!(pin.display_slot(0), Some('•'));
+        assert_eq!(pin.display_slot(3), Some('•'));
+
+        let nodes = pin.semantics_nodes("PIN Code", |_| Rect::default());
+        assert_eq!(nodes.len(), 5);
+        for slot in &nodes[1..] {
+            assert_eq!(slot.role, Role::PasswordInput);
+            assert!(slot.agent.secret);
+        }
+
+        // Tắt mask -> hiển thị lại ký tự gốc và chuyển về TextInput.
+        assert!(!pin.set_masked(false).is_empty());
+        assert_eq!(pin.display_slot(0), Some('2'));
+        let unmasked_nodes = pin.semantics_nodes("PIN Code", |_| Rect::default());
+        assert_eq!(unmasked_nodes[1].role, Role::TextInput);
+        assert!(!unmasked_nodes[1].agent.secret);
     }
 }

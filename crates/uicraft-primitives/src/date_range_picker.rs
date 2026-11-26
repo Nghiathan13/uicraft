@@ -27,6 +27,8 @@ pub struct DateRangePicker {
     hovered_date: Option<CalendarDate>,
     selecting_end: bool,
     close_on_complete: bool,
+    min_date: Option<CalendarDate>,
+    max_date: Option<CalendarDate>,
     popup_options: PopupOptions,
 }
 
@@ -45,6 +47,8 @@ impl DateRangePicker {
             hovered_date: None,
             selecting_end: false,
             close_on_complete: true,
+            min_date: None,
+            max_date: None,
             popup_options: PopupOptions::default(),
         }
     }
@@ -52,6 +56,68 @@ impl DateRangePicker {
     pub const fn with_close_on_complete(mut self, close: bool) -> Self {
         self.close_on_complete = close;
         self
+    }
+
+    /// Giới hạn ngày nhỏ nhất được phép chọn (React Aria `minValue`).
+    pub const fn with_min_date(mut self, min: CalendarDate) -> Self {
+        self.min_date = Some(min);
+        self
+    }
+
+    /// Giới hạn ngày lớn nhất được phép chọn (React Aria `maxValue`).
+    pub const fn with_max_date(mut self, max: CalendarDate) -> Self {
+        self.max_date = Some(max);
+        self
+    }
+
+    pub const fn min_date(&self) -> Option<CalendarDate> {
+        self.min_date
+    }
+
+    pub const fn max_date(&self) -> Option<CalendarDate> {
+        self.max_date
+    }
+
+    /// Kiểm tra một ngày có nằm trong biên `[min_date, max_date]` hay không.
+    pub fn is_date_allowed(&self, date: CalendarDate) -> bool {
+        self.min_date.is_none_or(|min| date >= min) && self.max_date.is_none_or(|max| date <= max)
+    }
+
+    /// Áp dụng nhanh một khoảng ngày định sẵn (vd "7 ngày gần nhất", "Tháng này").
+    /// Tự chuẩn hóa thứ tự `start <= end`, kẹp an toàn vào `[min_date, max_date]` nếu có cấu hình,
+    /// và tự đóng popup nếu đang mở kèm `close_on_complete == true`.
+    pub fn apply_preset(&mut self, start: CalendarDate, end: CalendarDate) -> Vec<Effect> {
+        if let (Some(min), Some(max)) = (self.min_date, self.max_date)
+            && min > max
+        {
+            return Vec::new();
+        }
+        let clamp = |mut d: CalendarDate| -> CalendarDate {
+            if let Some(min) = self.min_date
+                && d < min
+            {
+                d = min;
+            }
+            if let Some(max) = self.max_date
+                && d > max
+            {
+                d = max;
+            }
+            d
+        };
+        let (raw_s, raw_e) = if start <= end {
+            (start, end)
+        } else {
+            (end, start)
+        };
+        let (s, e) = (clamp(raw_s), clamp(raw_e));
+        self.selecting_end = false;
+        self.hovered_date = None;
+        let mut eff = self.calendar.set_selected_range(s, e);
+        if self.is_open() && self.close_on_complete {
+            eff.extend(self.close(true));
+        }
+        eff
     }
 
     pub const fn trigger_id(&self) -> NodeId {
@@ -178,7 +244,9 @@ impl DateRangePicker {
 
         match event {
             InputEvent::PointerMoved { target, .. } => {
-                let next = target.and_then(CalendarDate::from_node_id);
+                let next = target
+                    .and_then(CalendarDate::from_node_id)
+                    .filter(|&d| self.is_date_allowed(d));
                 if next != self.hovered_date {
                     self.hovered_date = next;
                     vec![Effect::RequestRedraw]
@@ -193,9 +261,11 @@ impl DateRangePicker {
                 if *target == Some(self.trigger_id) {
                     return self.close(true);
                 }
-                if target.and_then(CalendarDate::from_node_id).is_none()
-                    && *target != Some(self.popup_id)
-                {
+                if let Some(date) = target.and_then(CalendarDate::from_node_id) {
+                    if !self.is_date_allowed(date) {
+                        return Vec::new();
+                    }
+                } else if *target != Some(self.popup_id) {
                     return self.close(false);
                 }
                 let mut eff = self.calendar.handle_event(event);
@@ -212,6 +282,10 @@ impl DateRangePicker {
                 }
                 eff
             }
+            InputEvent::KeyDown {
+                key: Key::Enter | Key::Space,
+                ..
+            } if !self.is_date_allowed(self.calendar.focused_date()) => Vec::new(),
             _ => {
                 let mut eff = self.calendar.handle_event(event);
                 if eff.iter().any(|e| matches!(e, Effect::SelectionChanged(_))) {
@@ -249,5 +323,45 @@ impl DateRangePicker {
             );
         }
         nodes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn date_range_picker_enforces_min_max_bounds_and_applies_presets() {
+        let min = CalendarDate::new(2026, 5, 5);
+        let max = CalendarDate::new(2026, 5, 20);
+        let mut picker = DateRangePicker::new(NodeId(1), NodeId(2), CalendarDate::new(2026, 5, 10))
+            .with_min_date(min)
+            .with_max_date(max);
+
+        assert_eq!(picker.min_date(), Some(min));
+        assert_eq!(picker.max_date(), Some(max));
+        assert!(!picker.is_date_allowed(CalendarDate::new(2026, 5, 4)));
+        assert!(picker.is_date_allowed(min));
+        assert!(picker.is_date_allowed(max));
+        assert!(!picker.is_date_allowed(CalendarDate::new(2026, 5, 21)));
+
+        picker.open();
+        // Click ngày ngoài biên (< min) -> bị chặn, không chọn!
+        let blocked = picker.handle_event(&InputEvent::PointerDown {
+            position: Default::default(),
+            button: PointerButton::Primary,
+            target: Some(CalendarDate::new(2026, 5, 2).to_node_id()),
+        });
+        assert!(blocked.is_empty());
+        assert_eq!(picker.selected_range(), None);
+
+        // Áp dụng preset vượt biên (2026-05-01 .. 2026-05-25) -> kẹp gọn vào [min, max] và tự đóng popup!
+        let eff = picker.apply_preset(
+            CalendarDate::new(2026, 5, 25),
+            CalendarDate::new(2026, 5, 1),
+        );
+        assert_eq!(picker.selected_range(), Some((min, max)));
+        assert!(!picker.is_open());
+        assert!(eff.iter().any(|e| matches!(e, Effect::SelectionChanged(_))));
     }
 }
