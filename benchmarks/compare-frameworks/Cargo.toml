@@ -5,6 +5,7 @@ members = [
     "bench-ui-lab",
     "bench-egui",
     "bench-gpui",
+    "bench-iced",
     "bench-suite",
 ]
 

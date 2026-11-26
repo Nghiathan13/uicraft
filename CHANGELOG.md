@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Phase 1.3 Deep Head-to-Head Benchmark (`UICraft` vs `iced 0.14.0`):**
+  - Added symmetric Phase 1.3 crate `benchmarks/compare-frameworks/bench-iced` and orchestrator `run_phase1_3_iced.py` exercising both `iced_tiny_skia 0.14.1` (`[FULL-CPU-PIXEL]` with `damage::diff` + `damage::group`) and `iced_wgpu 0.14.0` (`[FULL-GPU-SYNC]` offscreen Vulkan texture + `device.poll(Wait)` without CPU readback), including `iced-naive` vs `iced-lazy`, `text_editor` 1k-line probe, and `Canvas` 100 springs with `CountingAllocator` + `VmHWM`.
+  - Published `docs/benchmarks-vs-iced.md` + raw `benchmarks/compare-frameworks/results/phase1_3_iced.json` with a 20-criteria capability matrix and prioritized Gap Ledger.
 - **Phase 1.2 Deep Head-to-Head Benchmark (`UICraft` vs `egui 0.37.0`):**
   - Added symmetric Phase 1.2 suite (`bench-egui::phase1_2`, isolated `bench_vs_egui` with `CountingAllocator`, and `run_phase1_2_egui.py`) covering B1–B9 including `epaint 0.37` (`harfrust`+`skrifa`+`GalleyCache`), `ScrollArea::show_rows`/`show_viewport`, `Painter::galley` 100k editor, `TextEdit::multiline` 1k-line probe, and real `AccessKit`.
   - Published `docs/benchmarks-vs-egui.md` + raw `benchmarks/compare-frameworks/results/phase1_2_egui.json` with a 20-criteria matrix and confirmed P0/P1 Gap Ledger.

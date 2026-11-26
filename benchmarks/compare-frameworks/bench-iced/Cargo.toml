@@ -1,0 +1,22 @@
+[package]
+name = "bench-iced"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[features]
+default = ["gpu"]
+gpu = ["dep:iced_wgpu", "dep:pollster", "iced_renderer/wgpu"]
+
+[dependencies]
+iced_core = "0.14"
+iced_graphics = "0.14"
+iced_renderer = { version = "0.14", features = ["tiny-skia", "geometry"] }
+iced_runtime = "0.14"
+iced_tiny_skia = { version = "0.14", features = ["geometry"] }
+iced_wgpu = { version = "0.14", default-features = false, features = ["geometry"], optional = true }
+iced_widget = { version = "0.14", default-features = false, features = ["lazy", "canvas"] }
+pollster = { version = "0.4", optional = true }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tiny-skia = "0.11"
