@@ -3,6 +3,8 @@
 //! - [`Easing`] + [`Tween`]: nội suy theo đường cong (Linear, EaseIn, EaseOut, EaseInOut, CubicBezier).
 //! - [`Spring`] + [`SpringConfig`]: lò xo vật lý tắt dần (damped harmonic oscillator chuẩn macOS/Makepad)
 //!   có `is_settled()` để đưa event loop về ngủ sâu (`ControlFlow::Wait`) ngay khi dừng.
+//!
+//! Spec: W3C CSS Easing Functions Level 2 + Apple SwiftUI Spring Physics + W3C CSS Media Queries Level 5 (`prefers-reduced-motion`)
 
 use crate::Timestamp;
 

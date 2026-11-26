@@ -2,6 +2,8 @@
 //! Hỗ trợ cả 2 chuẩn WAI-ARIA:
 //! - `Automatic`: di chuyển focus bằng mũi tên sẽ tự chọn luôn tab đó.
 //! - `Manual`: mũi tên chỉ di chuyển focus ring; nhấn Enter/Space hoặc Click mới đổi tab đang chọn.
+//!
+//! Spec: W3C WAI-ARIA APG Tabs Pattern (Automatic & Manual Activation)
 
 use uicraft_behaviors::{
     Effect, FocusItem, InputEvent, Key, NodeId, Orientation, PointerButton, PressBehavior,

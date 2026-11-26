@@ -1,5 +1,7 @@
 //! Persistent UI State Storage abstraction (`UiStorage`, `StorageValue`, `MemoryStorage`) — 0 deps.
 //!
+//! Spec: Web Storage / Desktop Persistent UI State (`UiStorage` key-value store)
+//!
 //! Dùng để lưu trạng thái UI bền vững giữa các phiên (kích thước `Resizable` panel, theme đã chọn,
 //! trạng thái đóng/mở sidebar, danh sách lệnh dùng gần đây...). `uicraft-runtime` cung cấp thêm
 //! `FileStorage` ghi xuống đĩa an toàn (atomic write).

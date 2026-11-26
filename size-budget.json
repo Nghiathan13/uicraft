@@ -42,5 +42,16 @@
   },
   "binary_size_bytes": {
     "uicraft_cli_release_max": 4194304
+  },
+  "spec_headers": {
+    "prefix": "//! Spec:",
+    "dirs": [
+      "crates/uicraft-behaviors/src",
+      "crates/uicraft-primitives/src"
+    ],
+    "exclude": [
+      "lib.rs",
+      "auto_semantics.rs"
+    ]
   }
 }

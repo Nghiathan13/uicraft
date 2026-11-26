@@ -2,6 +2,8 @@
 //! Đảm bảo:
 //! - Nhấn `Esc` chỉ đóng lớp nổi TRÊN CÙNG (topmost).
 //! - Đóng lớp nổi bằng `Esc` hoặc chọn xong mục sẽ tự trả focus về nút đã mở nó.
+//!
+//! Spec: Radix / Reka UI DismissableLayer (`LayerStack` LIFO + `FocusRecovery`)
 
 use crate::{Effect, NodeId};
 

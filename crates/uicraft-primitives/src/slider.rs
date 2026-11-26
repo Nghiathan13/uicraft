@@ -1,5 +1,7 @@
 //! Primitive `Slider`: Ghép `DragBehavior` + điều hướng bàn phím (`←/→/↑/↓/Home/End`).
 //! Sử dụng Pointer Capture để kéo mượt kể cả khi con trỏ chuột rời khỏi thanh trượt.
+//!
+//! Spec: W3C WAI-ARIA APG Slider Pattern
 
 use uicraft_behaviors::{
     DragBehavior, Effect, InputEvent, Key, NodeId, Point, PointerButton, Rect,

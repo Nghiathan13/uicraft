@@ -1,5 +1,7 @@
 //! Hành vi `PaginationModel` thuần toán học (0 dependencies) cho phân trang danh sách / bảng dữ liệu.
 //!
+//! Spec: Material Design / Ark UI Pagination Ellipsis Algorithm
+//!
 //! Sinh danh sách trang 1-based kèm dấu rút gọn thông minh (`...`) theo chuẩn Material / Radix / AntD:
 //! - Không bao giờ hiển thị `Ellipsis` nếu giữa 2 đầu chỉ khuyết đúng 1 trang (vd luôn hiện `[1, 2, 3, 4, 5]`
 //!   thay vì `[1, …, 3, 4, 5]`).

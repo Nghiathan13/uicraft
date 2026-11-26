@@ -7,6 +7,8 @@
 //! - **Điều hướng ô 2D (`↑/↓/←/→/PageUp/PageDown/Home/End/Ctrl+Home/Ctrl+End`)** tự động `scroll_into_view`!
 //! - **Auto-Semantics chuẩn WAI-ARIA 1.2**: chỉ xuất `Role::GridRow`/`Role::GridCell` cho đúng
 //!   dải dòng đang hiển thị kèm `pos_in_set` (1-based) & `set_size = total_rows`!
+//!
+//! Spec: W3C WAI-ARIA APG Data Grid & Sortable Table Patterns
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;

@@ -1,6 +1,8 @@
 //! Hành vi `SafePolygon` (Hover Triangle / Hành lang an toàn) chuẩn Floating UI / Radix / Ariakit
 //! (0 dependencies, thuần hình học 2D $O(1)$ không cấp phát bộ nhớ!).
 //!
+//! Spec: Amazon Mega-Menu + Floating UI `safePolygon` + Radix Hover Corridor
+//!
 //! Khi người dùng mở Submenu hoặc HoverCard rồi lia chuột chéo từ mục cha (`trigger`) sang bảng con
 //! (`target`), chuột tạm thời đi qua các mục khác ở bên cạnh. `SafePolygon` tạo một vùng tam giác
 //! nối điểm xuất phát (`exit_point`, có đệm `buffer_px`) tới 2 góc đối diện của `target` để giữ

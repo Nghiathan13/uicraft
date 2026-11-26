@@ -5,6 +5,8 @@
 //! - **Pointer Selection**: click đặt con trỏ, kéo chuột bôi đen (`Character` / `Word` / `Line`),
 //!   double-click chọn từ, triple-click chọn dòng.
 //! - **Caret Blink** xác định theo `TimerId` (0 `Instant::now()`) & **Auto-Scroll Caret** (`ensure_caret_visible_in`).
+//!
+//! Spec: Unicode UAX #29 + OS Native IME + W3C WCAG 2.2 Text Input & TextArea
 
 use uicraft_behaviors::{
     Effect, InputEvent, Key, Modifiers, NodeId, PlatformProfile, Point, PointerButton, Rect,

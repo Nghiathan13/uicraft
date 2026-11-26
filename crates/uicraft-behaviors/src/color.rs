@@ -1,5 +1,7 @@
 //! Behavior `HsvColor` & `Color2D`: Mô hình màu HSV ↔ RGB / HEX thuần toán học (0 dependencies)
 //! và vùng chọn màu 2 chiều (Saturation × Value) hỗ trợ kéo chuột (Pointer Capture) lẫn phím mũi tên.
+//!
+//! Spec: W3C CSS Color Module Level 4 + React Aria Color (`HsvColor`, RGB, HEX, HSL)
 
 use crate::{DragBehavior, Effect, Key, NodeId, Point, PointerButton, Rect};
 

@@ -2,6 +2,8 @@
 //! (chuẩn cho `Tooltip`, `HoverCard`, `Submenu`).
 //! - Di chuột vào nút lần đầu: đợi `open_delay_ms` (vd 400ms) mới mở.
 //! - Chuyển nhanh sang nút khác trong cùng `SkipDelayGroup` trong cửa sổ `skip_window_ms`: mở tức thì (0ms)!
+//!
+//! Spec: Radix Tooltip + Floating UI `HoverIntent` + `SkipDelayGroup`
 
 use crate::{Effect, NodeId, TimerId, Timestamp};
 

@@ -1,6 +1,8 @@
 //! Primitives `Progress` (`Role::ProgressIndicator`) & `Meter` (`Role::Meter`) chuẩn WAI-ARIA 1.2:
 //! - `Progress`: hỗ trợ cả **determinate** (`Some(val)`) lẫn **indeterminate** (`None` — thanh chạy vô định).
 //! - `Meter`: đo lường giá trị trong dải cố định kèm ngưỡng `low` / `high` / `optimum` chuẩn HTML `<meter>`.
+//!
+//! Spec: W3C WAI-ARIA 1.2 `progressbar` & APG Meter Pattern
 
 use std::borrow::Cow;
 

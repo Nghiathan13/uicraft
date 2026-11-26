@@ -3,6 +3,8 @@
 //! - `Backspace` khi ô rỗng sẽ tô sáng tag cuối, bấm `Backspace` lần 2 để xóa (tránh xóa nhầm!).
 //! - `ArrowLeft` / `ArrowRight` điều hướng qua các tag, `Delete` xóa tag đang chọn.
 //! - Hỗ trợ `allow_duplicates`, `max_tags`, `disabled`, `read_only`, `SemanticAction::SetText` & Auto-Semantics.
+//!
+//! Spec: Zag.js / Reka UI `TagsInput`
 
 use std::borrow::Cow;
 

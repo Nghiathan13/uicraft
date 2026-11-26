@@ -1,6 +1,8 @@
 //! Behavior `ScrollModel` & `virtual_visible_range`:
 //! Quản lý vị trí cuộn, tính kích thước thanh trượt Scrollbar, `scroll_into_view(rect)`,
 //! và ảo hóa danh sách lớn (`virtual_visible_range` cho 100.000+ mục chỉ vẽ ~20 mục đang hiện).
+//!
+//! Spec: W3C CSSOM View Module + Virtualized Scroll Viewport
 
 use std::ops::Range;
 

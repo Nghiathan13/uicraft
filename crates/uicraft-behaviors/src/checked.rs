@@ -1,5 +1,7 @@
 //! Behavior `CheckedState` & `ToggleBehavior`: Quản lý trạng thái bật/tắt 2 hoặc 3 nấc
 //! (`Unchecked`, `Checked`, `Indeterminate`). Dùng cho Checkbox, Switch, ToggleButton, TreeChecked...
+//!
+//! Spec: W3C WAI-ARIA 1.2 (`aria-checked` two-state and tri-state indeterminate toggle)
 
 use crate::{Effect, NodeId};
 

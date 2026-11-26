@@ -2,6 +2,8 @@
 //! - Quản lý máy trạng thái tải ảnh (`Idle` → `Loading` → `Loaded` | `Fallback`).
 //! - Tự rút gọn chữ viết tắt UTF-8 từ tên đầy đủ (vd `"Thân Minh Nghĩa"` → `"TN"`).
 //! - Auto-Semantics WAI-ARIA 1.2 (`Role::Label` với mô tả `alt`).
+//!
+//! Spec: Ark UI / Radix / Vercel UI SDK Avatar
 
 use uicraft_behaviors::{Effect, NodeId, Rect, Role, SemanticsNode};
 

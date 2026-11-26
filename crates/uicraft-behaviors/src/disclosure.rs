@@ -1,5 +1,7 @@
 //! Behavior `Disclosure`: Quản lý trạng thái mở/đóng (open/close).
 //! Dùng chung cho Dropdown, Select, Popover, Dialog, Accordion, Collapsible, Tooltip...
+//!
+//! Spec: W3C WAI-ARIA APG Disclosure Pattern
 
 use crate::{Effect, NodeId};
 

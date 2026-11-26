@@ -7,6 +7,8 @@
 //!   double-click chọn từ (`select_word_at`), triple-click chọn dòng (`select_line_at`).
 //! - **Auto-Scroll Caret (`ensure_caret_visible`)**: tính offset cuộn ngang & dọc tối thiểu giữ con trỏ trong khung nhìn.
 //! - **IME composition (`preedit`/`commit`)**, Clipboard (`Copy`/`Cut`/`Paste`), và Undo/Redo (`History`).
+//!
+//! Spec: Unicode UAX #29 (Grapheme Cluster Boundaries) + macOS Cocoa / Windows Desktop Text Editing
 
 use crate::{Effect, History, NodeId, Point, Rect, Size, Timestamp};
 

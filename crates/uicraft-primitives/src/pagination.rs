@@ -1,5 +1,7 @@
 //! Primitive `Pagination`: Lắp [`PaginationModel`] + [`PressBehavior`] thành thanh phân trang
 //! chuẩn Accessibility (`Role::Navigation` chứa nút `Prev`, các nút trang 1-based, và nút `Next`).
+//!
+//! Spec: Material Design / Ark UI Pagination + WAI-ARIA Navigation
 
 use std::borrow::Cow;
 

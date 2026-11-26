@@ -1,4 +1,6 @@
 //! Primitive `Resizable`: Chia 2 panel kéo giãn bằng thanh ngăn (Splitter) bọc `ResizableBehavior`.
+//!
+//! Spec: W3C WAI-ARIA APG Window Splitter Pattern
 
 use uicraft_behaviors::{
     Effect, InputEvent, Modifiers, NodeId, Orientation, PointerButton, ResizableBehavior,

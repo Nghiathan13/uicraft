@@ -1,5 +1,7 @@
 //! Behavior `History<T>`: Ngăn xếp Undo / Redo thuần logic với khả năng gộp thay đổi liên tiếp
 //! (coalescing theo `Timestamp`, ví dụ gõ nhiều ký tự nhanh hoặc kéo Slider liên tục thành 1 bước Undo).
+//!
+//! Spec: VS Code / Desktop Undo-Redo Coalescing Stack
 
 use crate::Timestamp;
 

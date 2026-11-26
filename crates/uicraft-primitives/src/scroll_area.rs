@@ -1,6 +1,8 @@
 //! Primitive `ScrollArea`: Ghép `ScrollModel` + `DragBehavior` (kéo thanh trượt dọc bằng Pointer Capture)
 //! + xử lý cuộn chuột/trackpad (`PointerWheel`) + phím `PageUp`/`PageDown`/`Home`/`End`
 //! + hàm ảo hóa danh sách `visible_range(...)`.
+//!
+//! Spec: Radix `ScrollArea` + W3C CSSOM View Module + WAI-ARIA APG Feed
 
 use std::ops::Range;
 

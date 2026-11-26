@@ -1,6 +1,8 @@
 //! Primitive `Dropdown`: Lắp ghép 6 behaviors từ Tầng 2 (`uicraft-behaviors`):
 //! `Disclosure` + `FocusRecovery` + `PopupPlacement` + `PressBehavior` + `RovingFocus` + `Typeahead`
 //! (+ `SelectionModel` để ghi nhớ giá trị đã chọn như một Select/Dropdown).
+//!
+//! Spec: W3C WAI-ARIA APG Menu Button Pattern
 
 use uicraft_behaviors::{
     Disclosure, Effect, FocusItem, FocusRecovery, InputEvent, Key, NodeId, Orientation,

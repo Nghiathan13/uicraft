@@ -1,5 +1,7 @@
 //! Behavior `CanvasViewport`: Điều khiển trực tiếp **Pan & Zoom 2D** (kiểu Figma / tldraw / Node Editor)
 //! — 0 deps, Sans-I/O, giữ cố định điểm thế giới ngay dưới con trỏ chuột khi zoom!
+//!
+//! Spec: Figma / tldraw 2D Direct Manipulation Viewport (cursor-anchored zoom, pan capture, fit-bounds)
 
 use crate::{Effect, InputEvent, Key, NodeId, Point, PointerButton, Rect, Size};
 

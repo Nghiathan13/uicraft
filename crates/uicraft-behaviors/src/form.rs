@@ -1,5 +1,7 @@
 //! Behavior `FormField`: Quản lý vòng đời kiểm tra hợp lệ (`dirty`, `touched`, `submitted`, `error`)
 //! cho các trường nhập liệu trong Form mà không làm phiền người dùng trước khi họ nhập xong.
+//!
+//! Spec: React Aria / Zag.js Form Validation Lifecycle (`dirty`, `touched`, `submitted`)
 
 use crate::{Effect, NodeId};
 

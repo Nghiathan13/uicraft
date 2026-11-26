@@ -1,6 +1,8 @@
 //! Primitive `Popover`: Khung nội dung nổi (non-modal) gắn vào nút trigger.
 //! Ghép `Disclosure` + `FocusRecovery` + `PopupPlacement` + `PressBehavior`.
 //! Đóng khi nhấn `Esc` (trả focus về trigger) hoặc click ra ngoài vùng trigger & content.
+//!
+//! Spec: W3C Open UI Popover + Radix `Popover`
 
 use uicraft_behaviors::{
     Disclosure, Effect, FocusRecovery, InputEvent, Key, NodeId, PointerButton, PopupOptions,

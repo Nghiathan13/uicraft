@@ -1,5 +1,7 @@
 //! Behavior `RovingFocus`: Di chuyển focus giữa một danh sách mục bằng phím mũi tên, Home, End.
 //! Dùng chung cho Toolbar, Tabs, Menu, RadioGroup, Listbox...
+//!
+//! Spec: W3C WAI-ARIA APG Roving Tabindex Pattern
 
 use crate::{Effect, Key, NodeId};
 

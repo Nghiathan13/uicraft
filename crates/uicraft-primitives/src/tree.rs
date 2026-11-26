@@ -5,6 +5,8 @@
 //! - `←`: nếu nhánh đang mở -> đóng nhánh; ngược lại -> nhảy lên node cha.
 //! - `Space`: đảo trạng thái checkbox 3 nấc (`TreeChecked`) nếu bật checkable, ngược lại chọn mục.
 //! - Gõ chữ: chạy `Typeahead` trên các hàng đang hiển thị.
+//!
+//! Spec: W3C WAI-ARIA APG Tree View Pattern
 
 use uicraft_behaviors::{
     CheckedState, Effect, InputEvent, Key, NodeId, PointerButton, SelectionMode, SelectionModel,

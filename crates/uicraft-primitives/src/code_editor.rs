@@ -6,6 +6,8 @@
 //! - **Virtual Viewport $O(1)$**: chỉ lấy đúng ~30 dòng hiển thị qua `ScrollModel` + `virtual_visible_range`.
 //! - **Soft Wrap** + **Line Numbers** + **Syntax Highlighting Hook** tách rời parser ([`SyntaxHighlighter`] + [`RustSyntaxHighlighter`]).
 //! - **Auto-Semantics WAI-ARIA 1.2** (`Role::TextInput` multiline, 0 vi phạm `audit_semantics_tree()`).
+//!
+//! Spec: VS Code / Zed / Xi-Editor Rope-Backed Multi-Cursor Code Editor
 
 use std::borrow::Cow;
 use std::ops::Range;

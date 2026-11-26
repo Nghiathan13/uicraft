@@ -1,5 +1,7 @@
 //! Primitive `Listbox`: Ghép 4 behaviors từ Tầng 2:
 //! `RovingFocus` (dọc) + `PressBehavior` + `SelectionModel` + `Typeahead`.
+//!
+//! Spec: W3C WAI-ARIA APG Listbox Pattern
 
 use uicraft_behaviors::{
     Effect, FocusItem, InputEvent, Key, NodeId, Orientation, PointerButton, PressBehavior,

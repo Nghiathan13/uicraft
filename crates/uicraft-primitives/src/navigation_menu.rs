@@ -2,6 +2,8 @@
 //! - Ghép `RovingFocus (Horizontal)` + `HoverIntent` + `SafePolygon` + `FocusRecovery`.
 //! - Chuyển tức thì giữa các mục menu khi viewport đang mở (zero delay), bảo vệ chuột đi chéo vào
 //!   vùng nội dung qua `SafePolygon`, đóng bằng `Escape` hoặc click ngoài.
+//!
+//! Spec: Radix / Reka UI `NavigationMenu` + Floating UI `safePolygon`
 
 use std::borrow::Cow;
 

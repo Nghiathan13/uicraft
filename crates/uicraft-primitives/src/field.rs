@@ -4,6 +4,8 @@
 //! - Bọc sẵn [`FormField`] từ `uicraft-behaviors` (hiển thị lỗi sau khi blur hoặc submit).
 //! - Tự động bơm đầy đủ WAI-ARIA 1.2: `aria-labelledby`, `aria-describedby`, `aria-errormessage`,
 //!   `aria-required`, `aria-invalid`, `aria-disabled`, `aria-readonly`, kèm vùng `Role::Alert` (`Assertive`).
+//!
+//! Spec: React Aria / Ark UI / Vercel UI SDK Form Field
 
 use std::borrow::Cow;
 

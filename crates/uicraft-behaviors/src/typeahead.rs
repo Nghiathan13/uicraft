@@ -1,5 +1,7 @@
 //! Behavior `Typeahead`: Gõ ký tự liên tiếp để nhảy nhanh tới mục khớp tên trong danh sách.
 //! Dùng `Timestamp` ảo + `Effect::ScheduleTimer` để hoàn toàn thuần logic và unit-test được trong 0ms.
+//!
+//! Spec: W3C WAI-ARIA APG Listbox / Menu Typeahead Character Search
 
 use crate::{Effect, NodeId, TimerId, Timestamp};
 

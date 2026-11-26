@@ -1,6 +1,8 @@
 //! **Declarative Primitive Composition (`define_primitive!` + [`ComposedPrimitive`])** —
 //! tương đương `definePrimitive(...)` của `vercel-labs/ui`, thuần Sans-I/O & 0 runtime deps.
 //!
+//! Spec: Vercel UI SDK `definePrimitive` + Reka UI Parts Composition
+//!
 //! Mục tiêu: Cho phép cả người lẫn AI Agent lắp ghép nhanh một custom primitive mới từ 30
 //! behaviors nguyên tử (vd `SearchField` = `TextInput` + `Button` + `FocusRecovery`) với:
 //! - Cấp phát [`NodeId`] tất định theo slot qua [`SlotIds`] (không phải tự đặt hàng loạt hằng số).

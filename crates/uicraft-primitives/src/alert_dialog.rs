@@ -3,6 +3,8 @@
 //! - **KHÔNG đóng** khi click vào lớp nền tối (backdrop).
 //! - Mặc định **KHÔNG đóng** bằng `Escape` (có thể bật tùy chọn nếu cần), bắt buộc người dùng
 //!   chọn rõ nút `Cancel` hoặc `Confirm`.
+//!
+//! Spec: W3C WAI-ARIA APG Alert and Message Dialogs Pattern
 
 use uicraft_behaviors::{
     Disclosure, Effect, FocusItem, FocusRecovery, FocusTrap, InputEvent, Key, NodeId,

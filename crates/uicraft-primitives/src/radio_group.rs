@@ -1,6 +1,8 @@
 //! Primitive `RadioGroup`: Ghép `RovingFocus` + `SelectionModel::Single` + `PressBehavior`.
 //! Theo chuẩn WAI-ARIA APG: Nhấn phím mũi tên (`←/→/↑/↓`) vừa di chuyển focus vừa **chọn ngay**
 //! mục radio đó; nhấn `Tab` khi chưa focus sẽ vào đúng mục đang được chọn.
+//!
+//! Spec: W3C WAI-ARIA APG Radio Group Pattern
 
 use uicraft_behaviors::{
     Effect, FocusItem, InputEvent, Key, NodeId, Orientation, PointerButton, PressBehavior,

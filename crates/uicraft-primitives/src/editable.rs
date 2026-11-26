@@ -2,6 +2,8 @@
 //! - Chuyển mượt giữa chế độ xem (`Preview`) và chế độ sửa (`Editing`).
 //! - `Enter` lưu giá trị mới (`Effect::TextChanged`), `Escape` hủy và khôi phục bản gốc trước khi sửa.
 //! - Hỗ trợ `double_click_to_edit`, `submit_on_blur`, `max_length`, `read_only`, `disabled` & Auto-Semantics.
+//!
+//! Spec: Ark UI / Zag.js / Reka UI Editable (Inline Click-to-Edit)
 
 use std::borrow::Cow;
 

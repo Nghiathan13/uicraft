@@ -4,6 +4,8 @@
 //! - Kéo chuột tự bắt đầu trượt gần nhất (hoặc đúng thumb được bấm) với Pointer Capture.
 //! - Hỗ trợ đầy đủ phím mũi tên, `PageUp`/`PageDown` (10× step), `Home`/`End`, và `SemanticAction`.
 //! - Xuất 2 `SemanticsNode` chuẩn `Role::Slider` có dải `min`/`max` động ràng buộc lẫn nhau!
+//!
+//! Spec: W3C WAI-ARIA APG Slider (Multi-Thumb) Pattern
 
 use std::borrow::Cow;
 

@@ -6,6 +6,8 @@
 //!   - `insert(byte, s)`, `remove(range)`, `replace(range, s)`: **$O(\log N)$**
 //!   - `line(idx)`, `lines_in_range(range)`: **$O(\log N + K)$** — lý tưởng cho Virtual Viewport $O(1)$!
 //! - Mọi lá luôn tách đúng trên biên UTF-8 hợp lệ (không bao giờ panic với tiếng Việt / Emoji).
+//!
+//! Spec: Xi-Editor / Zed B-Tree Rope Data Structure
 
 use std::fmt;
 use std::ops::Range;

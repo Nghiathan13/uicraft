@@ -2,6 +2,8 @@
 //! Xử lý các edge-case chuẩn native/WAI-ARIA:
 //! - Nhấn chuột xuống nút A, kéo chuột ra ngoài rồi thả -> KHÔNG kích hoạt (hủy click).
 //! - Giữ phím Enter/Space bị OS gửi `repeat: true` -> KHÔNG kích hoạt liên tục.
+//!
+//! Spec: W3C WCAG 2.2 SC 2.5.2 (Pointer Cancellation) + React Aria `usePress`
 
 use crate::{Effect, Key, NodeId, PointerButton};
 

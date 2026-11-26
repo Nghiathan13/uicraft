@@ -1,5 +1,7 @@
 //! Primitive `ColorPicker`: Ghép `Color2D` (vùng 2D Saturation × Value) + `Slider` (Hue `0..360`)
 //! + `Slider` (Alpha `0..100`) thành bộ chọn màu hoàn chỉnh không style.
+//!
+//! Spec: React Aria Color + W3C CSS Color Module Level 4
 
 use uicraft_behaviors::{
     Color2D, Effect, HsvColor, InputEvent, Modifiers, NodeId, PointerButton, Rect,

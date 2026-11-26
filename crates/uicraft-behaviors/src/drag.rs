@@ -1,6 +1,8 @@
 //! Behavior `DragBehavior`: Quản lý thao tác kéo thả kết hợp **Pointer Capture**.
 //! Khi bắt đầu kéo, phát `Effect::CapturePointer(target)` để Adapter giữ luồng chuột
 //! ngay cả khi người dùng rê chuột lệch ra ngoài biên của phần tử (rất cần cho Slider, Splitter, Scrollbar).
+//!
+//! Spec: W3C Pointer Events Level 3 + React Aria `useMove`
 
 use crate::{Effect, NodeId, Point, PointerButton};
 

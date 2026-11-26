@@ -2,6 +2,8 @@
 //! - `Collapsible`: 1 nút mở/đóng 1 vùng nội dung (`Disclosure` + `PressBehavior`).
 //! - `Accordion`: Nhiều mục xếp dọc có `RovingFocus`, hỗ trợ chế độ `Single` (có/không cho phép
 //!   đóng hết) và `Multiple` (mở nhiều mục cùng lúc).
+//!
+//! Spec: W3C WAI-ARIA APG Accordion & Disclosure Patterns
 
 use uicraft_behaviors::{
     Disclosure, Effect, FocusItem, InputEvent, Key, NodeId, Orientation, PointerButton,

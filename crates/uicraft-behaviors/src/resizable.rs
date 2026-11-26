@@ -1,6 +1,8 @@
 //! Behavior `ResizableBehavior`: Kéo vách ngăn chia panel (SplitPane / Sidebar)
 //! bằng cả chuột (`DragBehavior` + Pointer Capture) lẫn bàn phím (`←/→` hoặc `↑/↓`, `Home`/`End`,
 //! và `Enter` để thu gọn/mở lại panel).
+//!
+//! Spec: W3C WAI-ARIA APG Window Splitter Pattern
 
 use crate::{DragBehavior, Effect, Key, NodeId, Orientation, Point, PointerButton};
 

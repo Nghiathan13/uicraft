@@ -1,6 +1,8 @@
 //! Primitive `Checkbox`: Ghép `ToggleBehavior` + `PressBehavior`.
 //! Theo chuẩn WAI-ARIA APG: Checkbox hỗ trợ 3 trạng thái (`Unchecked`, `Checked`, `Indeterminate`)
 //! và kích hoạt bằng Click hoặc phím `Space` (không kích hoạt bằng `Enter` để tránh xung đột submit form).
+//!
+//! Spec: W3C WAI-ARIA APG Checkbox Pattern (Two-State & Tri-State)
 
 use uicraft_behaviors::{
     CheckedState, Effect, InputEvent, Key, NodeId, PointerButton, PressBehavior, ToggleBehavior,

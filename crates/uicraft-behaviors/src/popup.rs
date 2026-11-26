@@ -1,6 +1,8 @@
 //! Behavior `PopupPlacement`: Tính toán vị trí nổi cho Menu / Popover / Tooltip thuần toán học.
 //! Không cần DOM — chỉ cần `anchor: Rect`, `popup_size: Size` và `viewport: Size` (Logical pixels).
 //! Hỗ trợ tự động lật (flip) khi chạm mép dưới/trên và trượt chống tràn (clamp) ở mép trái/phải.
+//!
+//! Spec: Floating UI (`flip`/`shift`/`arrow`) + W3C CSS Anchor Positioning
 
 use crate::{Rect, Size};
 

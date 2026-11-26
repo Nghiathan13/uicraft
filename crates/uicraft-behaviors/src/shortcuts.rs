@@ -1,6 +1,8 @@
 //! Behavior `ShortcutRegistry`: Đăng ký phím tắt toàn cục & theo chuỗi (chord sequence, vd `g` rồi `i`).
 //! Hỗ trợ chuẩn đa nền tảng qua `PlatformProfile` (`Cmd` trên macOS vs `Ctrl` trên Windows/Linux)
 //! và tự tránh kích hoạt nhầm khi người dùng đang gõ trong ô nhập văn bản.
+//!
+//! Spec: Apple macOS HIG / Windows Keybinding + VS Code Chord Sequences
 
 use crate::{Effect, Key, Modifiers, TimerId, Timestamp};
 

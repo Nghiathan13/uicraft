@@ -3,6 +3,8 @@
 //!   theo trạng thái mở/đóng nhánh, và cung cấp tra cứu cha/con cho điều hướng `←/→`.
 //! - `TreeChecked`: Tính trạng thái checkbox 3 nấc (`Checked` / `Unchecked` / `Indeterminate`)
 //!   tự động lan truyền xuống con và cập nhật ngược lên cha!
+//!
+//! Spec: W3C WAI-ARIA APG Tree View Pattern + Tri-State Cascading Selection
 
 use std::collections::{HashMap, HashSet};
 

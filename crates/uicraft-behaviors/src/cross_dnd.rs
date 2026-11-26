@@ -1,5 +1,7 @@
 //! Hành vi `CrossContainerDnd` (Kéo-Thả đa vùng chứa chuẩn Kanban / Thư mục, 0 dependencies).
 //!
+//! Spec: Atlassian Pragmatic Drag and Drop + dnd-kit + React Aria DnD
+//!
 //! Mở rộng từ `ReorderBehavior` (1 danh sách) sang **nhiều container** (vd các cột Kanban
 //! `Todo -> Doing -> Done` hoặc kéo tập tin thả vào thư mục `IntoItem(folder_id)`):
 //! - Hỗ trợ cả **Pointer Drag** (với ngưỡng kích hoạt `threshold_px` + `CapturePointer`/`ReleasePointer`)

@@ -125,6 +125,7 @@ fn main() {
 - [docs/benchmarks-frameworks.md](docs/benchmarks-frameworks.md) — Framework comparison (`UICraft` vs `egui` vs `gpui`)
 - [docs/benchmarks-agent.md](docs/benchmarks-agent.md) — AI Agent token efficiency & Live E2E test report
 - [docs/conformance-matrix.md](docs/conformance-matrix.md) — 1-to-1 **29/29 WAI-ARIA APG + WAI-ARIA 1.2 + WCAG 2.2** conformance matrix
+- [docs/specs-and-references.md](docs/specs-and-references.md) — **100% Spec Traceability Ledger** for all 33 Behaviors & 57 Primitives (enforced in CI via `//! Spec:`)
 - [docs/coverage-report.md](docs/coverage-report.md) — LLVM Code Coverage report
 
 ---

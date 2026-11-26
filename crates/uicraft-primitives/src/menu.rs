@@ -4,6 +4,8 @@
 //! - Tích hợp [`SafePolygon`] giữ Submenu mở khi người dùng lia chuột chéo từ mục cha sang bảng con!
 //! - Điều hướng đầy đủ bằng bàn phím (`ArrowLeft`/`ArrowRight`/`ArrowUp`/`ArrowDown`/`Home`/`End`/`Enter`/`Space`/`Escape`).
 //! - Xuất đầy đủ cây `SemanticsNode` (`Role::MenuBar`, `Role::Menu`, `Role::MenuItem`) đạt 0 vi phạm WAI-ARIA 1.2!
+//!
+//! Spec: W3C WAI-ARIA APG Menu and Menubar Pattern + Apple HIG Context Menu
 
 use std::borrow::Cow;
 

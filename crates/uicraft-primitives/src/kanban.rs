@@ -3,6 +3,8 @@
 //! thành component headless hoàn chỉnh kèm **100% Auto-Semantics**!
 //! - `SortableList`: sắp xếp lại 1 danh sách bằng Chuột (`CapturePointer`) & Bàn phím (`Space` → `↑/↓` → `Enter`/`Esc`).
 //! - `KanbanBoard`: kéo-thả thẻ xuyên nhiều cột (`Todo → Doing → Done`) bằng Chuột & Bàn phím, tự bỏ qua cột bị `disabled`.
+//!
+//! Spec: dnd-kit / Atlassian Pragmatic Drag and Drop (`SortableList` & `KanbanBoard`)
 
 use std::borrow::Cow;
 

@@ -1,6 +1,8 @@
 //! Primitive `Separator` (Đường ngăn cách ngang/dọc chuẩn WAI-ARIA — tương đương Radix / UI SDK):
 //! - Hỗ trợ `Orientation::Horizontal` / `Vertical`.
 //! - Khi `decorative == true`, tự động trả về `None` từ `semantics_node` (không gây nhiễu Screen Reader).
+//!
+//! Spec: W3C WAI-ARIA 1.2 `separator` + Radix `Separator`
 
 use std::borrow::Cow;
 

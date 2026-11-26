@@ -1,5 +1,7 @@
 //! Behavior `NumberSpin`: Quản lý giá trị số với `min`, `max`, `step`, `large_step` (Shift/PageUp),
 //! làm tròn tránh sai số dấu phẩy động (`0.1 + 0.2`) và phân tích chuỗi nhập tay.
+//!
+//! Spec: W3C WAI-ARIA APG Spinbutton + React Aria NumberField
 
 use crate::{Effect, NodeId};
 

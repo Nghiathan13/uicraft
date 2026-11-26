@@ -2,6 +2,8 @@
 //! - `Button`: ghép `PressBehavior` + `disabled` + `SemanticAction::Click` / `Focus`.
 //! - `ToggleButton`: nút bật/tắt mang trạng thái `aria-pressed` (`CheckedState`).
 //! - `ToggleGroup`: nhóm nhiều nút toggle điều hướng bằng `RovingFocus` + `SelectionModel` (`Single` / `Multiple`).
+//!
+//! Spec: W3C WAI-ARIA APG Button Pattern (Action, Toggle Button, Toggle Group)
 
 use std::borrow::Cow;
 

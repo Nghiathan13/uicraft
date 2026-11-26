@@ -1,6 +1,8 @@
 //! Primitive `Timeline` (Danh sách sự kiện / bước triển khai theo trục thời gian — chuẩn UI SDK):
 //! - Hỗ trợ trạng thái từng mốc (`Completed`, `Active`, `Pending`, `Error`), điều hướng bàn phím
 //!   tùy chọn bằng `RovingFocus` (`Vertical`), và Auto-Semantics WAI-ARIA 1.2.
+//!
+//! Spec: Vercel UI SDK `Timeline`
 
 use std::borrow::Cow;
 

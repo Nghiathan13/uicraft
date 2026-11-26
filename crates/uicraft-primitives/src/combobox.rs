@@ -1,6 +1,8 @@
 //! Primitive `Combobox`: Ô nhập lọc danh sách realtime ghép `Disclosure`, `PopupPlacement`,
 //! `SelectionModel` và `PressBehavior` — hỗ trợ cả **Single-select** lẫn **Multi-select (Tags/Chips)**!
 //!
+//! Spec: W3C WAI-ARIA APG Combobox Pattern
+//!
 //! - Gõ ký tự tự động mở danh sách và lọc mục khớp; `↑/↓` duyệt mục đã lọc; `Enter`/Click chọn.
 //! - Chế độ **Multi-select (`new_multi` / `with_multi_select(true)`)**:
 //!   - Chọn mục sẽ bật/tắt chip trong danh sách `selected_ids()`, tự xóa `query`, và giữ popup mở để chọn liên tiếp.

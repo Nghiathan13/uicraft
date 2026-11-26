@@ -2,6 +2,8 @@
 //! - Quản lý trạng thái kéo vào (`is_drag_over`), danh sách tập tin hợp lệ và tập tin bị từ chối kèm lý do rõ ràng
 //!   (`FileRejectReason::{Disabled, InvalidType, TooLarge, TooManyFiles}`).
 //! - Click hoặc nhấn `Enter`/`Space` phát `Effect::Activated(trigger_id)` để tầng OS mở hộp thoại chọn file!
+//!
+//! Spec: Ark UI / React Aria DropZone
 
 use std::borrow::Cow;
 

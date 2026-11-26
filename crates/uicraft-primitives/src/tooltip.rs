@@ -2,6 +2,8 @@
 //! - Di chuột vào nút: đợi `open_delay_ms` (hoặc mở 0ms nếu cùng `SkipDelayGroup` vừa mở).
 //! - Focus bằng bàn phím: mở ngay lập tức để người dùng bàn phím luôn thấy gợi ý.
 //! - Nhấn `Escape` hoặc rời chuột/mất focus: đóng ngay.
+//!
+//! Spec: W3C WAI-ARIA APG Tooltip Pattern + Radix `SkipDelayGroup` + WCAG 2.2 SC 1.4.13
 
 use uicraft_behaviors::{
     Disclosure, Effect, HoverIntent, HoverTransition, InputEvent, Key, NodeId, PopupOptions,

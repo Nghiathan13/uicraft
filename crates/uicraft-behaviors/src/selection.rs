@@ -1,5 +1,7 @@
 //! Behavior `SelectionModel`: Quản lý trạng thái chọn 1 mục, chọn nhiều mục, hoặc chọn theo dải (range).
 //! Dùng chung cho Tabs, RadioGroup, SegmentedControl, Listbox, Select, Table, Tree...
+//!
+//! Spec: W3C WAI-ARIA APG Listbox / Grid Selection (Single, Multi, Shift-Range)
 
 use crate::{Effect, NodeId};
 

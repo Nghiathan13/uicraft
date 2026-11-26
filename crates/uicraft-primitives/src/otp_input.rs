@@ -3,6 +3,8 @@
 //! - `Backspace`: xóa ô hiện tại; nếu ô hiện tại đang rỗng -> lùi lại xóa ô trước đó!
 //! - `ClipboardPaste("123456")`: tự lọc chữ số, điền trọn bộ các ô và phát `Effect::Activated(root_id)`
 //!   khi đã đủ toàn bộ N ký tự.
+//!
+//! Spec: Zag.js `PinInput` + WebAuthn / SMS OTP Input UX
 
 use uicraft_behaviors::{Effect, InputEvent, Key, NodeId, PointerButton};
 

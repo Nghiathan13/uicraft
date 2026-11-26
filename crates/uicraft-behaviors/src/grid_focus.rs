@@ -1,6 +1,8 @@
 //! Behavior `GridFocus`: Điều hướng focus 2 chiều `(row, col)` cho `Calendar`, `DataTable`,
 //! `ColorSwatches`... hỗ trợ `↑/↓/←/→`, `Home`/`End` (đầu/cuối hàng), `Ctrl+Home`/`Ctrl+End`
 //! (đầu/cuối lưới), `PageUp`/`PageDown`, và tự động bỏ qua các ô bị `disabled`.
+//!
+//! Spec: W3C WAI-ARIA APG Grid 2D Keyboard Navigation
 
 use crate::{Effect, Key, Modifiers, NodeId};
 

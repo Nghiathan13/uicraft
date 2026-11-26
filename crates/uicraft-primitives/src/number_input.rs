@@ -1,6 +1,8 @@
 //! Primitive `NumberInput`: Ghép `NumberSpin` + `PressBehavior` (cho nút `+` và `-`).
 //! Hỗ trợ tăng/giảm bằng nút bấm, `↑/↓` (kèm `Shift` cho bước lớn), `PageUp/PageDown`,
 //! `Home/End`, và gõ số trực tiếp + `Backspace` + `Enter` để xác nhận.
+//!
+//! Spec: W3C WAI-ARIA APG Spinbutton Pattern + React Aria NumberField
 
 use uicraft_behaviors::{
     Effect, InputEvent, Key, Modifiers, NodeId, NumberSpin, PointerButton, PressBehavior,

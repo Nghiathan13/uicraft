@@ -7,6 +7,8 @@
 //!   về trigger, `Escape` đóng giữ nguyên giá trị cũ.
 //! - Xuất đầy đủ `SemanticsNode` chuẩn WAI-ARIA 1.2 (`Role::ComboBox` + `controls` + `active_descendant`
 //!   + `Role::Listbox` + `Role::ListboxOption` với `pos_in_set`/`set_size` 1-based).
+//!
+//! Spec: W3C WAI-ARIA APG Select-Only Combobox Pattern
 
 use std::borrow::Cow;
 

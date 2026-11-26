@@ -1,6 +1,8 @@
 //! Primitive `Carousel` (Khung trượt Slide chuẩn WAI-ARIA APG / Ark UI):
 //! - Hỗ trợ `loop_slides`, nút `prev` / `next`, chỉ báo chấm `dots` (`Role::Tab`), phím `ArrowLeft`/`ArrowRight`/`Home`/`End`.
 //! - Hỗ trợ Autoplay dùng đồng hồ ảo (`TimerId`) và **tự động tạm dừng khi hover hoặc focus** (đúng chuẩn WAI-ARIA APG!).
+//!
+//! Spec: W3C WAI-ARIA APG Carousel Pattern + Reka UI Carousel
 
 use std::borrow::Cow;
 

@@ -1,6 +1,8 @@
 //! Behavior `ReorderBehavior`: Kéo thả đổi thứ tự danh sách bằng cả **Chuột** (Pointer Capture)
 //! lẫn **Bàn phím** (nhấn `Space` để nhấc mục lên → `↑/↓` đổi vị trí → `Space`/`Enter` thả xuống,
 //! `Esc` để hủy và khôi phục lại đúng thứ tự ban đầu!).
+//!
+//! Spec: dnd-kit / React Aria Sortable List Reordering (pointer + keyboard)
 
 use crate::{Effect, Key, NodeId};
 

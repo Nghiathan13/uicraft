@@ -1,5 +1,7 @@
 //! OS User Preferences (`ColorScheme`, `ContrastPreference`, `MotionPreference`) — 0 deps, Sans-I/O.
 //!
+//! Spec: W3C CSS Media Queries Level 5 (`prefers-color-scheme`, `prefers-contrast`, `prefers-reduced-motion`)
+//!
 //! Dùng chung giữa `uicraft-runtime` (đồng bộ `WindowEvent::ThemeChanged`), `Tween`/`Spring`
 //! (tự tắt animation khi `prefers_reduced_motion`), và `TestHarness` headless.
 

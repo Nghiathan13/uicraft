@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **100% Spec Registry & Source Traceability (Phase 1):**
+  - Added `docs/specs-and-references.md` mapping all 34 behaviors (`uicraft-behaviors`), all 28 extended non-ARIA primitives (`uicraft-primitives`), and Runtime/Agent layers 1-to-1 to authoritative industry specifications (WAI-ARIA 1.2/APG, WCAG 2.2, W3C Pointer Events L3, CSS Selectors L4, CSS Media Queries L5, CSS Color 4, Unicode UAX #9/#14/#29, Floating UI, Open UI, React Aria, Zag.js, Radix/Reka, Apple HIG, VS Code/Zed/Figma/Vaul/Sonner/dnd-kit, MCP).
+  - Updated `docs/conformance-matrix.md` to match `uicraft-*` crate names and current counts (34 behaviors · 57 primitives · 29/29 WAI-ARIA APG).
+  - Annotated all 86 behavior & primitive module files with standardized `//! Spec: <Primary Spec>` headers and enforced 100% coverage in CI via `size-budget.json` + `scripts/check_budget.py`.
 - **Progressive-Disclosure Coding-Agent Skill Pack (`.agents/skills/uicraft/references/`):**
   - Refactored `SKILL.md` into a concise decision-tree router (`< 400 words`) with anti-hallucination API rules.
   - Added 4 verified reference guides: `build-interface.md` (machine-verified signature table for all 57 primitives), `create-component.md` (`define_primitive!` + 33 behaviors), `agent-ready.md` (`observe` + Guardrails + MCP/CLI), and `testing.md` (`TestHarness` + WAI-ARIA audit).

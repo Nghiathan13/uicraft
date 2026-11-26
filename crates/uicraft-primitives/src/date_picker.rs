@@ -1,6 +1,8 @@
 //! Primitive `DatePicker`: Ghép `Calendar` + `Disclosure` + `FocusRecovery` + `PopupPlacement` + `PressBehavior`.
 //! Click trigger mở lịch nổi; chọn ngày xong tự đóng lịch & trả focus về nút trigger;
 //! `Esc` hoặc click ngoài đóng lịch.
+//!
+//! Spec: W3C WAI-ARIA APG Date Picker Dialog Pattern + React Aria DatePicker
 
 use uicraft_behaviors::{
     Disclosure, Effect, FocusRecovery, InputEvent, Key, NodeId, PointerButton, PopupOptions,

@@ -1,6 +1,8 @@
 //! Primitive `PasswordInput`: Bọc `TextInput` + `Disclosure` (nút hiện/ẩn mật khẩu)
 //! và tích hợp sẵn guardrail `.with_secret()` cho `SemanticsNode` để `uicraft-agent` KHÔNG BAO GIỜ
 //! đọc lộ mật khẩu gốc!
+//!
+//! Spec: React Aria / Zag.js PasswordInput + `uicraft-agent` Secret Guardrail
 
 use std::borrow::Cow;
 

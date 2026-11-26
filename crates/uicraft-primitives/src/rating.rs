@@ -1,6 +1,8 @@
 //! Primitive `RatingGroup` (Đánh giá sao 1–5 hoặc nửa sao 0.5 chuẩn Ark UI / Zag.js):
 //! - Hỗ trợ chọn bằng chuột (kèm `hover_preview` nửa sao/nguyên sao), bàn phím (`←/→/↑/↓`, `Home`/`End`, phím số `0..9`),
 //!   `read_only`, `disabled`, `SemanticAction::{Increment, Decrement, SetValue}` & Auto-Semantics `Role::Slider`.
+//!
+//! Spec: Ark UI / Zag.js `RatingGroup`
 
 use std::borrow::Cow;
 

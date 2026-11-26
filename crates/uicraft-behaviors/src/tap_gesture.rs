@@ -1,5 +1,7 @@
 //! Behavior `TapGesture` (Click / Double-Click / Triple-Click / Long-Press) thuần Sans-I/O (0 deps).
 //!
+//! Spec: OS Native Multi-Click (Single/Double/Triple-Click) & Long-Press Gesture
+//!
 //! Dùng chung cho Text Editing (double-click chọn từ, triple-click chọn dòng), File Explorer,
 //! Context Menu trên touch/pen (long-press), và bất kỳ phần tử tương tác nào.
 //! Mọi mốc thời gian đều đi qua [`Timestamp`] và [`TimerId`] nên unit test chạy xác định 100%.

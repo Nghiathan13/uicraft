@@ -2,6 +2,8 @@
 //! - Ghép `Calendar (Range)` + `Disclosure` + `FocusRecovery` + `PopupPlacement` + `PressBehavior`.
 //! - Click ngày 1 đặt mốc bắt đầu, rê chuột hiển thị vùng xem trước `preview_range()`, click ngày 2 chốt khoảng
 //!   và tự đóng lịch + khôi phục focus về nút trigger!
+//!
+//! Spec: React Aria `DateRangePicker` + WAI-ARIA APG Grid Pattern
 
 use std::borrow::Cow;
 

@@ -1,6 +1,8 @@
 //! Behavior `FocusTrap`: Khóa vòng điều hướng `Tab` / `Shift+Tab` bên trong một phạm vi (vd: Modal Dialog).
 //! Khi người dùng nhấn `Tab` ở phần tử cuối cùng sẽ vòng lại phần tử đầu tiên (và ngược lại với `Shift+Tab`),
 //! tuyệt đối không để focus thoát ra nền phía sau.
+//!
+//! Spec: W3C WAI-ARIA APG Dialog (Modal) Focus Containment
 
 use crate::{Effect, FocusItem, NodeId};
 

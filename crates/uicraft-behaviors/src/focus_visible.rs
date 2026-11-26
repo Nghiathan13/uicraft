@@ -1,5 +1,7 @@
 //! Hành vi `FocusVisible` chuẩn W3C `:focus-visible` / React Aria / Radix (0 dependencies).
 //!
+//! Spec: W3C CSS Selectors Level 4 (`:focus-visible`) + React Aria Focus Modality
+//!
 //! Phân biệt nguồn gốc tương tác (`Keyboard` vs `Pointer` vs `Programmatic`) để quyết định
 //! khi nào nên vẽ viền tiêu điểm (focus ring):
 //! - Nhấn phím điều hướng/kích hoạt (`Tab`, mũi tên, `Enter`, `Space`, ký tự...) → hiện focus ring.

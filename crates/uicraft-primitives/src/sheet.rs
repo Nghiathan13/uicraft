@@ -1,5 +1,7 @@
 //! Primitive `Sheet` / `Drawer` (ngăn kéo trượt từ 4 mép màn hình Left/Right/Top/Bottom):
 //! Ghép [`Disclosure`] + [`FocusTrap`] + [`FocusRecovery`] + vật lý lò xo [`Spring`] (120 FPS xác định!).
+//!
+//! Spec: Vaul / Apple HIG Sheet + WAI-ARIA APG Dialog (Modal) Pattern
 
 use std::borrow::Cow;
 

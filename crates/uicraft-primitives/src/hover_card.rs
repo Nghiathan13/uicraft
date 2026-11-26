@@ -1,6 +1,8 @@
 //! Primitive `HoverCard`: Ghép [`HoverIntent`] + [`SafePolygon`] + [`Disclosure`] + `PopupPlacement`.
 //! Khác với `Tooltip` (chỉ đọc ngắn), `HoverCard` cho phép người dùng di chuyển chuột từ trigger
 //! qua hành lang tam giác an toàn (`SafePolygon`) vào bên trong card để đọc hoặc bấm liên kết bên trong!
+//!
+//! Spec: Radix `HoverCard` + Floating UI `safePolygon` + WCAG 2.2 SC 1.4.13
 
 use std::borrow::Cow;
 

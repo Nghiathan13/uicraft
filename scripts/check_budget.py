@@ -89,7 +89,35 @@ def main() -> int:
         if found:
             failures.append(f"{rel}: forbidden pattern `{rule['pattern']}` found ({rule['reason']})")
 
-    # 4. Release binary size check for zero-dep uicraft-cli
+    # 4. Spec traceability headers (`//! Spec: ...`) across all behaviors & primitives
+    spec_cfg = budget.get("spec_headers")
+    if spec_cfg:
+        print("\n=== Spec Header Traceability ===")
+        prefix = spec_cfg["prefix"]
+        excluded = set(spec_cfg.get("exclude", []))
+        checked = 0
+        missing_spec: list[str] = []
+        for rel_dir in spec_cfg["dirs"]:
+            dir_path = ROOT / rel_dir
+            for rs_file in sorted(dir_path.glob("*.rs")):
+                if rs_file.name in excluded:
+                    continue
+                checked += 1
+                head_lines = rs_file.read_text(encoding="utf-8").splitlines()[:20]
+                has_spec = any(
+                    line.startswith(prefix) and len(line[len(prefix) :].strip()) >= 3
+                    for line in head_lines
+                )
+                if not has_spec:
+                    missing_spec.append(str(rs_file.relative_to(ROOT)))
+        if missing_spec:
+            for rel in missing_spec:
+                print(f"  [FAIL] {rel} missing `{prefix} <Primary Spec>` header")
+                failures.append(f"{rel}: missing `{prefix} <Primary Spec>` header in top 20 lines")
+        else:
+            print(f"  [PASS] All {checked}/{checked} behavior & primitive modules declare `{prefix}`")
+
+    # 5. Release binary size check for zero-dep uicraft-cli
     if "--check-cli-binary" in sys.argv:
         print("\n=== Release CLI Binary Size Budget ===")
         subprocess.run(

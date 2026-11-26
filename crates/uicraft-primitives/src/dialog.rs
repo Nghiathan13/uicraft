@@ -2,6 +2,8 @@
 //! `Disclosure` + `FocusTrap` + `FocusRecovery` + `PressBehavior`.
 //! Khóa `Tab` / `Shift+Tab` bên trong hộp thoại, đóng bằng `Esc` hoặc click lớp nền tối (backdrop)
 //! và tự động khôi phục focus về nút đã mở Dialog!
+//!
+//! Spec: W3C WAI-ARIA APG Dialog (Modal) Pattern + Radix Dialog
 
 use uicraft_behaviors::{
     Disclosure, Effect, FocusItem, FocusRecovery, FocusTrap, InputEvent, Key, NodeId,

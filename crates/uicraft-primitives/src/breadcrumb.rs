@@ -2,6 +2,8 @@
 //! - Container `Role::Navigation` chứa chuỗi `Role::Link`.
 //! - Điều hướng ngang bằng `RovingFocus`, kích hoạt mục bằng chuột / `Enter` / `SemanticAction::Click`.
 //! - Mục cuối (trang hiện tại) được đánh dấu `is_current` và không kích hoạt điều hướng thừa.
+//!
+//! Spec: W3C WAI-ARIA APG Breadcrumb Pattern
 
 use std::borrow::Cow;
 

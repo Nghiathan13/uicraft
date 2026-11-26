@@ -3,6 +3,8 @@
 //! 1. OS Accessibility (`AccessKit` -> VoiceOver / Narrator / Orca).
 //! 2. AI Agent Bridge (`uicraft-agent`: `snapshot` / `query` / `act` + Guardrails).
 //!
+//! Spec: W3C WAI-ARIA 1.2 + W3C ACT Rules + `uicraft-agent` Guardrails
+//!
 //! Kèm trình kiểm định tự động [`audit_semantics_tree`] dựa theo WAI-ARIA 1.2 & W3C ACT Rules.
 
 use std::borrow::Cow;

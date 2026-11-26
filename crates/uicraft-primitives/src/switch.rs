@@ -1,6 +1,8 @@
 //! Primitive `Switch`: Công tắc 2 trạng thái (`On` / `Off`) ghép `ToggleBehavior` + `PressBehavior`.
 //! Theo chuẩn WAI-ARIA APG: Switch chỉ có 2 giá trị (không có `Indeterminate`),
 //! kích hoạt bằng Click, `Space` hoặc `Enter`.
+//!
+//! Spec: W3C WAI-ARIA APG Switch Pattern
 
 use uicraft_behaviors::{
     CheckedState, Effect, InputEvent, Key, NodeId, PointerButton, PressBehavior, ToggleBehavior,

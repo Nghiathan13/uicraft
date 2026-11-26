@@ -2,6 +2,8 @@
 //! - Hỗ trợ 4 trạng thái mỗi bước (`Upcoming`, `Active`, `Completed`, `Error`).
 //! - Chế độ `linear = true` (bắt buộc hoàn thành lần lượt, không cho nhảy cóc) hoặc `linear = false` (tự do).
 //! - Điều hướng bàn phím đầy đủ bằng `RovingFocus` (`ArrowLeft`/`ArrowRight`/`ArrowUp`/`ArrowDown`/`Home`/`End`).
+//!
+//! Spec: Reka UI / Ark UI `Stepper`
 
 use std::borrow::Cow;
 

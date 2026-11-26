@@ -2,6 +2,8 @@
 //! kết hợp `GridFocus` (2D) + chọn 1 ngày (`Single`) hoặc khoảng ngày (`Range`).
 //! Hỗ trợ `←/→/↑/↓`, `Home`/`End` (đầu/cuối tuần), `PageUp`/`PageDown` (chuyển tháng),
 //! `Shift+PageUp`/`Shift+PageDown` (chuyển năm), và tính chuẩn năm nhuận!
+//!
+//! Spec: W3C WAI-ARIA APG Date Picker Dialog / Grid Pattern + React Aria Calendar
 
 use uicraft_behaviors::{
     Effect, GridCell, GridFocus, InputEvent, Key, Modifiers, NodeId, PointerButton,

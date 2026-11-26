@@ -3,6 +3,8 @@
 //! - `ArrowLeft`/`ArrowRight` chuyển ô segment (`Hour` → `Minute` → `Second` → `DayPeriod`).
 //! - `ArrowUp`/`ArrowDown` tăng/giảm xoay vòng từng segment độc lập; gõ số tự động nhảy sang segment kế tiếp!
 //! - Hỗ trợ `SemanticAction::{Increment, Decrement, SetText}` & Auto-Semantics `Role::SpinButton`.
+//!
+//! Spec: React Aria `TimeField` (Segmented Hour/Minute/Second/AM-PM Input)
 
 use std::borrow::Cow;
 

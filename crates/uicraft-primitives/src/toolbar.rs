@@ -1,4 +1,6 @@
 //! Primitive `Toolbar`: Ghép `RovingFocus` + `PressBehavior` từ Tầng 2 (`uicraft-behaviors`).
+//!
+//! Spec: W3C WAI-ARIA APG Toolbar Pattern
 
 use uicraft_behaviors::{
     Effect, FocusItem, InputEvent, Key, NodeId, Orientation, PointerButton, PressBehavior,

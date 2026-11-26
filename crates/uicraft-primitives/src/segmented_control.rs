@@ -3,6 +3,8 @@
 //!   hoặc click chuột.
 //! - Auto-Semantics chuẩn WAI-ARIA 1.2 (`Role::RadioGroup` + `Role::Radio` kèm `checked`,
 //!   `pos_in_set`, `set_size` — 0 vi phạm `audit_semantics_tree()`).
+//!
+//! Spec: Apple macOS HIG + Vercel UI SDK `SegmentedControl` + WAI-ARIA APG Radio Group
 
 use std::borrow::Cow;
 

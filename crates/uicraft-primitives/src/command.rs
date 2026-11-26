@@ -1,5 +1,7 @@
 //! Primitive `CommandPalette`: Hộp lệnh nhanh (kiểu VS Code / Raycast / Linear `Cmd/Ctrl + K`).
 //! Ghép `ShortcutRegistry` + `Disclosure` + `FocusRecovery` + `PressBehavior` + lọc từ khóa realtime!
+//!
+//! Spec: VS Code / Linear / `cmdk` Command Palette + WAI-ARIA APG Combobox
 
 use uicraft_behaviors::{
     Disclosure, Effect, FocusRecovery, InputEvent, Key, KeyChord, NodeId, PlatformProfile,

@@ -1,6 +1,8 @@
 //! Primitive `ToastQueue`: Quản lý hàng đợi thông báo tự biến mất theo Timer,
 //! hỗ trợ tạm dừng (pause) đếm ngược khi người dùng di chuột / focus vào toast và chạy tiếp
 //! phần thời gian còn lại khi rời chuột (resume)!
+//!
+//! Spec: W3C Open UI + Sonner / Zag.js `Toast` + WAI-ARIA APG Alert + WCAG 2.2 SC 2.2.1
 
 use uicraft_behaviors::{Effect, InputEvent, NodeId, TimerId, Timestamp};
 
