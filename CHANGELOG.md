@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Part 1 Capstone Benchmark Summary (`docs/benchmarks-part1-summary.md`):**
+  - Synthesized all 157 isolated benchmark records across Phases 1.1–1.5 into a unified 6-way performance leaderboard (`UICraft 0.1.0` vs `gpui-ce 0.3.0`, `egui 0.37.0`, `iced 0.14.0`, `Slint 1.19.1`, `Qt 6.12.1 Widgets + Quick`).
+  - Added a 25-criteria capability, ecosystem, and diversity matrix incorporating `Tauri 2 / Electron (Web + Radix/Reka/shadcn)` alongside the consolidated P0/P1/P2 Gap Ledger for the upcoming optimization sprint.
 - **Phase 1.5 Deep Head-to-Head Benchmark (`UICraft` Rust vs `Qt 6.12.1` C++20):**
   - Added C++20 `-O3` benchmark suite in `benchmarks/compare-frameworks/bench-qt6/` (`common.hpp` with global `operator new` counter + `VmHWM`, `bench_qt6_widgets.cpp` exercising `QRasterPaintEngine` partial dirty-rect, `QTableView` 100k, `QListView` 10k, built-in `QPlainTextEdit` 100k, and `QAccessible`; `bench_qt6_quick.cpp` exercising `QQuickRenderControl` + `QRhi` offscreen GPU Scene Graph + `rhi->finish()`) and orchestrator `run_phase1_5_qt6.py`.
   - Published `docs/benchmarks-vs-qt6.md` + raw `benchmarks/compare-frameworks/results/phase1_5_qt6.json` with transparent executable + `.so` runtime footprint, 20-criteria matrix, and prioritized Gap Ledger.

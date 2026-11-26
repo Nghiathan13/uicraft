@@ -6,3 +6,4 @@ benchmarks/compare-frameworks/bench-qt6/build
 *.profdata
 .DS_Store
 Thumbs.db
+__pycache__/

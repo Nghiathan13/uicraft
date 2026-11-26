@@ -121,6 +121,7 @@ fn main() {
 - [CHANGELOG.md](CHANGELOG.md) — Release & milestone history
 - [size-budget.json](size-budget.json) — Automated dependency, `SKILL.md`, API boundary, and CLI binary size budgets
 - [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- [docs/benchmarks-part1-summary.md](docs/benchmarks-part1-summary.md) — **🏆 Part 1 Master Benchmark Summary** (6-way cross-framework leaderboard: `UICraft` vs `GPUI` · `egui` · `iced` · `Slint` · `Qt 6 Widgets/Quick`, 25-criteria ecosystem & diversity matrix including `Tauri 2 / Electron`, and consolidated P0/P1/P2 Gap Ledger)
 - [docs/benchmarks-vs-gpui.md](docs/benchmarks-vs-gpui.md) — **Phase 1.1 Deep Head-to-Head vs `gpui-ce 0.3.0`** (10 scenarios: Retained `Entity::cached`, Zed `canvas()`, real `AccessKit`, `CountingAllocator`, 20-criteria matrix & honest Gap Ledger)
 - [docs/benchmarks-vs-egui.md](docs/benchmarks-vs-egui.md) — **Phase 1.2 Deep Head-to-Head vs `egui 0.37.0`** (10 scenarios: `epaint`/`harfrust`, `GalleyCache`, `show_rows`/`show_viewport`, `TextEdit` probe, real `AccessKit`, 20-criteria matrix & Gap Ledger)
 - [docs/benchmarks-vs-iced.md](docs/benchmarks-vs-iced.md) — **Phase 1.3 Deep Head-to-Head vs `iced 0.14.0`** (1-to-1 `FULL-CPU-PIXEL` `tiny-skia` + `damage::diff` & `FULL-GPU-SYNC` `wgpu`, `widget::lazy`, `text_editor` 1k probe, `Canvas`, 20-criteria matrix & Gap Ledger)
