@@ -34,16 +34,16 @@ uicraft theme geist-dark   # or geist-light | high-contrast
 | `PasswordInput` | `PasswordInput::new(input_id, reveal_id, prof)` | `(&event, now)` | `.semantics_node(label, bounds)` |
 | `Editable` | `Editable::new(id, init, prof)` | `(&event, now)` | `.semantics_node(label, bounds)` |
 | `NumberInput` | `NumberInput::new(in_id, inc_id, dec_id, min, max, step, init)` | `(&event)` | `.semantics_nodes(...)` |
-| `OtpInput` | `OtpInput::new(root_id, slot_ids, numeric_only)` | `(&event)` | `.semantics_nodes(...)` |
-| `TagsInput` | `TagsInput::new(grp_id, in_id, tag_base)` | `(&event, now)` | `.semantics_nodes(label, grp_r, in_r)` |
+| `OtpInput` | `OtpInput::new(root_id, slot_ids, numeric_only).with_mask(bool)` | `(&event)` | `.semantics_nodes(...)` *(auto `.with_secret()` when masked)* |
+| `TagsInput` | `TagsInput::new(grp_id, in_id, tag_base).with_delimiters(...)` | `(&event, now)` *(multi-tag `ClipboardPaste`)* | `.semantics_nodes(label, grp_r, in_r)` |
 | `Slider` | `Slider::new(id, min, max, step, init)` | `(&event, track_rect)` | `.semantics_node(label, bounds)` |
 | `RangeSlider` | `RangeSlider::new(lo, hi, min, max, step, init_lo, init_hi)` | `(&event, track_rect)` | `.semantics_nodes(lo_lbl, hi_lbl, lo_r, hi_r)` |
 | `RatingGroup` | `RatingGroup::new(id, max_stars, init)` | `(&event, bounds)` | `.semantics_node(label, bounds)` |
-| `ColorPicker` | `ColorPicker::new(area, hue, alpha, HsvColor)` | `(&event, area_r, hue_r, alpha_r)` | `.semantics_nodes(...)` |
+| `ColorPicker` | `ColorPicker::new(area, hue, alpha, HsvColor)` | `(&event, area_r, hue_r, alpha_r)` *(`#hex` paste + `.hsl()`)* | `.semantics_nodes(...)` |
 | `TimeField` | `TimeField::new(id, TimeValue::new(h, m, s))` | `(&event)` | `.semantics_node(label, bounds)` |
 | `Calendar` | `Calendar::new(CalendarDate::new(y,m,d), mode)` | `(&event)` | `.semantics_nodes(...)` |
 | `DatePicker` | `DatePicker::new(trigger_id, popup_id, date)` | `(&event)` | `.semantics_nodes(...)` |
-| `DateRangePicker` | `DateRangePicker::new(trigger_id, popup_id, month)` | `(&event)` | `.semantics_nodes(lbl, trig_r, pop_r)` |
+| `DateRangePicker` | `DateRangePicker::new(trig, pop, month).with_min_date(d).with_max_date(d)` | `(&event)` + `.apply_preset(s, e)` | `.semantics_nodes(lbl, trig_r, pop_r)` |
 | `FileDropZone` | `FileDropZone::new(zone_id, trig_id, base)` | `(&event)` + `.drop_files(vec)` | `.semantics_nodes(lbl, zone_r, trig_r)` |
 
 ### 2. Selection, Overlays, Menus & Feedback
@@ -56,14 +56,14 @@ uicraft theme geist-dark   # or geist-light | high-contrast
 | `MenuBar` | `MenuBar::new(bar_id, entries)` | `(&event)` | `.semantics_nodes(lbl, bar_r, node_r_fn)` |
 | `ContextMenu` | `ContextMenu::new(menu_id, items)` | `(&event, trigger_region)` | `.semantics_nodes(node_r_fn)` |
 | `NavigationMenu` | `NavigationMenu::new(nav, vp, timer, items)` | `(&event, vp_rect, now)` | `.semantics_nodes(lbl, bar_r, trig_rs, vp_r)` |
-| `CommandPalette` | `CommandPalette::new(pal, bg, cmds, prof, timer)` | `(&event, now, current_focus)` | `.semantics_nodes(...)` |
+| `CommandPalette` | `CommandPalette::new(pal, bg, cmds, prof, timer)` *(`CommandItem::new`, `grouped_commands`, `record_recent`, `fuzzy_score`)* | `(&event, now, current_focus)` | `.semantics_nodes(...)` |
 | `Dialog` | `Dialog::new(dlg, backdrop, cancel, confirm)` | `(&event)` | `.semantics_node(title, r, [cancel, confirm])` |
 | `AlertDialog` | `AlertDialog::new(dlg, cancel, confirm)` | `(&event)` | `.semantics_node(title, r, [cancel, confirm])` |
-| `Sheet` | `Sheet::new(id, SheetSide, focus_items)` | `(&event, now, sheet_rect)` | `.semantics_node(lbl, r, children)` |
+| `Sheet` | `Sheet::new(id, SheetSide, focus_items).with_backdrop(id).with_swipe_threshold(0.35)` | `(&event, now, sheet_rect)` | `.semantics_node(lbl, r, children)` |
 | `Popover` | `Popover::new(trig, content, inner_ids)` | `(&event)` | `.semantics_nodes(...)` |
 | `Tooltip` | `Tooltip::new(trig, tip, timer, open_ms, close_ms)` | `(&event, now, skip_group)` | `.semantics_nodes(...)` |
 | `HoverCard` | `HoverCard::new(trig, card, timer)` | `(&event, now, trig_r, card_r)` | `.semantics_node(lbl, r)` |
-| `ToastQueue` | `ToastQueue::new(max_visible)` | `(&event)` | `.semantics_nodes(...)` |
+| `ToastQueue` | `ToastQueue::new(max_visible).with_pause_on_hover(true)` | `(&event)` or `.handle_event_at(&event, now)` | `.semantics_nodes(...)` |
 | `Progress` / `Meter` | `Progress::new(...)` / `Meter::new(id, min, max, init)` | state setters | `.semantics_node(lbl, r)` |
 | `Avatar` | `Avatar::new(id, name, src)` | `mark_loaded` / `mark_error` | `.semantics_node(r)` |
 | `Separator` | `Separator::horizontal(id)` / `::vertical(id)` | static | `.semantics_node(lbl, r) -> Option` |

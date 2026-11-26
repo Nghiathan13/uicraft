@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Cross-Layer Non-ARIA Spec Conformance Suite & Skill Sync (Phase 5):**
+  - Added `crates/uicraft-primitives/tests/non_aria_spec_conformance.rs` verifying all Phases 2–4 specs end-to-end alongside strict `audit_semantics_tree()` (0 violations) and `uicraft-agent` masked PIN redaction.
+  - Synchronized coding-agent skill references (`.agents/skills/uicraft/references/build-interface.md` and `create-component.md`) with all new Phase 2–4 APIs and the 34-behavior catalog.
 - **Overlays & Productivity Primitive Conformance Upgrades (Phase 4 — Open UI · Sonner · Vaul · VS Code/Linear `cmdk`):**
   - `ToastQueue`: added `.with_pause_on_hover(bool)`, `is_hovered()`, and `handle_event_at(event, now)` automatically pausing countdown timers on pointer hover and resuming remaining time on leave (WCAG 2.2 SC 2.2.1).
   - `Sheet`: added `.with_backdrop(NodeId)` click-outside dismissal and 4-edge swipe-to-dismiss (`.with_swipe_to_dismiss`, `.with_swipe_threshold`, `swipe_offset()`, `is_swiping()`, backed by `DragBehavior` hysteresis).

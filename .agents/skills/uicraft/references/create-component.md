@@ -78,11 +78,12 @@ let parts = PartsConfig::new()
 self.tree.mount_primitive(None, &self.search, parts);
 ```
 
-## 3. Available 33 Zero-Dependency Behaviors (`uicraft::behaviors::*`)
-Compose from these instead of writing interaction logic from scratch:
+## 3. Available 34 Zero-Dependency Behaviors (`uicraft::behaviors::*`)
+Compose from these instead of writing interaction logic from scratch (see `docs/specs-and-references.md` for every module's authoritative spec):
+- **Composition:** `define_primitive!`, `ComposedPrimitive`, `SlotIds`, `SlotFlags`, `SlotSpec`
 - **Focus & Modality:** `RovingFocus`, `FocusTrap`, `FocusVisible`, `FocusRecovery`, `GridFocus`
-- **Pointer & Direct Manipulation:** `PressBehavior`, `TapGesture`, `DragBehavior`, `ReorderBehavior`, `CrossContainerDnd`, `ResizableBehavior`, `CanvasViewport` (2D pan/zoom), `SafePolygon`, `HoverIntent` / `SkipDelayGroup`
-- **State & Collections:** `ToggleBehavior` / `CheckedState`, `Disclosure`, `SelectionModel`, `LayerStack`, `PaginationModel`, `TreeCollection`, `ScrollModel` + `virtual_visible_range`, `Typeahead`, `FormField`, `NumberSpin`, `Color2D` / `HsvColor`, `History`
+- **Pointer & Direct Manipulation:** `PressBehavior`, `TapGesture`, `DragBehavior` (`.with_threshold(px)` + `Escape` cancel), `ReorderBehavior`, `CrossContainerDnd`, `ResizableBehavior`, `CanvasViewport` (2D pan/zoom), `SafePolygon`, `HoverIntent` / `SkipDelayGroup`
+- **State & Collections:** `ToggleBehavior` / `CheckedState`, `Disclosure`, `SelectionModel`, `LayerStack`, `PaginationModel`, `TreeCollection`, `ScrollModel` + `virtual_visible_range`, `Typeahead`, `FormField`, `NumberSpin`, `Color2D` / `HsvColor` (HSV/RGB/HEX/HSL), `History`
 - **Text & Large Documents:** `TextBuffer` (UAX #29 graphemes), `Rope` (B-Tree $O(\log N)$ for 100k+ lines), `ShortcutRegistry`
-- **Motion, Geometry & Persistence:** `Tween`, `Spring`, `compute_popup_position`, `UserPreferences` (`effective_duration_ms`), `UiStorage` / `MemoryStorage` (+ `FileStorage` in `uicraft-runtime`)
+- **Motion, Geometry & Persistence:** `Tween` (`new_with_prefs`/`retarget_with_prefs`), `Spring` (`set_reduced_motion`/`apply_preferences`), `compute_popup_position` (`PopupOptions::arrow_padding` + `PopupPosition::arrow_offset`), `UserPreferences` (`effective_duration_ms`), `UiStorage` / `MemoryStorage` (+ `FileStorage` in `uicraft-runtime`)
 - **Semantics:** `SemanticsTree`, `SemanticsNode`, `audit_semantics_tree`
