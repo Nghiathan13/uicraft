@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Phase 1.1 Deep Head-to-Head Benchmark (`UICraft` vs `gpui-ce 0.3.0`):**
+  - Added symmetric Phase 1.1 suites in `benchmarks/compare-frameworks/` (`bench-gpui::phase1_1`, `bench-ui-lab::phase1_1`, isolated runner `bench_vs_gpui` with `CountingAllocator` + `median`/`p95`/`p99`/`VmHWM`, and orchestrator `run_phase1_1_gpui.py`).
+  - Benchmarked GPUI at its true idiomatic best (`Entity::cached` Retained View Replay on 500/2,000/5,000 widgets, `SharedString`, Zed-idiomatic `canvas() + shape_line()` 100k editor, `list()` 10k variable-height, and real `AccessKit` via `set_a11y_forced(true)`).
+  - Published `docs/benchmarks-vs-gpui.md` + raw `benchmarks/compare-frameworks/results/phase1_1_gpui.json` including a 20-criteria capability matrix and prioritized P0/P1/P2 UICraft Gap Ledger.
 - **Cross-Layer Non-ARIA Spec Conformance Suite & Skill Sync (Phase 5):**
   - Added `crates/uicraft-primitives/tests/non_aria_spec_conformance.rs` verifying all Phases 2–4 specs end-to-end alongside strict `audit_semantics_tree()` (0 violations) and `uicraft-agent` masked PIN redaction.
   - Synchronized coding-agent skill references (`.agents/skills/uicraft/references/build-interface.md` and `create-component.md`) with all new Phase 2–4 APIs and the 34-behavior catalog.

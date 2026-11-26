@@ -121,11 +121,12 @@ fn main() {
 - [CHANGELOG.md](CHANGELOG.md) — Release & milestone history
 - [size-budget.json](size-budget.json) — Automated dependency, `SKILL.md`, API boundary, and CLI binary size budgets
 - [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- [docs/benchmarks-vs-gpui.md](docs/benchmarks-vs-gpui.md) — **Phase 1.1 Deep Head-to-Head vs `gpui-ce 0.3.0`** (10 scenarios: Retained `Entity::cached`, Zed `canvas()`, real `AccessKit`, `CountingAllocator`, 20-criteria matrix & honest Gap Ledger)
 - [docs/benchmarks-text-vs-gpui.md](docs/benchmarks-text-vs-gpui.md) — 100k-line Rich Text / Rope Editor benchmark vs GPUI (`4.0×–14.4×` faster typing & caret blink)
 - [docs/benchmarks-frameworks.md](docs/benchmarks-frameworks.md) — Framework comparison (`UICraft` vs `egui` vs `gpui`)
 - [docs/benchmarks-agent.md](docs/benchmarks-agent.md) — AI Agent token efficiency & Live E2E test report
 - [docs/conformance-matrix.md](docs/conformance-matrix.md) — 1-to-1 **29/29 WAI-ARIA APG + WAI-ARIA 1.2 + WCAG 2.2** conformance matrix
-- [docs/specs-and-references.md](docs/specs-and-references.md) — **100% Spec Traceability Ledger** for all 33 Behaviors & 57 Primitives (enforced in CI via `//! Spec:`)
+- [docs/specs-and-references.md](docs/specs-and-references.md) — **100% Spec Traceability Ledger** for all 34 Behaviors & 57 Primitives (enforced in CI via `//! Spec:`)
 - [docs/coverage-report.md](docs/coverage-report.md) — LLVM Code Coverage report
 
 ---

@@ -2,6 +2,8 @@
 //! - `SoftwareRenderer` (CPU `tiny-skia` + cached `TextEngine`)
 //! - `GpuOffscreenRenderer` (GPU `wgpu 30` Instanced SDF Quads + Glyph Atlas)
 
+pub mod phase1_1;
+
 use taffy::prelude::*;
 use uicraft_behaviors::{
     CheckedState, InputEvent, Key, Modifiers, NodeId, Orientation, Rect, Role, SelectionMode,
@@ -473,7 +475,6 @@ pub fn run_agent_snapshot(widget_count: usize) -> usize {
     snap.components.len()
 }
 
-
 /// Kết quả đo Wave 8 Pha 8.4: 100k-line CodeEditor (`Rope` + `LineLayoutCache` + Exact Pixel Damage).
 #[derive(Debug, Clone, Copy)]
 pub struct UiLabTextBenchResult {
@@ -501,6 +502,15 @@ fn generate_100k_rust_doc() -> String {
         );
     }
     s
+}
+
+pub(crate) fn render_code_editor_scene_pub(
+    scene: &mut Scene,
+    engine: &mut TextEngine,
+    editor: &uicraft_primitives::CodeEditor,
+    caret_visible: bool,
+) {
+    render_code_editor_scene(scene, engine, editor, caret_visible);
 }
 
 fn render_code_editor_scene(
@@ -689,46 +699,46 @@ pub fn run_ui_lab_100k_editor_bench(iters: usize, include_gpu: bool) -> UiLabTex
     let (typing_gpu_us, caret_blink_gpu_us, scroll_gpu_us) = if include_gpu
         && let Ok(mut gpu) = GpuOffscreenRenderer::try_new(VP_W as u32, VP_H as u32)
     {
-            editor.scroll_to_line(50_000);
-            editor.set_primary_cursor(mid_byte, false);
-            let mut gpu_tracker = DamageTracker::new();
+        editor.scroll_to_line(50_000);
+        editor.set_primary_cursor(mid_byte, false);
+        let mut gpu_tracker = DamageTracker::new();
+        render_code_editor_scene(&mut scene, &mut engine, &editor, true);
+        let d0 = gpu_tracker.diff_and_commit(&scene, VP_W as u32, VP_H as u32, 1.0);
+        let _ = gpu.render_scene_damaged(&scene, &d0, &mut engine, 1.0);
+
+        let tg1 = Instant::now();
+        for i in 0..iters {
+            if i % 2 == 0 {
+                editor.insert_text("a");
+            } else {
+                editor.backspace();
+            }
             render_code_editor_scene(&mut scene, &mut engine, &editor, true);
-            let d0 = gpu_tracker.diff_and_commit(&scene, VP_W as u32, VP_H as u32, 1.0);
-            let _ = gpu.render_scene_damaged(&scene, &d0, &mut engine, 1.0);
+            let dmg = gpu_tracker.diff_and_commit(&scene, VP_W as u32, VP_H as u32, 1.0);
+            let _ = gpu.render_scene_damaged(&scene, &dmg, &mut engine, 1.0);
+        }
+        let ty_gpu = tg1.elapsed().as_secs_f64() * 1e6 / iters as f64;
 
-            let tg1 = Instant::now();
-            for i in 0..iters {
-                if i % 2 == 0 {
-                    editor.insert_text("a");
-                } else {
-                    editor.backspace();
-                }
-                render_code_editor_scene(&mut scene, &mut engine, &editor, true);
-                let dmg = gpu_tracker.diff_and_commit(&scene, VP_W as u32, VP_H as u32, 1.0);
-                let _ = gpu.render_scene_damaged(&scene, &dmg, &mut engine, 1.0);
-            }
-            let ty_gpu = tg1.elapsed().as_secs_f64() * 1e6 / iters as f64;
+        let tg2 = Instant::now();
+        for i in 0..iters {
+            render_code_editor_scene(&mut scene, &mut engine, &editor, i % 2 == 0);
+            let dmg = gpu_tracker.diff_and_commit(&scene, VP_W as u32, VP_H as u32, 1.0);
+            let _ = gpu.render_scene_damaged(&scene, &dmg, &mut engine, 1.0);
+        }
+        let bl_gpu = tg2.elapsed().as_secs_f64() * 1e6 / iters as f64;
 
-            let tg2 = Instant::now();
-            for i in 0..iters {
-                render_code_editor_scene(&mut scene, &mut engine, &editor, i % 2 == 0);
-                let dmg = gpu_tracker.diff_and_commit(&scene, VP_W as u32, VP_H as u32, 1.0);
-                let _ = gpu.render_scene_damaged(&scene, &dmg, &mut engine, 1.0);
-            }
-            let bl_gpu = tg2.elapsed().as_secs_f64() * 1e6 / iters as f64;
-
-            let tg3 = Instant::now();
-            for i in 0..iters {
-                editor.scroll_to_line(10_000 + (i * 3) % 80_000);
-                render_code_editor_scene(&mut scene, &mut engine, &editor, true);
-                let dmg = gpu_tracker.diff_and_commit(&scene, VP_W as u32, VP_H as u32, 1.0);
-                let _ = gpu.render_scene_damaged(&scene, &dmg, &mut engine, 1.0);
-            }
-            let sc_gpu = tg3.elapsed().as_secs_f64() * 1e6 / iters as f64;
-            (Some(ty_gpu), Some(bl_gpu), Some(sc_gpu))
-        } else {
-            (None, None, None)
-        };
+        let tg3 = Instant::now();
+        for i in 0..iters {
+            editor.scroll_to_line(10_000 + (i * 3) % 80_000);
+            render_code_editor_scene(&mut scene, &mut engine, &editor, true);
+            let dmg = gpu_tracker.diff_and_commit(&scene, VP_W as u32, VP_H as u32, 1.0);
+            let _ = gpu.render_scene_damaged(&scene, &dmg, &mut engine, 1.0);
+        }
+        let sc_gpu = tg3.elapsed().as_secs_f64() * 1e6 / iters as f64;
+        (Some(ty_gpu), Some(bl_gpu), Some(sc_gpu))
+    } else {
+        (None, None, None)
+    };
 
     UiLabTextBenchResult {
         rope_edit_ns,

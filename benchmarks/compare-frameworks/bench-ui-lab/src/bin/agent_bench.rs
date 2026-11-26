@@ -272,7 +272,13 @@ fn run_compare_benchmark() {
     println!("=== AI AGENT BENCHMARK: uicraft-agent vs Raw SemanticsTree vs Vision/Screenshot ===");
     println!(
         "{:<10} | {:>12} | {:>12} | {:>10} | {:>12} | {:>12} | {:>10}",
-        "Widgets", "uicraft-agent B", "Raw Tree B", "Tiết kiệm", "uicraft-agent tok", "Raw tok", "Latency"
+        "Widgets",
+        "uicraft-agent B",
+        "Raw Tree B",
+        "Tiết kiệm",
+        "uicraft-agent tok",
+        "Raw tok",
+        "Latency"
     );
     println!("{}", "-".repeat(94));
 

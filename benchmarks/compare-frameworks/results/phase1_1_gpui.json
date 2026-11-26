@@ -1,0 +1,843 @@
+{
+  "meta": {
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "kernel": "Linux 7.3.6-1-cachyos x86_64",
+    "viewport": "1280x720",
+    "gpui_version": "gpui-ce 0.3.0",
+    "uicraft_version": "0.1.0"
+  },
+  "b1_footprint": {
+    "packages": {
+      "bench-ui-core": {
+        "unique_crates": 3,
+        "raw_bytes": 544224,
+        "stripped_bytes": 410672,
+        "incremental_rebuild_ms": 323.5
+      },
+      "bench-ui-lab": {
+        "unique_crates": 218,
+        "raw_bytes": 12694664,
+        "stripped_bytes": 9783928,
+        "incremental_rebuild_ms": 797.4
+      },
+      "bench-gpui": {
+        "unique_crates": 299,
+        "raw_bytes": 11769968,
+        "stripped_bytes": 8798608,
+        "incremental_rebuild_ms": 427.2
+      }
+    },
+    "cold_start": {
+      "uicraft-core": {
+        "cold_start_median_ms": 0.88,
+        "peak_rss_mb": 25.51
+      },
+      "uicraft-cpu": {
+        "cold_start_median_ms": 57.66,
+        "peak_rss_mb": 25.51
+      },
+      "uicraft-gpu-radv": {
+        "cold_start_median_ms": 252.81,
+        "peak_rss_mb": 116.93
+      },
+      "gpui-testapp": {
+        "cold_start_median_ms": 30.59,
+        "peak_rss_mb": 25.51
+      },
+      "uicraft-gpu-rtx": {
+        "cold_start_median_ms": 367.07,
+        "peak_rss_mb": 165.78
+      }
+    }
+  },
+  "records": [
+    {
+      "framework": "uicraft-core",
+      "scenario": "b2_input_100",
+      "scope_tag": "LOGIC-ONLY",
+      "samples": 80,
+      "median_us": 8.496,
+      "p95_us": 8.556000000000001,
+      "p99_us": 9.047,
+      "mean_us": 8.525462499999993,
+      "allocs_per_iter": 201.325,
+      "bytes_per_iter": 24098.9,
+      "peak_rss_mb": 6.00390625,
+      "extra": {}
+    },
+    {
+      "framework": "uicraft-core",
+      "scenario": "b2_chord_100",
+      "scope_tag": "LOGIC-ONLY",
+      "samples": 80,
+      "median_us": 6.0809999999999995,
+      "p95_us": 6.162,
+      "p99_us": 6.252,
+      "mean_us": 6.134212500000001,
+      "allocs_per_iter": 400.1,
+      "bytes_per_iter": 12212.45,
+      "peak_rss_mb": 5.859375,
+      "extra": {}
+    },
+    {
+      "framework": "gpui",
+      "scenario": "b2_input_100",
+      "scope_tag": "LOGIC+TEST-FLUSH",
+      "samples": 30,
+      "median_us": 2053.512,
+      "p95_us": 2558.725,
+      "p99_us": 2586.517,
+      "mean_us": 2024.6677666666667,
+      "allocs_per_iter": 9118.2,
+      "bytes_per_iter": 2300044.1333333333,
+      "peak_rss_mb": 8.95703125,
+      "extra": {}
+    },
+    {
+      "framework": "gpui",
+      "scenario": "b2_chord_100",
+      "scope_tag": "LOGIC+TEST-FLUSH",
+      "samples": 30,
+      "median_us": 2333.58,
+      "p95_us": 2842.801,
+      "p99_us": 2915.7290000000003,
+      "mean_us": 2294.6537666666673,
+      "allocs_per_iter": 11519.133333333333,
+      "bytes_per_iter": 2354206.466666667,
+      "peak_rss_mb": 8.82421875,
+      "extra": {}
+    },
+    {
+      "framework": "uicraft-cpu",
+      "scenario": "b3_full_500",
+      "scope_tag": "FULL-CPU-PIXEL",
+      "samples": 40,
+      "median_us": 4521.116,
+      "p95_us": 5089.668000000001,
+      "p99_us": 9482.873,
+      "mean_us": 4818.871025,
+      "allocs_per_iter": 5089.425,
+      "bytes_per_iter": 2577319.175,
+      "peak_rss_mb": 15.2890625,
+      "extra": {}
+    },
+    {
+      "framework": "uicraft-gpu-radv",
+      "scenario": "b3_full_500",
+      "scope_tag": "FULL-GPU-SYNC",
+      "samples": 40,
+      "median_us": 905.979,
+      "p95_us": 1099.644,
+      "p99_us": 7726.431,
+      "mean_us": 1096.6482499999997,
+      "allocs_per_iter": 2643.05,
+      "bytes_per_iter": 745682.2,
+      "peak_rss_mb": 115.8984375,
+      "extra": {}
+    },
+    {
+      "framework": "gpui",
+      "scenario": "b3_full_500",
+      "scope_tag": "LAYOUT+SCENE-ONLY",
+      "samples": 40,
+      "median_us": 4562.465,
+      "p95_us": 5307.189,
+      "p99_us": 6030.312,
+      "mean_us": 4660.8192500000005,
+      "allocs_per_iter": 34058.275,
+      "bytes_per_iter": 6582955.375,
+      "peak_rss_mb": 19.5,
+      "extra": {}
+    },
+    {
+      "framework": "uicraft-cpu",
+      "scenario": "b3_full_2000",
+      "scope_tag": "FULL-CPU-PIXEL",
+      "samples": 25,
+      "median_us": 5215.686,
+      "p95_us": 6065.299,
+      "p99_us": 8594.909,
+      "mean_us": 5390.448399999999,
+      "allocs_per_iter": 7436.88,
+      "bytes_per_iter": 3472229.88,
+      "peak_rss_mb": 18.40234375,
+      "extra": {}
+    },
+    {
+      "framework": "uicraft-gpu-radv",
+      "scenario": "b3_full_2000",
+      "scope_tag": "FULL-GPU-SYNC",
+      "samples": 25,
+      "median_us": 6776.309,
+      "p95_us": 8476.956,
+      "p99_us": 22260.069,
+      "mean_us": 7301.198919999999,
+      "allocs_per_iter": 40136.88,
+      "bytes_per_iter": 11719773.56,
+      "peak_rss_mb": 127.9375,
+      "extra": {}
+    },
+    {
+      "framework": "gpui",
+      "scenario": "b3_full_2000",
+      "scope_tag": "LAYOUT+SCENE-ONLY",
+      "samples": 25,
+      "median_us": 33994.979,
+      "p95_us": 37215.252,
+      "p99_us": 39995.415,
+      "mean_us": 34107.74648,
+      "allocs_per_iter": 138131.8,
+      "bytes_per_iter": 25791801.24,
+      "peak_rss_mb": 49.1015625,
+      "extra": {}
+    },
+    {
+      "framework": "uicraft-cpu",
+      "scenario": "b4_partial_500",
+      "scope_tag": "FULL-CPU-PIXEL",
+      "samples": 60,
+      "median_us": 278.646,
+      "p95_us": 290.76800000000003,
+      "p99_us": 368.235,
+      "mean_us": 285.95318333333336,
+      "allocs_per_iter": 1132.3333333333333,
+      "bytes_per_iter": 378131.15,
+      "peak_rss_mb": 14.94921875,
+      "extra": {
+        "damage_area_px": 4320
+      }
+    },
+    {
+      "framework": "uicraft-gpu-radv",
+      "scenario": "b4_partial_500",
+      "scope_tag": "FULL-GPU-SYNC",
+      "samples": 60,
+      "median_us": 422.21700000000004,
+      "p95_us": 1206.305,
+      "p99_us": 2330.114,
+      "mean_us": 528.7511999999999,
+      "allocs_per_iter": 1544.8333333333333,
+      "bytes_per_iter": 426168.13333333336,
+      "peak_rss_mb": 113.953125,
+      "extra": {
+        "damage_area_px": 4320
+      }
+    },
+    {
+      "framework": "gpui-naive",
+      "scenario": "b4_partial_500_naive",
+      "scope_tag": "LAYOUT+SCENE-ONLY",
+      "samples": 30,
+      "median_us": 3452.421,
+      "p95_us": 5728.463,
+      "p99_us": 6678.514,
+      "mean_us": 3707.1667999999995,
+      "allocs_per_iter": 18238.033333333333,
+      "bytes_per_iter": 3632424.5,
+      "peak_rss_mb": 19.9375,
+      "extra": {}
+    },
+    {
+      "framework": "gpui-retained",
+      "scenario": "b4_partial_500_retained",
+      "scope_tag": "LAYOUT+SCENE-ONLY",
+      "samples": 60,
+      "median_us": 1186.7379999999998,
+      "p95_us": 1515.3980000000001,
+      "p99_us": 1930.54,
+      "mean_us": 1244.031183333333,
+      "allocs_per_iter": 2076.0833333333335,
+      "bytes_per_iter": 924267.05,
+      "peak_rss_mb": 19.83984375,
+      "extra": {}
+    },
+    {
+      "framework": "uicraft-cpu",
+      "scenario": "b4_partial_2000",
+      "scope_tag": "FULL-CPU-PIXEL",
+      "samples": 40,
+      "median_us": 929.653,
+      "p95_us": 992.0409999999999,
+      "p99_us": 1346.9599999999998,
+      "mean_us": 947.0990750000001,
+      "allocs_per_iter": 3006.75,
+      "bytes_per_iter": 1052082.725,
+      "peak_rss_mb": 17.53125,
+      "extra": {
+        "damage_area_px": 4320
+      }
+    },
+    {
+      "framework": "uicraft-gpu-radv",
+      "scenario": "b4_partial_2000",
+      "scope_tag": "FULL-GPU-SYNC",
+      "samples": 40,
+      "median_us": 1101.788,
+      "p95_us": 1366.4969999999998,
+      "p99_us": 2081.786,
+      "mean_us": 1160.8109250000002,
+      "allocs_per_iter": 5409.0,
+      "bytes_per_iter": 1796382.45,
+      "peak_rss_mb": 122.23046875,
+      "extra": {
+        "damage_area_px": 4320
+      }
+    },
+    {
+      "framework": "gpui-naive",
+      "scenario": "b4_partial_2000_naive",
+      "scope_tag": "LAYOUT+SCENE-ONLY",
+      "samples": 20,
+      "median_us": 22469.043,
+      "p95_us": 24276.622,
+      "p99_us": 33968.869,
+      "mean_us": 22776.211199999994,
+      "allocs_per_iter": 76215.55,
+      "bytes_per_iter": 14212694.75,
+      "peak_rss_mb": 48.9296875,
+      "extra": {}
+    },
+    {
+      "framework": "gpui-retained",
+      "scenario": "b4_partial_2000_retained",
+      "scope_tag": "LAYOUT+SCENE-ONLY",
+      "samples": 40,
+      "median_us": 6879.423,
+      "p95_us": 7832.630999999999,
+      "p99_us": 9939.595000000001,
+      "mean_us": 7004.568499999999,
+      "allocs_per_iter": 9096.95,
+      "bytes_per_iter": 2659734.375,
+      "peak_rss_mb": 47.47265625,
+      "extra": {}
+    },
+    {
+      "framework": "uicraft-cpu",
+      "scenario": "b4_partial_5000",
+      "scope_tag": "FULL-CPU-PIXEL",
+      "samples": 30,
+      "median_us": 2397.802,
+      "p95_us": 3307.969,
+      "p99_us": 3695.229,
+      "mean_us": 2521.392666666667,
+      "allocs_per_iter": 6530.266666666666,
+      "bytes_per_iter": 2670257.1,
+      "peak_rss_mb": 23.3671875,
+      "extra": {
+        "damage_area_px": 4320
+      }
+    },
+    {
+      "framework": "uicraft-gpu-radv",
+      "scenario": "b4_partial_5000",
+      "scope_tag": "FULL-GPU-SYNC",
+      "samples": 30,
+      "median_us": 3111.1569999999997,
+      "p95_us": 4956.737999999999,
+      "p99_us": 6487.153,
+      "mean_us": 3301.5996666666665,
+      "allocs_per_iter": 14522.866666666667,
+      "bytes_per_iter": 5322972.3,
+      "peak_rss_mb": 136.91796875,
+      "extra": {
+        "damage_area_px": 4320
+      }
+    },
+    {
+      "framework": "gpui-naive",
+      "scenario": "b4_partial_5000_naive",
+      "scope_tag": "LAYOUT+SCENE-ONLY",
+      "samples": 12,
+      "median_us": 59962.029,
+      "p95_us": 61030.083,
+      "p99_us": 78010.47499999999,
+      "mean_us": 59808.829,
+      "allocs_per_iter": 207408.91666666666,
+      "bytes_per_iter": 40555592.583333336,
+      "peak_rss_mb": 107.875,
+      "extra": {}
+    },
+    {
+      "framework": "gpui-retained",
+      "scenario": "b4_partial_5000_retained",
+      "scope_tag": "LAYOUT+SCENE-ONLY",
+      "samples": 30,
+      "median_us": 21599.683,
+      "p95_us": 23914.269,
+      "p99_us": 25505.259,
+      "mean_us": 21697.409099999997,
+      "allocs_per_iter": 25141.0,
+      "bytes_per_iter": 7743968.9,
+      "peak_rss_mb": 103.00390625,
+      "extra": {}
+    },
+    {
+      "framework": "uicraft-cpu",
+      "scenario": "b5_vtable_100k",
+      "scope_tag": "FULL-CPU-PIXEL",
+      "samples": 50,
+      "median_us": 1985.7749999999999,
+      "p95_us": 2556.201,
+      "p99_us": 2828.8250000000003,
+      "mean_us": 2011.4380599999995,
+      "allocs_per_iter": 10078.1,
+      "bytes_per_iter": 2530064.3,
+      "peak_rss_mb": 21.9609375,
+      "extra": {}
+    },
+    {
+      "framework": "uicraft-gpu-radv",
+      "scenario": "b5_vtable_100k",
+      "scope_tag": "FULL-GPU-SYNC",
+      "samples": 50,
+      "median_us": 1794.6850000000002,
+      "p95_us": 3277.11,
+      "p99_us": 3664.7509999999997,
+      "mean_us": 1973.4425200000003,
+      "allocs_per_iter": 10123.38,
+      "bytes_per_iter": 2267593.26,
+      "peak_rss_mb": 119.359375,
+      "extra": {}
+    },
+    {
+      "framework": "gpui",
+      "scenario": "b5_vtable_100k",
+      "scope_tag": "LAYOUT+SCENE-ONLY",
+      "samples": 50,
+      "median_us": 1724.052,
+      "p95_us": 1973.391,
+      "p99_us": 2119.016,
+      "mean_us": 1754.56706,
+      "allocs_per_iter": 13432.2,
+      "bytes_per_iter": 4875836.46,
+      "peak_rss_mb": 13.09375,
+      "extra": {}
+    },
+    {
+      "framework": "uicraft-cpu",
+      "scenario": "b6_varlist_10k",
+      "scope_tag": "FULL-CPU-PIXEL",
+      "samples": 50,
+      "median_us": 857.347,
+      "p95_us": 1010.1850000000001,
+      "p99_us": 1032.016,
+      "mean_us": 867.3892400000003,
+      "allocs_per_iter": 1762.94,
+      "bytes_per_iter": 886493.88,
+      "peak_rss_mb": 20.77734375,
+      "extra": {}
+    },
+    {
+      "framework": "uicraft-gpu-radv",
+      "scenario": "b6_varlist_10k",
+      "scope_tag": "FULL-GPU-SYNC",
+      "samples": 50,
+      "median_us": 738.052,
+      "p95_us": 977.423,
+      "p99_us": 1195.886,
+      "mean_us": 761.23186,
+      "allocs_per_iter": 1905.54,
+      "bytes_per_iter": 778410.14,
+      "peak_rss_mb": 118.328125,
+      "extra": {}
+    },
+    {
+      "framework": "gpui",
+      "scenario": "b6_varlist_10k",
+      "scope_tag": "LAYOUT+SCENE-ONLY",
+      "samples": 50,
+      "median_us": 302.89200000000005,
+      "p95_us": 399.262,
+      "p99_us": 459.166,
+      "mean_us": 315.22808000000003,
+      "allocs_per_iter": 1816.06,
+      "bytes_per_iter": 791250.14,
+      "peak_rss_mb": 11.40234375,
+      "extra": {}
+    },
+    {
+      "framework": "uicraft-cpu",
+      "scenario": "b7_editor_typing",
+      "scope_tag": "FULL-CPU-PIXEL",
+      "samples": 50,
+      "median_us": 190.76,
+      "p95_us": 217.39000000000001,
+      "p99_us": 2023.927,
+      "mean_us": 229.66389999999996,
+      "allocs_per_iter": 2904.9,
+      "bytes_per_iter": 814115.4,
+      "peak_rss_mb": 41.7734375,
+      "extra": {}
+    },
+    {
+      "framework": "uicraft-cpu",
+      "scenario": "b7_editor_caret_blink",
+      "scope_tag": "FULL-CPU-PIXEL",
+      "samples": 50,
+      "median_us": 101.362,
+      "p95_us": 105.098,
+      "p99_us": 106.962,
+      "mean_us": 100.50717999999999,
+      "allocs_per_iter": 2904.9,
+      "bytes_per_iter": 814115.4,
+      "peak_rss_mb": 41.7734375,
+      "extra": {
+        "caret_damage_area_px": 100
+      }
+    },
+    {
+      "framework": "uicraft-cpu",
+      "scenario": "b7_editor_scroll",
+      "scope_tag": "FULL-CPU-PIXEL",
+      "samples": 50,
+      "median_us": 2466.973,
+      "p95_us": 2694.161,
+      "p99_us": 23887.889,
+      "mean_us": 2916.4633599999997,
+      "allocs_per_iter": 2904.9,
+      "bytes_per_iter": 814115.4,
+      "peak_rss_mb": 41.7734375,
+      "extra": {}
+    },
+    {
+      "framework": "uicraft-gpu-radv",
+      "scenario": "b7_editor_typing",
+      "scope_tag": "FULL-GPU-SYNC",
+      "samples": 50,
+      "median_us": 213.492,
+      "p95_us": 404.283,
+      "p99_us": 3317.837,
+      "mean_us": 327.68432000000007,
+      "allocs_per_iter": 3021.86,
+      "bytes_per_iter": 810613.82,
+      "peak_rss_mb": 143.859375,
+      "extra": {}
+    },
+    {
+      "framework": "uicraft-gpu-radv",
+      "scenario": "b7_editor_caret_blink",
+      "scope_tag": "FULL-GPU-SYNC",
+      "samples": 50,
+      "median_us": 192.413,
+      "p95_us": 214.775,
+      "p99_us": 314.87399999999997,
+      "mean_us": 196.0276599999999,
+      "allocs_per_iter": 3021.86,
+      "bytes_per_iter": 810613.82,
+      "peak_rss_mb": 143.859375,
+      "extra": {
+        "caret_damage_area_px": 100
+      }
+    },
+    {
+      "framework": "uicraft-gpu-radv",
+      "scenario": "b7_editor_scroll",
+      "scope_tag": "FULL-GPU-SYNC",
+      "samples": 50,
+      "median_us": 2429.031,
+      "p95_us": 2750.137,
+      "p99_us": 23829.589,
+      "mean_us": 2900.1808399999995,
+      "allocs_per_iter": 3021.86,
+      "bytes_per_iter": 810613.82,
+      "peak_rss_mb": 143.859375,
+      "extra": {}
+    },
+    {
+      "framework": "gpui-div",
+      "scenario": "b7_editor_typing",
+      "scope_tag": "LAYOUT+SCENE-ONLY",
+      "samples": 50,
+      "median_us": 534.278,
+      "p95_us": 624.627,
+      "p99_us": 900.5690000000001,
+      "mean_us": 553.7509399999999,
+      "allocs_per_iter": 5416.56,
+      "bytes_per_iter": 1218565.78,
+      "peak_rss_mb": 22.09765625,
+      "extra": {}
+    },
+    {
+      "framework": "gpui-div",
+      "scenario": "b7_editor_caret_blink",
+      "scope_tag": "LAYOUT+SCENE-ONLY",
+      "samples": 50,
+      "median_us": 743.5319999999999,
+      "p95_us": 843.24,
+      "p99_us": 977.4040000000001,
+      "mean_us": 755.7073800000002,
+      "allocs_per_iter": 5416.56,
+      "bytes_per_iter": 1218565.78,
+      "peak_rss_mb": 22.09765625,
+      "extra": {}
+    },
+    {
+      "framework": "gpui-div",
+      "scenario": "b7_editor_scroll",
+      "scope_tag": "LAYOUT+SCENE-ONLY",
+      "samples": 50,
+      "median_us": 830.797,
+      "p95_us": 866.995,
+      "p99_us": 906.8299999999999,
+      "mean_us": 834.8316600000003,
+      "allocs_per_iter": 5416.56,
+      "bytes_per_iter": 1218565.78,
+      "peak_rss_mb": 22.09765625,
+      "extra": {}
+    },
+    {
+      "framework": "gpui-canvas",
+      "scenario": "b7_editor_typing",
+      "scope_tag": "LAYOUT+SCENE-ONLY",
+      "samples": 50,
+      "median_us": 193.255,
+      "p95_us": 222.51000000000002,
+      "p99_us": 239.532,
+      "mean_us": 196.89974,
+      "allocs_per_iter": 2141.16,
+      "bytes_per_iter": 257500.32,
+      "peak_rss_mb": 20.47265625,
+      "extra": {}
+    },
+    {
+      "framework": "gpui-canvas",
+      "scenario": "b7_editor_caret_blink",
+      "scope_tag": "LAYOUT+SCENE-ONLY",
+      "samples": 50,
+      "median_us": 190.088,
+      "p95_us": 206.209,
+      "p99_us": 319.69300000000004,
+      "mean_us": 196.40231999999997,
+      "allocs_per_iter": 2141.16,
+      "bytes_per_iter": 257500.32,
+      "peak_rss_mb": 20.47265625,
+      "extra": {}
+    },
+    {
+      "framework": "gpui-canvas",
+      "scenario": "b7_editor_scroll",
+      "scope_tag": "LAYOUT+SCENE-ONLY",
+      "samples": 50,
+      "median_us": 195.158,
+      "p95_us": 201.37900000000002,
+      "p99_us": 336.976,
+      "mean_us": 198.63060000000004,
+      "allocs_per_iter": 2141.16,
+      "bytes_per_iter": 257500.32,
+      "peak_rss_mb": 20.47265625,
+      "extra": {}
+    },
+    {
+      "framework": "uicraft-a11y",
+      "scenario": "b8_a11y_100",
+      "scope_tag": "A11Y+AUDIT+ACCESSKIT",
+      "samples": 60,
+      "median_us": 22.974,
+      "p95_us": 29.847,
+      "p99_us": 44.214,
+      "mean_us": 25.245966666666664,
+      "allocs_per_iter": 355.7,
+      "bytes_per_iter": 154944.0,
+      "peak_rss_mb": 6.39453125,
+      "extra": {
+        "accesskit_nodes": 101
+      }
+    },
+    {
+      "framework": "uicraft-agent-snapshot",
+      "scenario": "b8_a11y_100_agent_snapshot",
+      "scope_tag": "AGENT-JSON",
+      "samples": 60,
+      "median_us": 39.365,
+      "p95_us": 42.891,
+      "p99_us": 57.619,
+      "mean_us": 40.491733333333336,
+      "allocs_per_iter": 0.0,
+      "bytes_per_iter": 0.0,
+      "peak_rss_mb": 6.6015625,
+      "extra": {
+        "json_bytes": 11581
+      }
+    },
+    {
+      "framework": "uicraft-agent-observe",
+      "scenario": "b8_a11y_100_agent_observe",
+      "scope_tag": "AGENT-DELTA-JSON",
+      "samples": 60,
+      "median_us": 45.536,
+      "p95_us": 49.424,
+      "p99_us": 55.094,
+      "mean_us": 46.26336666666667,
+      "allocs_per_iter": 0.0,
+      "bytes_per_iter": 0.0,
+      "peak_rss_mb": 6.6015625,
+      "extra": {
+        "json_bytes": 48
+      }
+    },
+    {
+      "framework": "gpui-a11y",
+      "scenario": "b8_a11y_100",
+      "scope_tag": "LAYOUT+SCENE+ACCESSKIT",
+      "samples": 60,
+      "median_us": 268.356,
+      "p95_us": 322.969,
+      "p99_us": 328.34,
+      "mean_us": 275.13238333333334,
+      "allocs_per_iter": 1553.7,
+      "bytes_per_iter": 415074.63333333336,
+      "peak_rss_mb": 9.3359375,
+      "extra": {
+        "accesskit_nodes": 102
+      }
+    },
+    {
+      "framework": "uicraft-a11y",
+      "scenario": "b8_a11y_500",
+      "scope_tag": "A11Y+AUDIT+ACCESSKIT",
+      "samples": 40,
+      "median_us": 106.03,
+      "p95_us": 202.272,
+      "p99_us": 390.777,
+      "mean_us": 122.14642500000002,
+      "allocs_per_iter": 1703.55,
+      "bytes_per_iter": 690375.0,
+      "peak_rss_mb": 6.71484375,
+      "extra": {
+        "accesskit_nodes": 501
+      }
+    },
+    {
+      "framework": "uicraft-agent-snapshot",
+      "scenario": "b8_a11y_500_agent_snapshot",
+      "scope_tag": "AGENT-JSON",
+      "samples": 40,
+      "median_us": 322.52799999999996,
+      "p95_us": 368.705,
+      "p99_us": 467.98199999999997,
+      "mean_us": 332.468675,
+      "allocs_per_iter": 0.0,
+      "bytes_per_iter": 0.0,
+      "peak_rss_mb": 7.43359375,
+      "extra": {
+        "json_bytes": 58153
+      }
+    },
+    {
+      "framework": "uicraft-agent-observe",
+      "scenario": "b8_a11y_500_agent_observe",
+      "scope_tag": "AGENT-DELTA-JSON",
+      "samples": 40,
+      "median_us": 291.78000000000003,
+      "p95_us": 404.974,
+      "p99_us": 473.272,
+      "mean_us": 308.0989500000001,
+      "allocs_per_iter": 0.0,
+      "bytes_per_iter": 0.0,
+      "peak_rss_mb": 7.43359375,
+      "extra": {
+        "json_bytes": 48
+      }
+    },
+    {
+      "framework": "gpui-a11y",
+      "scenario": "b8_a11y_500",
+      "scope_tag": "LAYOUT+SCENE+ACCESSKIT",
+      "samples": 40,
+      "median_us": 1301.956,
+      "p95_us": 1933.9470000000001,
+      "p99_us": 5242.526,
+      "mean_us": 1479.024925,
+      "allocs_per_iter": 7491.325,
+      "bytes_per_iter": 1878125.75,
+      "peak_rss_mb": 12.359375,
+      "extra": {
+        "accesskit_nodes": 502
+      }
+    },
+    {
+      "framework": "uicraft-cpu",
+      "scenario": "b9_springs_100",
+      "scope_tag": "FULL-CPU-PIXEL",
+      "samples": 60,
+      "median_us": 1015.8149999999999,
+      "p95_us": 1039.2,
+      "p99_us": 1048.6580000000001,
+      "mean_us": 949.7724166666663,
+      "allocs_per_iter": 801.1166666666667,
+      "bytes_per_iter": 627300.6666666666,
+      "peak_rss_mb": 9.93359375,
+      "extra": {}
+    },
+    {
+      "framework": "uicraft-gpu-radv",
+      "scenario": "b9_springs_100",
+      "scope_tag": "FULL-GPU-SYNC",
+      "samples": 60,
+      "median_us": 149.071,
+      "p95_us": 1996.4150000000002,
+      "p99_us": 4602.308999999999,
+      "mean_us": 432.9877333333334,
+      "allocs_per_iter": 227.93333333333334,
+      "bytes_per_iter": 52479.23333333333,
+      "peak_rss_mb": 107.05078125,
+      "extra": {}
+    },
+    {
+      "framework": "gpui",
+      "scenario": "b9_springs_100",
+      "scope_tag": "LAYOUT+SCENE-ONLY",
+      "samples": 60,
+      "median_us": 196.761,
+      "p95_us": 250.923,
+      "p99_us": 289.646,
+      "mean_us": 204.37705000000005,
+      "allocs_per_iter": 350.85,
+      "bytes_per_iter": 299833.45,
+      "peak_rss_mb": 9.58984375,
+      "extra": {}
+    },
+    {
+      "framework": "uicraft-cpu",
+      "scenario": "b9_churn_500",
+      "scope_tag": "FULL-CPU-PIXEL",
+      "samples": 40,
+      "median_us": 3248.266,
+      "p95_us": 4505.807,
+      "p99_us": 8253.805,
+      "mean_us": 3109.2628250000002,
+      "allocs_per_iter": 5062.1,
+      "bytes_per_iter": 2794602.375,
+      "peak_rss_mb": 17.3984375,
+      "extra": {}
+    },
+    {
+      "framework": "uicraft-gpu-radv",
+      "scenario": "b9_churn_500",
+      "scope_tag": "FULL-GPU-SYNC",
+      "samples": 40,
+      "median_us": 850.7239999999999,
+      "p95_us": 1185.886,
+      "p99_us": 5126.478,
+      "mean_us": 972.211175,
+      "allocs_per_iter": 2670.85,
+      "bytes_per_iter": 794341.125,
+      "peak_rss_mb": 115.87109375,
+      "extra": {}
+    },
+    {
+      "framework": "gpui",
+      "scenario": "b9_churn_500",
+      "scope_tag": "LAYOUT+SCENE-ONLY",
+      "samples": 40,
+      "median_us": 5360.128,
+      "p95_us": 7653.133000000001,
+      "p99_us": 7780.954,
+      "mean_us": 5377.2841499999995,
+      "allocs_per_iter": 33992.3,
+      "bytes_per_iter": 6645114.375,
+      "peak_rss_mb": 19.7265625,
+      "extra": {}
+    }
+  ]
+}

@@ -21,7 +21,8 @@
 - `ROADMAP.md`: Wave 1–8 engineering roadmap and completion records.
 - `CHANGELOG.md`: Milestone & version history.
 - `docs/conformance-matrix.md`: WAI-ARIA APG / WAI-ARIA 1.2 / WCAG 2.2 conformance matrix.
-- `docs/specs-and-references.md`: 100% Spec Traceability Ledger for all 33 behaviors and 57 primitives (CI-enforced `//! Spec:` headers).
+- `docs/specs-and-references.md`: 100% Spec Traceability Ledger for all 34 behaviors and 57 primitives (CI-enforced `//! Spec:` headers).
+- `docs/benchmarks-vs-gpui.md`: Phase 1.1 deep head-to-head benchmark (`UICraft` CPU/GPU vs `gpui-ce 0.3.0` Retained/Canvas/AccessKit + CountingAllocator + 20-criteria matrix + honest Gap Ledger).
 - `docs/benchmarks-text-vs-gpui.md`: 100k-line Rich Text / Rope editor benchmark vs GPUI.
 - `docs/benchmarks-frameworks.md`: Framework benchmark vs egui and GPUI.
 - `docs/benchmarks-agent.md`: AI agent token savings and E2E benchmark.

@@ -610,6 +610,8 @@ dependencies = [
  "bench-gpui",
  "bench-ui-lab",
  "criterion",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -5281,7 +5283,6 @@ dependencies = [
  "bytemuck",
  "cosmic-text",
  "pollster 1.0.3",
- "serde",
  "serde_json",
  "softbuffer",
  "taffy 0.15.1",

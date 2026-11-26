@@ -25,14 +25,26 @@ fn main() {
             let include_gpu = mode == "ui-lab";
             let r = bench_ui_lab::run_ui_lab_100k_editor_bench(iters, include_gpu);
             let rss_mb = read_vm_hwm_kb().unwrap_or(0) as f64 / 1024.0;
-            println!("=== {mode} (Wave 8: Rope + LineLayoutCache + Exact Pixel Damage, {iters} iters) ===");
+            println!(
+                "=== {mode} (Wave 8: Rope + LineLayoutCache + Exact Pixel Damage, {iters} iters) ==="
+            );
             println!("rope_edit_ns={:.1}", r.rope_edit_ns);
             println!("typing_cpu_us={:.1}", r.typing_cpu_us);
-            println!("typing_gpu_us={}", r.typing_gpu_us.map_or("N/A".into(), |v| format!("{v:.1}")));
+            println!(
+                "typing_gpu_us={}",
+                r.typing_gpu_us.map_or("N/A".into(), |v| format!("{v:.1}"))
+            );
             println!("caret_blink_cpu_us={:.1}", r.caret_blink_cpu_us);
-            println!("caret_blink_gpu_us={}", r.caret_blink_gpu_us.map_or("N/A".into(), |v| format!("{v:.1}")));
+            println!(
+                "caret_blink_gpu_us={}",
+                r.caret_blink_gpu_us
+                    .map_or("N/A".into(), |v| format!("{v:.1}"))
+            );
             println!("scroll_cpu_us={:.1}", r.scroll_cpu_us);
-            println!("scroll_gpu_us={}", r.scroll_gpu_us.map_or("N/A".into(), |v| format!("{v:.1}")));
+            println!(
+                "scroll_gpu_us={}",
+                r.scroll_gpu_us.map_or("N/A".into(), |v| format!("{v:.1}"))
+            );
             println!("caret_damage_area_px={}", r.caret_damage_area_px);
             println!("peak_rss_mb={rss_mb:.2}");
         }

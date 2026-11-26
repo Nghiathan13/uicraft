@@ -1,5 +1,7 @@
 //! Heavy, fair benchmark workloads for `gpui-ce 0.3.0` (`1280×720`, 100k×8 table, 500 widgets).
 
+pub mod phase1_1;
+
 use gpui::{
     App, AvailableSpace, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
     KeyDownEvent, ParentElement, Pixels, Render, Styled, TestAppContext, Window, div, point, px,
@@ -190,7 +192,6 @@ pub fn bench_gpui_steady_frames(iters: u64, mode: GpuiSteadyMode) -> std::time::
         }
     }
 }
-
 
 /// Kết quả đo đối đầu 100k-line CodeEditor trên `gpui-ce 0.3.0` (cùng 1280×720, cùng 100.000 dòng Rust).
 #[derive(Debug, Clone, Copy)]
