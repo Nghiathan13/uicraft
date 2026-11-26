@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Phase 1.4 Deep Head-to-Head Benchmark (`UICraft` vs `Slint 1.19.1`):**
+  - Added symmetric Phase 1.4 crate `benchmarks/compare-frameworks/bench-slint` (AOT `.slint` components in `ui/{bench,a11y}.slint`, `SoftwareRenderer` `ReusedBuffer` `[FULL-CPU-PIXEL]`, `FemtoVGWGPURenderer` on `wgpu 30` `[FULL-GPU-SYNC]`, zero-copy `Model`+`ListView`, `TextEdit` 1k-line probe, `i-slint-backend-testing` `ElementQuery` A11Y) and orchestrator `run_phase1_4_slint.py`.
+  - Published `docs/benchmarks-vs-slint.md` + raw `benchmarks/compare-frameworks/results/phase1_4_slint.json` with a 20-criteria matrix, head-to-head MCP server comparison, and prioritized Gap Ledger.
 - **Phase 1.3 Deep Head-to-Head Benchmark (`UICraft` vs `iced 0.14.0`):**
   - Added symmetric Phase 1.3 crate `benchmarks/compare-frameworks/bench-iced` and orchestrator `run_phase1_3_iced.py` exercising both `iced_tiny_skia 0.14.1` (`[FULL-CPU-PIXEL]` with `damage::diff` + `damage::group`) and `iced_wgpu 0.14.0` (`[FULL-GPU-SYNC]` offscreen Vulkan texture + `device.poll(Wait)` without CPU readback), including `iced-naive` vs `iced-lazy`, `text_editor` 1k-line probe, and `Canvas` 100 springs with `CountingAllocator` + `VmHWM`.
   - Published `docs/benchmarks-vs-iced.md` + raw `benchmarks/compare-frameworks/results/phase1_3_iced.json` with a 20-criteria capability matrix and prioritized Gap Ledger.

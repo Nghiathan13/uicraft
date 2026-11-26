@@ -1,0 +1,332 @@
+import { ListView, TextEdit } from "std-widgets.slint";
+
+// ============================================================================
+// B2: Input Dispatch (100x ArrowDown on 100-item List)
+// ============================================================================
+
+export component B2ListWindow inherits Window {
+    width: 1280px;
+    height: 720px;
+    background: #0f172a;
+    in-out property <int> selected: 0;
+    in property <[string]> visible-labels;
+
+    fs := FocusScope {
+        width: 100%;
+        height: 100%;
+        key-pressed(event) => {
+            if (event.text == Key.DownArrow) {
+                root.selected = mod(root.selected + 1, 100);
+                return accept;
+            }
+            return reject;
+        }
+
+        for lbl[idx] in root.visible-labels : Rectangle {
+            x: 8px;
+            y: idx * 26px + 8px;
+            width: 1264px;
+            height: 24px;
+            background: idx == mod(root.selected, 28) ? #3b82f6 : #1e293b;
+            Text {
+                x: 8px;
+                text: lbl;
+                color: #f8fafc;
+                font-size: 13px;
+                vertical-alignment: center;
+                height: 100%;
+            }
+        }
+    }
+
+    public function focus-list() {
+        fs.focus();
+    }
+}
+
+// ============================================================================
+// B3 & B4: Dashboard (500 / 2,000 / 5,000 widgets)
+// ============================================================================
+
+export struct CardItem {
+    label: string,
+    fill: color,
+}
+
+export component B34DashboardWindow inherits Window {
+    width: 1280px;
+    height: 720px;
+    background: #0f172a;
+    in property <[CardItem]> cards;
+
+    for item[idx] in root.cards : Rectangle {
+        x: mod(idx, 10) * 126px + 8px;
+        y: floor(idx / 10) * 42px + 8px;
+        width: 118px;
+        height: 34px;
+        border-radius: 8px;
+        border-width: 1.5px;
+        border-color: #475569;
+        background: item.fill;
+
+        Text {
+            width: 100%;
+            height: 100%;
+            text: item.label;
+            color: #f8fafc;
+            font-size: 12.5px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// ============================================================================
+// B5: Virtualized Table 100,000 x 8 via Built-in ListView + Zero-Copy Model
+// ============================================================================
+
+export struct TableRowItem {
+    even: bool,
+    c0: string,
+    c1: string,
+    c2: string,
+    c3: string,
+    c4: string,
+    c5: string,
+    c6: string,
+    c7: string,
+}
+
+export component B5TableWindow inherits Window {
+    width: 1280px;
+    height: 720px;
+    background: #0f172a;
+    in property <[TableRowItem]> rows;
+    in-out property <length> scroll-y: 0px;
+
+    ListView {
+        width: 1280px;
+        height: 720px;
+        content-y <=> root.scroll-y;
+        for row in root.rows : Rectangle {
+            width: 1280px;
+            height: 28px;
+            background: row.even ? #1e293b : #18212f;
+            Text { x: 8px;   width: 152px; height: 28px; text: row.c0; color: #f8fafc; font-size: 13px; vertical-alignment: center; }
+            Text { x: 168px; width: 152px; height: 28px; text: row.c1; color: #f8fafc; font-size: 13px; vertical-alignment: center; }
+            Text { x: 328px; width: 152px; height: 28px; text: row.c2; color: #f8fafc; font-size: 13px; vertical-alignment: center; }
+            Text { x: 488px; width: 152px; height: 28px; text: row.c3; color: #f8fafc; font-size: 13px; vertical-alignment: center; }
+            Text { x: 648px; width: 152px; height: 28px; text: row.c4; color: #f8fafc; font-size: 13px; vertical-alignment: center; }
+            Text { x: 808px; width: 152px; height: 28px; text: row.c5; color: #f8fafc; font-size: 13px; vertical-alignment: center; }
+            Text { x: 968px; width: 152px; height: 28px; text: row.c6; color: #f8fafc; font-size: 13px; vertical-alignment: center; }
+            Text { x: 1128px; width: 152px; height: 28px; text: row.c7; color: #f8fafc; font-size: 13px; vertical-alignment: center; }
+        }
+    }
+}
+
+// ============================================================================
+// B6: Variable-Height List 10,000 via Built-in ListView + Model
+// ============================================================================
+
+export struct VarListItem {
+    h: length,
+    even: bool,
+    title: string,
+    subtitle: string,
+}
+
+export component B6VarListWindow inherits Window {
+    width: 1280px;
+    height: 720px;
+    background: #0f172a;
+    in property <[VarListItem]> items;
+    in-out property <length> scroll-y: 0px;
+
+    ListView {
+        width: 1280px;
+        height: 720px;
+        content-y <=> root.scroll-y;
+        for item in root.items : Rectangle {
+            width: 1264px;
+            height: item.h;
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: #475569;
+            background: item.even ? #1e3a8a : #1e293b;
+            Text {
+                x: 12px;
+                y: 4px;
+                text: item.title;
+                color: #f8fafc;
+                font-size: 13px;
+            }
+            if (item.subtitle != "") : Text {
+                x: 12px;
+                y: 22px;
+                text: item.subtitle;
+                color: #cbd5e1;
+                font-size: 12px;
+            }
+        }
+    }
+}
+
+// ============================================================================
+// B7: 100,000-Line Code Editor Viewport + Built-in TextEdit 1k Probe
+// ============================================================================
+
+export struct EditorLineItem {
+    line-no: string,
+    code: string,
+    active: bool,
+}
+
+export component B7EditorWindow inherits Window {
+    width: 1280px;
+    height: 720px;
+    background: #0f172a;
+    in property <[EditorLineItem]> lines;
+    in property <bool> caret-on: true;
+
+    for line[idx] in root.lines : Rectangle {
+        x: 0px;
+        y: idx * 20px;
+        width: 1280px;
+        height: 20px;
+        background: line.active ? #1e293b : #0f172a;
+
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: 64px;
+            height: 20px;
+            background: #111827;
+            Text {
+                x: 8px;
+                width: 48px;
+                height: 20px;
+                text: line.line-no;
+                color: #64748b;
+                font-family: "monospace";
+                font-size: 13px;
+                vertical-alignment: center;
+            }
+        }
+
+        Text {
+            x: 72px;
+            y: 0px;
+            width: 1180px;
+            height: 20px;
+            text: line.code;
+            color: #f8fafc;
+            font-family: "monospace";
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+
+        if (line.active) : Rectangle {
+            x: 520px;
+            y: 1px;
+            width: 2px;
+            height: 18px;
+            background: root.caret-on ? #38bdf8 : #1e293b;
+        }
+    }
+}
+
+export component B7TextEditProbeWindow inherits Window {
+    width: 1280px;
+    height: 720px;
+    background: #0f172a;
+    in-out property <string> doc-text;
+
+    TextEdit {
+        width: 1280px;
+        height: 720px;
+        text <=> root.doc-text;
+        font-size: 13px;
+    }
+}
+
+// ============================================================================
+// B9: 100 Concurrent Springs & 500-Node Structural Tree Churn
+// ============================================================================
+
+export struct SpringRect {
+    rx: length,
+    ry: length,
+    fill: color,
+}
+
+export component B9SpringsWindow inherits Window {
+    width: 1280px;
+    height: 720px;
+    background: #0f172a;
+    in property <[SpringRect]> springs;
+
+    for s in root.springs : Rectangle {
+        x: s.rx;
+        y: s.ry;
+        width: 48px;
+        height: 24px;
+        border-radius: 6px;
+        background: s.fill;
+    }
+}
+
+export component B9ChurnWindow inherits Window {
+    width: 1280px;
+    height: 720px;
+    background: #0f172a;
+    in property <bool> mode-a: true;
+    in property <[string]> labels;
+
+    if (root.mode-a) : Rectangle {
+        width: 1280px;
+        height: 720px;
+        for lbl[idx] in root.labels : Rectangle {
+            x: mod(idx, 11) * 114px + 6px;
+            y: floor(idx / 11) * 34px + 6px;
+            width: 110px;
+            height: 30px;
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: #475569;
+            background: #1e3a8a;
+            Text {
+                width: 100%;
+                height: 100%;
+                text: lbl;
+                color: #f8fafc;
+                font-size: 12px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    if (!root.mode-a) : Rectangle {
+        width: 1280px;
+        height: 720px;
+        for lbl[idx] in root.labels : Rectangle {
+            x: mod(idx, 20) * 64px;
+            y: floor(idx / 20) * 28px;
+            width: 62px;
+            height: 26px;
+            border-radius: 4px;
+            border-width: 1px;
+            border-color: #475569;
+            background: #1e293b;
+            Text {
+                width: 100%;
+                height: 100%;
+                text: lbl;
+                color: #f8fafc;
+                font-size: 11px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

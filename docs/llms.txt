@@ -25,6 +25,7 @@
 - `docs/benchmarks-vs-gpui.md`: Phase 1.1 deep head-to-head benchmark (`UICraft` CPU/GPU vs `gpui-ce 0.3.0` Retained/Canvas/AccessKit + CountingAllocator + 20-criteria matrix + honest Gap Ledger).
 - `docs/benchmarks-vs-egui.md`: Phase 1.2 deep head-to-head benchmark (`UICraft` CPU/GPU vs `egui 0.37.0` `epaint`/`harfrust`/`GalleyCache`/AccessKit + 20-criteria matrix + Gap Ledger).
 - `docs/benchmarks-vs-iced.md`: Phase 1.3 deep head-to-head benchmark (`UICraft` CPU/GPU vs `iced 0.14.0` `iced_tiny_skia` `damage::diff` + `iced_wgpu` + `widget::lazy` + `Canvas` + 20-criteria matrix + Gap Ledger).
+- `docs/benchmarks-vs-slint.md`: Phase 1.4 deep head-to-head benchmark (`UICraft` CPU/GPU vs `Slint 1.19.1` `SoftwareRenderer` `ReusedBuffer` + `FemtoVG wgpu 30` + zero-copy `ListView` + `ElementQuery` A11Y & MCP comparison + 20-criteria matrix + Gap Ledger).
 - `docs/benchmarks-text-vs-gpui.md`: 100k-line Rich Text / Rope editor benchmark vs GPUI.
 - `docs/benchmarks-frameworks.md`: Framework benchmark vs egui and GPUI.
 - `docs/benchmarks-agent.md`: AI agent token savings and E2E benchmark.

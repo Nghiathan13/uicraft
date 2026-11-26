@@ -1,0 +1,24 @@
+[package]
+name = "bench-slint"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+build = "build.rs"
+
+[features]
+default = ["gpu", "a11y-testing"]
+gpu = ["dep:i-slint-renderer-femtovg", "dep:wgpu", "dep:pollster"]
+a11y-testing = ["dep:i-slint-backend-testing"]
+
+[dependencies]
+slint = { version = "1.19.1", default-features = false, features = ["std", "renderer-software", "compat-1-2"] }
+i-slint-core = { version = "=1.19.1", default-features = false, features = ["image-decoders", "svg"] }
+i-slint-renderer-femtovg = { version = "=1.19.1", default-features = false, features = ["wgpu-30"], optional = true }
+i-slint-backend-testing = { version = "=1.19.1", default-features = false, optional = true }
+wgpu = { version = "30", optional = true }
+pollster = { version = "0.4", optional = true }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[build-dependencies]
+slint-build = "1.19.1"

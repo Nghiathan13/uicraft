@@ -124,6 +124,7 @@ fn main() {
 - [docs/benchmarks-vs-gpui.md](docs/benchmarks-vs-gpui.md) — **Phase 1.1 Deep Head-to-Head vs `gpui-ce 0.3.0`** (10 scenarios: Retained `Entity::cached`, Zed `canvas()`, real `AccessKit`, `CountingAllocator`, 20-criteria matrix & honest Gap Ledger)
 - [docs/benchmarks-vs-egui.md](docs/benchmarks-vs-egui.md) — **Phase 1.2 Deep Head-to-Head vs `egui 0.37.0`** (10 scenarios: `epaint`/`harfrust`, `GalleyCache`, `show_rows`/`show_viewport`, `TextEdit` probe, real `AccessKit`, 20-criteria matrix & Gap Ledger)
 - [docs/benchmarks-vs-iced.md](docs/benchmarks-vs-iced.md) — **Phase 1.3 Deep Head-to-Head vs `iced 0.14.0`** (1-to-1 `FULL-CPU-PIXEL` `tiny-skia` + `damage::diff` & `FULL-GPU-SYNC` `wgpu`, `widget::lazy`, `text_editor` 1k probe, `Canvas`, 20-criteria matrix & Gap Ledger)
+- [docs/benchmarks-vs-slint.md](docs/benchmarks-vs-slint.md) — **Phase 1.4 Deep Head-to-Head vs `Slint 1.19.1`** (1-to-1 `FULL-CPU-PIXEL` `SoftwareRenderer` `ReusedBuffer` & `FULL-GPU-SYNC` `FemtoVG wgpu 30`, zero-copy `ListView`/`Model`, `TextEdit` 1k probe, `ElementQuery` A11Y + MCP comparison, 20-criteria matrix & Gap Ledger)
 - [docs/benchmarks-text-vs-gpui.md](docs/benchmarks-text-vs-gpui.md) — 100k-line Rich Text / Rope Editor benchmark vs GPUI (`4.0×–14.4×` faster typing & caret blink)
 - [docs/benchmarks-frameworks.md](docs/benchmarks-frameworks.md) — Framework comparison (`UICraft` vs `egui` vs `gpui`)
 - [docs/benchmarks-agent.md](docs/benchmarks-agent.md) — AI Agent token efficiency & Live E2E test report
