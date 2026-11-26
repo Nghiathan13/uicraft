@@ -1,0 +1,431 @@
+{
+  "meta": {
+    "gxx": "g++ (GCC) 16.2.1 20261122",
+    "qt_version": "QMake version 3.1 | Using Qt version 6.12.1 in /usr/lib",
+    "kernel": "Linux 7.3.6-1-cachyos x86_64",
+    "viewport": "1280x720",
+    "uicraft_baseline_file": "results/phase1_1_gpui.json"
+  },
+  "b1_qt6_footprint": {
+    "qt6_widgets_cpu": {
+      "raw_bytes": 131096,
+      "stripped_bytes": 106032,
+      "qt_shared_libs_count": 4,
+      "qt_shared_libs_bytes": 26763440,
+      "compile_ms": 3759.6,
+      "cold_start_median_ms": 39.49,
+      "cold_peak_rss_mb": 38.03
+    },
+    "qt6_quick_gpu": {
+      "raw_bytes": 140400,
+      "stripped_bytes": 114656,
+      "qt_shared_libs_count": 10,
+      "qt_shared_libs_bytes": 37266056,
+      "compile_ms": 4417.9,
+      "cold_start_median_ms": 217.46,
+      "cold_peak_rss_mb": 186.97,
+      "rhi_backend": "OpenGL",
+      "gpu_device": "AMD AMD Radeon Graphics (radeonsi, renoir, ACO, DRM 3.64, 7.3.6-1-cachyos) 4.6 (Compatibility Profile) Mesa 26.3.1-arch3.5"
+    }
+  },
+  "records": [
+    {
+      "framework": "qt6-widgets",
+      "scenario": "b2_input_100",
+      "scope_tag": "QT6-EVENT-DISPATCH",
+      "samples": 50,
+      "median_us": 17.504,
+      "p95_us": 17.603,
+      "p99_us": 30.929,
+      "mean_us": 17.784,
+      "allocs_per_iter": 0.04,
+      "bytes_per_iter": 5.12,
+      "peak_rss_mb": 27.07,
+      "extra": {}
+    },
+    {
+      "framework": "qt6-widgets",
+      "scenario": "b3_full_500",
+      "scope_tag": "FULL-CPU-PIXEL",
+      "samples": 30,
+      "median_us": 4048.232,
+      "p95_us": 4593.768,
+      "p99_us": 5537.672,
+      "mean_us": 4106.679,
+      "allocs_per_iter": 2560.767,
+      "bytes_per_iter": 901533.367,
+      "peak_rss_mb": 38.195,
+      "extra": {}
+    },
+    {
+      "framework": "qt6-quick-gpu",
+      "scenario": "b3_full_500",
+      "scope_tag": "FULL-GPU-SYNC",
+      "samples": 30,
+      "median_us": 9828.033,
+      "p95_us": 12703.756,
+      "p99_us": 20451.587,
+      "mean_us": 10083.298,
+      "allocs_per_iter": 9661.667,
+      "bytes_per_iter": 2534542.4,
+      "peak_rss_mb": 194.48,
+      "extra": {}
+    },
+    {
+      "framework": "qt6-widgets",
+      "scenario": "b3_full_2000",
+      "scope_tag": "FULL-CPU-PIXEL",
+      "samples": 20,
+      "median_us": 4071.606,
+      "p95_us": 5071.536,
+      "p99_us": 29395.059,
+      "mean_us": 5436.112,
+      "allocs_per_iter": 2561.65,
+      "bytes_per_iter": 901592.05,
+      "peak_rss_mb": 39.668,
+      "extra": {}
+    },
+    {
+      "framework": "qt6-quick-gpu",
+      "scenario": "b3_full_2000",
+      "scope_tag": "FULL-GPU-SYNC",
+      "samples": 20,
+      "median_us": 46582.874,
+      "p95_us": 50290.197,
+      "p99_us": 120804.93,
+      "mean_us": 50556.254,
+      "allocs_per_iter": 38880.85,
+      "bytes_per_iter": 10409019.2,
+      "peak_rss_mb": 234.988,
+      "extra": {}
+    },
+    {
+      "framework": "qt6-widgets",
+      "scenario": "b4_partial_500",
+      "scope_tag": "FULL-CPU-PIXEL",
+      "samples": 60,
+      "median_us": 35.447,
+      "p95_us": 43.372,
+      "p99_us": 55.095,
+      "mean_us": 37.324,
+      "allocs_per_iter": 22.0,
+      "bytes_per_iter": 9016.0,
+      "peak_rss_mb": 37.84,
+      "extra": {
+        "damage_area_px": 4012
+      }
+    },
+    {
+      "framework": "qt6-quick-gpu",
+      "scenario": "b4_partial_500",
+      "scope_tag": "FULL-GPU-SYNC",
+      "samples": 50,
+      "median_us": 1033.223,
+      "p95_us": 1562.248,
+      "p99_us": 2665.334,
+      "mean_us": 1128.88,
+      "allocs_per_iter": 84.0,
+      "bytes_per_iter": 84648.0,
+      "peak_rss_mb": 187.914,
+      "extra": {
+        "damage_area_px": 921600
+      }
+    },
+    {
+      "framework": "qt6-widgets",
+      "scenario": "b4_partial_2000",
+      "scope_tag": "FULL-CPU-PIXEL",
+      "samples": 50,
+      "median_us": 66.888,
+      "p95_us": 84.761,
+      "p99_us": 135.418,
+      "mean_us": 69.83,
+      "allocs_per_iter": 22.0,
+      "bytes_per_iter": 9016.0,
+      "peak_rss_mb": 39.859,
+      "extra": {
+        "damage_area_px": 4012
+      }
+    },
+    {
+      "framework": "qt6-quick-gpu",
+      "scenario": "b4_partial_2000",
+      "scope_tag": "FULL-GPU-SYNC",
+      "samples": 40,
+      "median_us": 10195.07,
+      "p95_us": 13029.154,
+      "p99_us": 13485.872,
+      "mean_us": 10379.957,
+      "allocs_per_iter": 406.5,
+      "bytes_per_iter": 424256.0,
+      "peak_rss_mb": 234.711,
+      "extra": {
+        "damage_area_px": 921600
+      }
+    },
+    {
+      "framework": "qt6-widgets",
+      "scenario": "b4_partial_5000",
+      "scope_tag": "FULL-CPU-PIXEL",
+      "samples": 40,
+      "median_us": 120.749,
+      "p95_us": 220.79,
+      "p99_us": 387.146,
+      "mean_us": 137.844,
+      "allocs_per_iter": 22.0,
+      "bytes_per_iter": 9016.0,
+      "peak_rss_mb": 43.137,
+      "extra": {
+        "damage_area_px": 4012
+      }
+    },
+    {
+      "framework": "qt6-quick-gpu",
+      "scenario": "b4_partial_5000",
+      "scope_tag": "FULL-GPU-SYNC",
+      "samples": 30,
+      "median_us": 64924.692,
+      "p95_us": 145671.594,
+      "p99_us": 210930.189,
+      "mean_us": 76306.792,
+      "allocs_per_iter": 9918.367,
+      "bytes_per_iter": 4636221.333,
+      "peak_rss_mb": 356.422,
+      "extra": {
+        "damage_area_px": 921600
+      }
+    },
+    {
+      "framework": "qt6-widgets",
+      "scenario": "b5_vtable_100k",
+      "scope_tag": "FULL-CPU-PIXEL",
+      "samples": 40,
+      "median_us": 3291.594,
+      "p95_us": 3454.764,
+      "p99_us": 3757.629,
+      "mean_us": 3317.229,
+      "allocs_per_iter": 5012.025,
+      "bytes_per_iter": 1036050.8,
+      "peak_rss_mb": 38.766,
+      "extra": {}
+    },
+    {
+      "framework": "qt6-quick-gpu",
+      "scenario": "b5_vtable_100k",
+      "scope_tag": "FULL-GPU-SYNC",
+      "samples": 40,
+      "median_us": 2478.649,
+      "p95_us": 3851.878,
+      "p99_us": 4803.987,
+      "mean_us": 2640.581,
+      "allocs_per_iter": 4088.825,
+      "bytes_per_iter": 1071494.3,
+      "peak_rss_mb": 196.172,
+      "extra": {}
+    },
+    {
+      "framework": "qt6-widgets",
+      "scenario": "b6_varlist_10k",
+      "scope_tag": "FULL-CPU-PIXEL",
+      "samples": 40,
+      "median_us": 781.044,
+      "p95_us": 817.894,
+      "p99_us": 847.991,
+      "mean_us": 778.459,
+      "allocs_per_iter": 325.95,
+      "bytes_per_iter": 65296.4,
+      "peak_rss_mb": 38.684,
+      "extra": {}
+    },
+    {
+      "framework": "qt6-quick-gpu",
+      "scenario": "b6_varlist_10k",
+      "scope_tag": "FULL-GPU-SYNC",
+      "samples": 40,
+      "median_us": 252.96,
+      "p95_us": 383.378,
+      "p99_us": 1488.147,
+      "mean_us": 285.574,
+      "allocs_per_iter": 171.65,
+      "bytes_per_iter": 37367.7,
+      "peak_rss_mb": 175.664,
+      "extra": {}
+    },
+    {
+      "framework": "qt6-widgets",
+      "scenario": "b7_editor_typing",
+      "scope_tag": "FULL-CPU-PIXEL",
+      "samples": 40,
+      "median_us": 1542.18,
+      "p95_us": 1734.335,
+      "p99_us": 2008.426,
+      "mean_us": 871.271,
+      "allocs_per_iter": 31.0,
+      "bytes_per_iter": 6491.0,
+      "peak_rss_mb": 110.359,
+      "extra": {}
+    },
+    {
+      "framework": "qt6-widgets",
+      "scenario": "b7_editor_caret_blink",
+      "scope_tag": "FULL-CPU-PIXEL",
+      "samples": 40,
+      "median_us": 27.162,
+      "p95_us": 28.985,
+      "p99_us": 36.619,
+      "mean_us": 27.654,
+      "allocs_per_iter": 31.0,
+      "bytes_per_iter": 6491.0,
+      "peak_rss_mb": 110.672,
+      "extra": {
+        "caret_damage_area_px": 36
+      }
+    },
+    {
+      "framework": "qt6-widgets",
+      "scenario": "b7_editor_scroll",
+      "scope_tag": "FULL-CPU-PIXEL",
+      "samples": 40,
+      "median_us": 736.729,
+      "p95_us": 772.888,
+      "p99_us": 1213.606,
+      "mean_us": 751.352,
+      "allocs_per_iter": 31.0,
+      "bytes_per_iter": 6491.0,
+      "peak_rss_mb": 110.672,
+      "extra": {}
+    },
+    {
+      "framework": "qt6-quick-gpu",
+      "scenario": "b7_editor_typing",
+      "scope_tag": "FULL-GPU-SYNC",
+      "samples": 40,
+      "median_us": 112.394,
+      "p95_us": 215.99,
+      "p99_us": 1254.604,
+      "mean_us": 160.729,
+      "allocs_per_iter": 321.0,
+      "bytes_per_iter": 106727.0,
+      "peak_rss_mb": 192.43,
+      "extra": {}
+    },
+    {
+      "framework": "qt6-quick-gpu",
+      "scenario": "b7_editor_caret_blink",
+      "scope_tag": "FULL-GPU-SYNC",
+      "samples": 40,
+      "median_us": 55.255,
+      "p95_us": 70.885,
+      "p99_us": 134.094,
+      "mean_us": 57.424,
+      "allocs_per_iter": 321.0,
+      "bytes_per_iter": 106727.0,
+      "peak_rss_mb": 192.617,
+      "extra": {
+        "caret_damage_area_px": 921600
+      }
+    },
+    {
+      "framework": "qt6-quick-gpu",
+      "scenario": "b7_editor_scroll",
+      "scope_tag": "FULL-GPU-SYNC",
+      "samples": 40,
+      "median_us": 1006.643,
+      "p95_us": 1238.303,
+      "p99_us": 1350.526,
+      "mean_us": 1040.41,
+      "allocs_per_iter": 321.0,
+      "bytes_per_iter": 106727.0,
+      "peak_rss_mb": 192.617,
+      "extra": {}
+    },
+    {
+      "framework": "qt6-a11y",
+      "scenario": "b8_a11y_100",
+      "scope_tag": "QT6-QACCESSIBLE",
+      "samples": 60,
+      "median_us": 374.171,
+      "p95_us": 382.106,
+      "p99_us": 416.411,
+      "mean_us": 372.996,
+      "allocs_per_iter": 13.633,
+      "bytes_per_iter": 816.8,
+      "peak_rss_mb": 23.793,
+      "extra": {
+        "accessible_nodes": 100
+      }
+    },
+    {
+      "framework": "qt6-a11y",
+      "scenario": "b8_a11y_500",
+      "scope_tag": "QT6-QACCESSIBLE",
+      "samples": 40,
+      "median_us": 9001.572,
+      "p95_us": 9117.533,
+      "p99_us": 9714.076,
+      "mean_us": 9013.441,
+      "allocs_per_iter": 100.775,
+      "bytes_per_iter": 6383.0,
+      "peak_rss_mb": 24.492,
+      "extra": {
+        "accessible_nodes": 500
+      }
+    },
+    {
+      "framework": "qt6-widgets",
+      "scenario": "b9_springs_100",
+      "scope_tag": "FULL-CPU-PIXEL",
+      "samples": 50,
+      "median_us": 295.211,
+      "p95_us": 854.042,
+      "p99_us": 1428.814,
+      "mean_us": 356.879,
+      "allocs_per_iter": 104.26,
+      "bytes_per_iter": 12006.56,
+      "peak_rss_mb": 25.977,
+      "extra": {}
+    },
+    {
+      "framework": "qt6-quick-gpu",
+      "scenario": "b9_springs_100",
+      "scope_tag": "FULL-GPU-SYNC",
+      "samples": 50,
+      "median_us": 101.663,
+      "p95_us": 167.268,
+      "p99_us": 1291.724,
+      "mean_us": 131.427,
+      "allocs_per_iter": 32.14,
+      "bytes_per_iter": 31251.28,
+      "peak_rss_mb": 161.723,
+      "extra": {}
+    },
+    {
+      "framework": "qt6-widgets",
+      "scenario": "b9_churn_500",
+      "scope_tag": "FULL-CPU-PIXEL",
+      "samples": 30,
+      "median_us": 13307.172,
+      "p95_us": 13968.88,
+      "p99_us": 14517.252,
+      "mean_us": 10541.23,
+      "allocs_per_iter": 9988.633,
+      "bytes_per_iter": 2722486.4,
+      "peak_rss_mb": 37.945,
+      "extra": {}
+    },
+    {
+      "framework": "qt6-quick-gpu",
+      "scenario": "b9_churn_500",
+      "scope_tag": "FULL-GPU-SYNC",
+      "samples": 30,
+      "median_us": 20423.833,
+      "p95_us": 44558.858,
+      "p99_us": 50334.22,
+      "mean_us": 22630.876,
+      "allocs_per_iter": 31724.4,
+      "bytes_per_iter": 6695086.8,
+      "peak_rss_mb": 292.129,
+      "extra": {}
+    }
+  ]
+}

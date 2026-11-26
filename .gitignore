@@ -1,5 +1,6 @@
 /target
 benchmarks/compare-frameworks/target
+benchmarks/compare-frameworks/bench-qt6/build
 **/*.rs.bk
 *.profraw
 *.profdata

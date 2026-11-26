@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Phase 1.5 Deep Head-to-Head Benchmark (`UICraft` Rust vs `Qt 6.12.1` C++20):**
+  - Added C++20 `-O3` benchmark suite in `benchmarks/compare-frameworks/bench-qt6/` (`common.hpp` with global `operator new` counter + `VmHWM`, `bench_qt6_widgets.cpp` exercising `QRasterPaintEngine` partial dirty-rect, `QTableView` 100k, `QListView` 10k, built-in `QPlainTextEdit` 100k, and `QAccessible`; `bench_qt6_quick.cpp` exercising `QQuickRenderControl` + `QRhi` offscreen GPU Scene Graph + `rhi->finish()`) and orchestrator `run_phase1_5_qt6.py`.
+  - Published `docs/benchmarks-vs-qt6.md` + raw `benchmarks/compare-frameworks/results/phase1_5_qt6.json` with transparent executable + `.so` runtime footprint, 20-criteria matrix, and prioritized Gap Ledger.
 - **Phase 1.4 Deep Head-to-Head Benchmark (`UICraft` vs `Slint 1.19.1`):**
   - Added symmetric Phase 1.4 crate `benchmarks/compare-frameworks/bench-slint` (AOT `.slint` components in `ui/{bench,a11y}.slint`, `SoftwareRenderer` `ReusedBuffer` `[FULL-CPU-PIXEL]`, `FemtoVGWGPURenderer` on `wgpu 30` `[FULL-GPU-SYNC]`, zero-copy `Model`+`ListView`, `TextEdit` 1k-line probe, `i-slint-backend-testing` `ElementQuery` A11Y) and orchestrator `run_phase1_4_slint.py`.
   - Published `docs/benchmarks-vs-slint.md` + raw `benchmarks/compare-frameworks/results/phase1_4_slint.json` with a 20-criteria matrix, head-to-head MCP server comparison, and prioritized Gap Ledger.
