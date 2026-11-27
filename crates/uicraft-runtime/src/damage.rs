@@ -157,7 +157,10 @@ pub fn cmd_visual_bounds(cmd: &DrawCmd, scale: f32, active_clip: [f32; 4]) -> Op
         DrawCmd::FillRoundedRect { rect, .. }
         | DrawCmd::FillLinearGradient { rect, .. }
         | DrawCmd::FillRadialGradient { rect, .. }
-        | DrawCmd::DrawImage { rect, .. } => {
+        | DrawCmd::DrawImage { rect, .. }
+        | DrawCmd::BackdropBlur { rect, .. }
+        | DrawCmd::DrawSvg { rect, .. }
+        | DrawCmd::CustomShader { rect, .. } => {
             if rect.width <= 0.0 || rect.height <= 0.0 {
                 return None;
             }
@@ -218,6 +221,26 @@ pub fn cmd_visual_bounds(cmd: &DrawCmd, scale: f32, active_clip: [f32; 4]) -> Op
             let x1 = (rect.x + rect.width) as f32 * scale + pad;
             let y1 = (rect.y + rect.height) as f32 * scale + pad;
             [x0, y0, x1, y1]
+        }
+        DrawCmd::FillPath { path, .. } => {
+            let b = path.bounds()?;
+            let pad = 2.0;
+            [
+                b[0] * scale - pad,
+                b[1] * scale - pad,
+                b[2] * scale + pad,
+                b[3] * scale + pad,
+            ]
+        }
+        DrawCmd::StrokePath { path, stroke, .. } => {
+            let b = path.bounds()?;
+            let pad = (stroke.width * scale * 0.5 * stroke.miter_limit.min(4.0)).max(2.0) + 2.0;
+            [
+                b[0] * scale - pad,
+                b[1] * scale - pad,
+                b[2] * scale + pad,
+                b[3] * scale + pad,
+            ]
         }
     };
 
@@ -435,6 +458,78 @@ fn hash_cmd(cmd: &DrawCmd, clip_px: [f32; 4], clip_radius: f32) -> u64 {
             h.write_f32(*radius);
             h.write_bytes(&[tint.r, tint.g, tint.b, tint.a]);
         }
+        DrawCmd::BackdropBlur {
+            rect,
+            radius,
+            blur_radius,
+            tint,
+        } => {
+            h.write_u8(10);
+            h.write_f64(rect.x);
+            h.write_f64(rect.y);
+            h.write_f64(rect.width);
+            h.write_f64(rect.height);
+            h.write_f32(*radius);
+            h.write_f32(*blur_radius);
+            h.write_bytes(&[tint.r, tint.g, tint.b, tint.a]);
+        }
+        DrawCmd::FillPath {
+            path,
+            fill_rule,
+            color,
+        } => {
+            h.write_u8(11);
+            h.write_bytes(&path.content_hash().to_le_bytes());
+            h.write_u8(*fill_rule as u8);
+            h.write_bytes(&[color.r, color.g, color.b, color.a]);
+        }
+        DrawCmd::StrokePath {
+            path,
+            stroke,
+            color,
+        } => {
+            h.write_u8(12);
+            h.write_bytes(&path.content_hash().to_le_bytes());
+            h.write_bytes(&stroke.content_hash().to_le_bytes());
+            h.write_bytes(&[color.r, color.g, color.b, color.a]);
+        }
+        DrawCmd::DrawSvg { rect, icon, color } => {
+            h.write_u8(13);
+            h.write_f64(rect.x);
+            h.write_f64(rect.y);
+            h.write_f64(rect.width);
+            h.write_f64(rect.height);
+            h.write_bytes(&icon.content_hash().to_le_bytes());
+            h.write_bytes(&[color.r, color.g, color.b, color.a]);
+        }
+        DrawCmd::CustomShader {
+            rect,
+            radius,
+            shader_id,
+            uniforms,
+            fallback_color,
+            ..
+        } => {
+            h.write_u8(14);
+            h.write_f64(rect.x);
+            h.write_f64(rect.y);
+            h.write_f64(rect.width);
+            h.write_f64(rect.height);
+            h.write_f32(*radius);
+            h.write_bytes(&shader_id.to_le_bytes());
+            h.write_bytes(&(uniforms.len() as u32).to_le_bytes());
+            for v in uniforms {
+                for &f in v {
+                    h.write_f32(f);
+                }
+            }
+            h.write_bytes(&[
+                fallback_color.r,
+                fallback_color.g,
+                fallback_color.b,
+                fallback_color.a,
+            ]);
+        }
         DrawCmd::PushClip { .. } | DrawCmd::PushRoundedClip { .. } | DrawCmd::PopClip => {
             h.write_u8(5);
         }
@@ -546,6 +641,32 @@ impl DamageTracker {
             &self.scratch_items,
             &mut self.scratch_raw_rects,
         );
+
+        // Nếu scene có BackdropBlur và vùng bẩn chạm vào phạm vi lấy mẫu blur của nó,
+        // mở rộng damage ra toàn vùng kính mờ để đảm bảo nền mờ phía sau luôn khớp 100% pixel-exact!
+        if !self.scratch_raw_rects.is_empty() {
+            let scale_f = scale as f32;
+            let full_clip = [0.0, 0.0, physical_width as f32, physical_height as f32];
+            for cmd in scene.commands() {
+                if let DrawCmd::BackdropBlur {
+                    rect, blur_radius, ..
+                } = cmd
+                    && let Some(fb) = cmd_visual_bounds(cmd, scale_f, full_clip)
+                    && let Some(blur_rect) =
+                        DamageRect::from_f32_bounds(fb, physical_width, physical_height)
+                {
+                    let _ = rect;
+                    let pad = (blur_radius.max(0.0) * scale_f).ceil() as u32 + 2;
+                    let touched = self
+                        .scratch_raw_rects
+                        .iter()
+                        .any(|d| d.intersects_or_near(blur_rect, pad));
+                    if touched {
+                        self.scratch_raw_rects.push(blur_rect);
+                    }
+                }
+            }
+        }
 
         self.commit_state(physical_width, physical_height, scale_bits, curr_clear);
 

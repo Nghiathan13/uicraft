@@ -20,6 +20,9 @@ agent = ["dep:uicraft-agent"]
 gpu = ["runtime", "uicraft-runtime/gpu"]
 software = ["runtime", "uicraft-runtime/software"]
 clipboard = ["runtime", "uicraft-runtime/clipboard"]
+svg-full = ["runtime", "uicraft-runtime/svg-full"]
+native-dialogs = ["runtime", "uicraft-runtime/native-dialogs"]
+tray = ["runtime", "uicraft-runtime/tray"]
 
 [dependencies]
 uicraft-behaviors.workspace = true

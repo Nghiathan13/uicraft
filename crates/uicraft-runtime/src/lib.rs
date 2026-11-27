@@ -6,19 +6,32 @@
 pub mod a11y;
 pub mod clipboard;
 pub mod damage;
+pub mod dialog;
 #[cfg(feature = "gpu")]
 pub mod gpu;
+#[cfg(feature = "gpu")]
+mod gpu_blur;
+#[cfg(feature = "gpu")]
+mod gpu_path;
+#[cfg(feature = "gpu")]
+mod gpu_shader;
 pub mod image;
+pub mod layout;
+pub mod path;
+pub mod png;
 pub mod scene;
 #[cfg(feature = "software")]
 pub mod software;
 pub mod storage;
 pub mod style;
 pub mod stylesheet;
+pub mod svg;
 pub mod testing;
 pub mod text;
 pub mod text_metrics;
+pub mod tray;
 pub mod unstyled;
+pub mod window;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -37,22 +50,39 @@ use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key as WinitKey, NamedKey};
-use winit::window::{CursorIcon as WinitCursorIcon, Theme, Window, WindowId, WindowLevel};
+use winit::window::{
+    CursorIcon as WinitCursorIcon, Theme, Window, WindowId as WinitWindowId, WindowLevel,
+};
 
 pub use clipboard::OsClipboard;
 pub use damage::{DamageRect, DamageReport, DamageTracker};
+pub use dialog::{
+    DialogProvider, DialogResponse, FileDialogMode, FileDialogRequest, FileFilter,
+    MessageDialogButtons, MessageDialogLevel, MessageDialogRequest, MockDialogProvider,
+    OsDialogProvider, show_file_dialog, show_message_dialog,
+};
 #[cfg(feature = "gpu")]
 pub use gpu::GpuOffscreenRenderer;
 pub use image::{ImageData, ImageId};
+pub use layout::{
+    GridTrack, flex_center, flex_col, flex_row, grid_columns, grid_item, grid_layout, grid_place,
+};
+pub use path::{
+    LineCap, LineJoin, PathFillRule, PathVerb, StrokeStyle, VectorPath, VectorPathBuilder,
+};
+pub use png::{encode_png_premultiplied_rgba, encode_png_rgba};
 pub use scene::{Color, DrawCmd, PaintCx, Scene, TextAlign};
 #[cfg(feature = "software")]
 pub use software::SoftwareRenderer;
 pub use storage::FileStorage;
 pub use style::{
-    Background, BoxShadowSpec, BoxStyle, PartState, PartStateFlags, Style, WcagLevel,
-    contrast_ratio, meets_wcag, relative_luminance,
+    BackdropBlurSpec, Background, BoxShadowSpec, BoxStyle, PartState, PartStateFlags, Style,
+    WcagLevel, contrast_ratio, meets_wcag, relative_luminance,
 };
 pub use stylesheet::{StyleHotReloader, StyleSheet, StyleSheetError, TokenValue, parse_color_str};
+#[cfg(feature = "svg-full")]
+pub use svg::SvgDocument;
+pub use svg::{SvgIcon, SvgPaint, SvgShape};
 pub use taffy;
 pub use testing::TestHarness;
 pub use text::{
@@ -63,10 +93,14 @@ pub use text_metrics::{
     GlyphCluster, LineMetrics, TextEditPaintStyle, TextMetrics, VirtualCodeLine,
     VirtualCodePaintStyle, paint_text_editor, paint_virtual_code_lines,
 };
+#[cfg(feature = "tray")]
+pub use tray::OsTrayHandle;
+pub use tray::{NativeMenuBar, NativeMenuId, NativeMenuItem, TrayController, TraySpec};
 pub use uicraft_behaviors::CursorIcon;
 pub use unstyled::{
     CustomRenderFn, PartRenderer, PartSpec, PartsConfig, SlotBinding, UnstyledTree,
 };
+pub use window::{WindowId, WindowInfo, WindowManager};
 
 /// Sự kiện nội bộ đi qua `winit::EventLoopProxy` (ẩn hoàn toàn khỏi public API).
 #[derive(Debug)]
@@ -142,8 +176,9 @@ impl EventProxy {
     }
 }
 
-/// Lệnh điều khiển cửa sổ OS được ghi nhận từ [`RuntimeCx`] (dùng cho custom titlebar, close, maximize...).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Lệnh điều khiển cửa sổ OS được ghi nhận từ [`RuntimeCx`] (dùng cho custom titlebar, close,
+/// maximize và điều phối đa cửa sổ).
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum WindowCommand {
     SetTitle(String),
@@ -151,6 +186,15 @@ pub enum WindowCommand {
     SetMinimized(bool),
     SetMaximized(bool),
     Close,
+    /// Mở thêm một cửa sổ phụ (hoặc đưa lên trước nếu `id` đã đang mở).
+    OpenWindow {
+        id: WindowId,
+        config: WindowConfig,
+    },
+    /// Đóng cửa sổ mang định danh `id`.
+    CloseWindow(WindowId),
+    /// Chuyển focus OS tới cửa sổ mang định danh `id`.
+    FocusWindow(WindowId),
 }
 
 /// Tùy chọn backend đồ họa khi khởi chạy cửa sổ.
@@ -251,8 +295,9 @@ impl WindowConfig {
     }
 }
 
-/// Ngữ cảnh điều khiển Runtime truyền vào [`App::on_init`] và [`App::on_event`].
+/// Ngữ cảnh điều khiển Runtime truyền vào [`App::on_init`], [`App::on_event`] và [`App::on_window_event`].
 pub struct RuntimeCx {
+    pub(crate) window_id: WindowId,
     pub(crate) now: Timestamp,
     pub(crate) viewport: Size,
     pub(crate) window_focused: bool,
@@ -277,8 +322,14 @@ pub struct RuntimeCx {
 }
 
 impl RuntimeCx {
+    #[cfg(test)]
     pub(crate) fn new(viewport: Size) -> Self {
+        Self::new_for_window(WindowId::PRIMARY, viewport)
+    }
+
+    pub(crate) fn new_for_window(window_id: WindowId, viewport: Size) -> Self {
         Self {
+            window_id,
             now: Timestamp(0),
             viewport,
             window_focused: true,
@@ -299,6 +350,11 @@ impl RuntimeCx {
             preferences: UserPreferences::default(),
             event_proxy: None,
         }
+    }
+
+    /// Định danh [`WindowId`] của cửa sổ đang nhận sự kiện hiện tại.
+    pub fn window_id(&self) -> WindowId {
+        self.window_id
     }
 
     pub fn now(&self) -> Timestamp {
@@ -389,10 +445,31 @@ impl RuntimeCx {
             .push(WindowCommand::SetMaximized(maximized));
     }
 
-    /// Yêu cầu đóng cửa sổ và thoát vòng lặp ứng dụng một cách êm ái.
+    /// Yêu cầu đóng cửa sổ hiện tại (nếu là cửa sổ chính sẽ thoát vòng lặp ứng dụng một cách êm ái).
     pub fn request_close(&mut self) {
         self.close_requested = true;
         self.pending_window_cmds.push(WindowCommand::Close);
+    }
+
+    /// Mở một cửa sổ phụ mới mang định danh `id` (hoặc đưa cửa sổ `id` lên trước nếu đã mở).
+    pub fn open_window(&mut self, id: WindowId, config: WindowConfig) {
+        self.pending_window_cmds
+            .push(WindowCommand::OpenWindow { id, config });
+    }
+
+    /// Đóng cửa sổ mang định danh `id` từ bất kỳ cửa sổ nào.
+    pub fn close_window(&mut self, id: WindowId) {
+        if id == self.window_id {
+            self.close_requested = true;
+        }
+        self.pending_window_cmds
+            .push(WindowCommand::CloseWindow(id));
+    }
+
+    /// Yêu cầu hệ điều hành chuyển focus sang cửa sổ mang định danh `id`.
+    pub fn focus_window(&mut self, id: WindowId) {
+        self.pending_window_cmds
+            .push(WindowCommand::FocusWindow(id));
     }
 
     pub fn window_title(&self) -> &str {
@@ -488,6 +565,63 @@ pub trait App {
     fn semantics(&self) -> Option<SemanticsTree> {
         None
     }
+
+    // --- Hook đa cửa sổ (mặc định chuyển tiếp cửa sổ chính sang API đơn cửa sổ — 0 breaking change) ---
+
+    /// Tính bố cục cho cửa sổ `window_id` theo kích thước `viewport`.
+    fn layout_window(&mut self, window_id: WindowId, viewport: Size) {
+        if window_id.is_primary() {
+            self.layout(viewport);
+        }
+    }
+
+    /// Hit-testing cho cửa sổ `window_id` tại tọa độ chuột `point`.
+    fn hit_test_window(&self, window_id: WindowId, point: Point) -> Option<NodeId> {
+        if window_id.is_primary() {
+            self.hit_test(point)
+        } else {
+            None
+        }
+    }
+
+    /// Trả về hình con trỏ chuột cho cửa sổ `window_id`.
+    fn cursor_for_window(
+        &self,
+        window_id: WindowId,
+        hovered: Option<NodeId>,
+        captured: bool,
+    ) -> CursorIcon {
+        if window_id.is_primary() {
+            self.cursor_for(hovered, captured)
+        } else {
+            CursorIcon::Default
+        }
+    }
+
+    /// Xử lý sự kiện hướng tới cửa sổ `window_id`.
+    fn on_window_event(&mut self, window_id: WindowId, event: InputEvent, cx: &mut RuntimeCx) {
+        let _ = window_id;
+        self.on_event(event, cx);
+    }
+
+    /// Vẽ giao diện cho cửa sổ `window_id`.
+    fn paint_window(&mut self, window_id: WindowId, cx: &mut PaintCx) {
+        if window_id.is_primary() {
+            self.paint(cx);
+        }
+    }
+
+    /// Xuất cây Ngữ nghĩa (`SemanticsTree`) riêng cho cửa sổ `window_id`.
+    fn semantics_window(&self, window_id: WindowId) -> Option<SemanticsTree> {
+        if window_id.is_primary() {
+            self.semantics()
+        } else {
+            None
+        }
+    }
+
+    /// Callback được gọi khi cửa sổ `window_id` vừa bị đóng (bởi người dùng hoặc `close_window`).
+    fn on_window_closed(&mut self, _window_id: WindowId) {}
 }
 
 #[cfg(feature = "software")]
@@ -658,14 +792,12 @@ impl WindowRenderer {
 }
 
 struct WindowHost {
+    id: WindowId,
     window: Arc<Window>,
     renderer: WindowRenderer,
     a11y: AccessKitAdapter,
-    clipboard: OsClipboard,
-    text_engine: TextEngine,
     scene: Scene,
     damage: DamageTracker,
-    started_at: Instant,
     cx: RuntimeCx,
     modifiers: Modifiers,
     cursor: Point,
@@ -673,11 +805,16 @@ struct WindowHost {
 }
 
 struct RuntimeHost<A: App> {
-    config: WindowConfig,
+    primary_config: WindowConfig,
     preference: RendererPreference,
     proxy: EventLoopProxy<RuntimeEvent>,
     app: A,
-    host: Option<WindowHost>,
+    windows: HashMap<WindowId, WindowHost>,
+    winit_to_ui: HashMap<WinitWindowId, WindowId>,
+    clipboard: OsClipboard,
+    text_engine: TextEngine,
+    started_at: Instant,
+    initialized: bool,
 }
 
 impl<A: App> RuntimeHost<A> {
@@ -688,185 +825,48 @@ impl<A: App> RuntimeHost<A> {
         app: A,
     ) -> Self {
         Self {
-            config,
+            primary_config: config,
             preference,
             proxy,
             app,
-            host: None,
+            windows: HashMap::new(),
+            winit_to_ui: HashMap::new(),
+            clipboard: OsClipboard::new(),
+            text_engine: TextEngine::new(),
+            started_at: Instant::now(),
+            initialized: false,
         }
     }
 
-    fn push_a11y_update(&mut self) {
-        let Some(host) = self.host.as_mut() else {
-            return;
-        };
-        let scale = host.window.scale_factor();
-        let title = if host.cx.window_title.is_empty() {
-            self.config.title.as_str()
-        } else {
-            host.cx.window_title.as_str()
-        };
-        let app = &self.app;
-
-        host.a11y.update_if_active(|| match app.semantics() {
-            Some(tree) => a11y::to_tree_update(&tree, scale),
-            None => a11y::fallback_window_tree(title),
-        });
-    }
-
-    fn flush_host_commands(&mut self, event_loop: Option<&ActiveEventLoop>) {
-        let Some(host) = self.host.as_mut() else {
-            return;
-        };
-
-        if let Some(icon) = host.cx.pending_cursor.take()
-            && icon != host.last_cursor_icon
-        {
-            host.last_cursor_icon = icon;
-            host.window.set_cursor(to_winit_cursor(icon));
-        }
-
-        if let Some(ime_rect) = host.cx.pending_ime_area.take() {
-            host.window.set_ime_cursor_area(
-                LogicalPosition::new(ime_rect.x, ime_rect.y),
-                LogicalSize::new(ime_rect.width.max(1.0), ime_rect.height.max(1.0)),
-            );
-        }
-
-        if let Some(text) = host.cx.pending_clipboard_write.take() {
-            host.clipboard.set_text(text);
-        }
-
-        let cmds = std::mem::take(&mut host.cx.pending_window_cmds);
-        for cmd in cmds {
-            match cmd {
-                WindowCommand::SetTitle(title) => {
-                    self.config.title = title.clone();
-                    host.window.set_title(&title);
-                }
-                WindowCommand::DragWindow => {
-                    let _ = host.window.drag_window();
-                }
-                WindowCommand::SetMinimized(minimized) => {
-                    host.window.set_minimized(minimized);
-                }
-                WindowCommand::SetMaximized(maximized) => {
-                    host.window.set_maximized(maximized);
-                }
-                WindowCommand::Close => {
-                    host.cx.close_requested = true;
-                    if let Some(el) = event_loop {
-                        el.exit();
-                    }
-                }
-            }
-        }
-
-        if host.cx.close_requested
-            && let Some(el) = event_loop
-        {
-            el.exit();
-        }
-
-        if host.cx.needs_redraw {
-            host.cx.needs_redraw = false;
-            host.window.request_redraw();
-        }
-    }
-
-    fn dispatch(&mut self, event: InputEvent, event_loop: Option<&ActiveEventLoop>) {
-        let Some(host) = self.host.as_mut() else {
-            return;
-        };
-
-        host.cx.now = Timestamp(host.started_at.elapsed().as_millis() as u64);
-        self.app.on_event(event, &mut host.cx);
-        self.flush_host_commands(event_loop);
-    }
-
-    fn update_cursor_icon(&mut self) {
-        let Some(host) = self.host.as_mut() else {
-            return;
-        };
-        let icon = self
-            .app
-            .cursor_for(host.cx.hovered, host.cx.is_pointer_captured());
-        if icon != host.last_cursor_icon {
-            host.last_cursor_icon = icon;
-            host.window.set_cursor(to_winit_cursor(icon));
-        }
-    }
-
-    fn render(&mut self) {
-        let Some(host) = self.host.as_mut() else {
-            return;
-        };
-
-        let physical = host.window.inner_size();
-        if physical.width == 0 || physical.height == 0 {
-            return;
-        }
-
-        let scale = host.window.scale_factor();
-        let logical: LogicalSize<f64> = physical.to_logical(scale);
-        let viewport = Size {
-            width: logical.width,
-            height: logical.height,
-        };
-        host.cx.viewport = viewport;
-
-        self.app.layout(viewport);
-
-        host.scene.clear_commands();
-        {
-            let mut paint_cx = PaintCx::new(viewport, &mut host.scene);
-            self.app.paint(&mut paint_cx);
-        }
-
-        let report =
-            host.damage
-                .diff_and_commit(&host.scene, physical.width, physical.height, scale);
-        if !report.is_none()
-            && !host.renderer.render_damaged(
-                physical.width,
-                physical.height,
-                scale,
-                &host.scene,
-                &report,
-                &mut host.text_engine,
-            )
-        {
-            host.damage.invalidate_all();
-        }
-
-        // Đồng bộ cây Accessibility với OS mỗi khi giao diện vừa cập nhật.
-        self.push_a11y_update();
-    }
-}
-
-impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
-    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.host.is_some() {
+    fn create_window_host(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        id: WindowId,
+        config: &WindowConfig,
+    ) {
+        if let Some(existing) = self.windows.get(&id) {
+            existing.window.focus_window();
+            existing.window.request_redraw();
             return;
         }
 
         // AccessKit yêu cầu tạo cửa sổ ở trạng thái ẩn trước, gắn Adapter xong mới `set_visible(true)`.
         let mut attrs = Window::default_attributes()
-            .with_title(self.config.title.clone())
-            .with_inner_size(LogicalSize::new(self.config.width, self.config.height))
-            .with_resizable(self.config.resizable)
-            .with_decorations(self.config.decorations)
-            .with_transparent(self.config.transparent)
-            .with_maximized(self.config.maximized)
+            .with_title(config.title.clone())
+            .with_inner_size(LogicalSize::new(config.width, config.height))
+            .with_resizable(config.resizable)
+            .with_decorations(config.decorations)
+            .with_transparent(config.transparent)
+            .with_maximized(config.maximized)
             .with_visible(false);
 
-        if let Some(min) = self.config.min_size {
+        if let Some(min) = config.min_size {
             attrs = attrs.with_min_inner_size(LogicalSize::new(min.width, min.height));
         }
-        if let Some(max) = self.config.max_size {
+        if let Some(max) = config.max_size {
             attrs = attrs.with_max_inner_size(LogicalSize::new(max.width, max.height));
         }
-        if self.config.always_on_top {
+        if config.always_on_top {
             attrs = attrs.with_window_level(WindowLevel::AlwaysOnTop);
         }
 
@@ -875,6 +875,7 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
                 .create_window(attrs)
                 .expect("Không thể tạo cửa sổ"),
         );
+        let winit_id = window.id();
 
         let a11y = AccessKitAdapter::with_event_loop_proxy(event_loop, &window, self.proxy.clone());
         window.set_visible(true);
@@ -889,9 +890,10 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
             height: logical.height,
         };
 
-        let mut cx = RuntimeCx::new(viewport);
-        cx.window_title = self.config.title.clone();
-        cx.is_maximized = self.config.maximized;
+        let mut cx = RuntimeCx::new_for_window(id, viewport);
+        cx.now = Timestamp(self.started_at.elapsed().as_millis() as u64);
+        cx.window_title = config.title.clone();
+        cx.is_maximized = config.maximized;
         if let Some(theme) = window.theme() {
             cx.preferences.color_scheme = match theme {
                 Theme::Dark => ColorScheme::Dark,
@@ -900,49 +902,270 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
         }
         cx.event_proxy = Some(EventProxy::from_winit(self.proxy.clone()));
 
-        self.app.on_init(&mut cx);
-        self.app.layout(viewport);
+        if !self.initialized {
+            self.initialized = true;
+            self.app.on_init(&mut cx);
+        }
+        self.app.layout_window(id, viewport);
         window.request_redraw();
 
-        self.host = Some(WindowHost {
-            window,
-            renderer,
-            a11y,
-            clipboard: OsClipboard::new(),
-            text_engine: TextEngine::new(),
-            scene: Scene::new(),
-            damage: DamageTracker::new(),
-            started_at: Instant::now(),
-            cx,
-            modifiers: Modifiers::default(),
-            cursor: Point::default(),
-            last_cursor_icon: UiCursorIcon::Default,
-        });
-        self.flush_host_commands(Some(event_loop));
+        self.winit_to_ui.insert(winit_id, id);
+        self.windows.insert(
+            id,
+            WindowHost {
+                id,
+                window,
+                renderer,
+                a11y,
+                scene: Scene::new(),
+                damage: DamageTracker::new(),
+                cx,
+                modifiers: Modifiers::default(),
+                cursor: Point::default(),
+                last_cursor_icon: UiCursorIcon::Default,
+            },
+        );
+        self.flush_host_commands(id, Some(event_loop));
+    }
+
+    fn close_window_host(&mut self, id: WindowId, event_loop: Option<&ActiveEventLoop>) {
+        if let Some(host) = self.windows.remove(&id) {
+            self.winit_to_ui.remove(&host.window.id());
+            self.app.on_window_closed(id);
+        }
+        if (id.is_primary() || self.windows.is_empty())
+            && let Some(el) = event_loop
+        {
+            el.exit();
+        }
+    }
+
+    fn push_a11y_update(&mut self, id: WindowId) {
+        let Some(host) = self.windows.get_mut(&id) else {
+            return;
+        };
+        let scale = host.window.scale_factor();
+        let title = if host.cx.window_title.is_empty() {
+            self.primary_config.title.as_str()
+        } else {
+            host.cx.window_title.as_str()
+        };
+        let app = &self.app;
+
+        host.a11y
+            .update_if_active(|| match app.semantics_window(id) {
+                Some(tree) => a11y::to_tree_update(&tree, scale),
+                None => a11y::fallback_window_tree(title),
+            });
+    }
+
+    fn flush_host_commands(&mut self, id: WindowId, event_loop: Option<&ActiveEventLoop>) {
+        let mut to_open: Vec<(WindowId, WindowConfig)> = Vec::new();
+        let mut to_close: Vec<WindowId> = Vec::new();
+        let mut to_focus: Vec<WindowId> = Vec::new();
+
+        if let Some(host) = self.windows.get_mut(&id) {
+            if let Some(icon) = host.cx.pending_cursor.take()
+                && icon != host.last_cursor_icon
+            {
+                host.last_cursor_icon = icon;
+                host.window.set_cursor(to_winit_cursor(icon));
+            }
+
+            if let Some(ime_rect) = host.cx.pending_ime_area.take() {
+                host.window.set_ime_cursor_area(
+                    LogicalPosition::new(ime_rect.x, ime_rect.y),
+                    LogicalSize::new(ime_rect.width.max(1.0), ime_rect.height.max(1.0)),
+                );
+            }
+
+            if let Some(text) = host.cx.pending_clipboard_write.take() {
+                self.clipboard.set_text(text);
+            }
+
+            let cmds = std::mem::take(&mut host.cx.pending_window_cmds);
+            for cmd in cmds {
+                match cmd {
+                    WindowCommand::SetTitle(title) => {
+                        if id.is_primary() {
+                            self.primary_config.title = title.clone();
+                        }
+                        host.window.set_title(&title);
+                    }
+                    WindowCommand::DragWindow => {
+                        let _ = host.window.drag_window();
+                    }
+                    WindowCommand::SetMinimized(minimized) => {
+                        host.window.set_minimized(minimized);
+                    }
+                    WindowCommand::SetMaximized(maximized) => {
+                        host.window.set_maximized(maximized);
+                    }
+                    WindowCommand::Close => {
+                        host.cx.close_requested = true;
+                        to_close.push(id);
+                    }
+                    WindowCommand::OpenWindow { id: new_id, config } => {
+                        to_open.push((new_id, config));
+                    }
+                    WindowCommand::CloseWindow(target_id) => {
+                        if target_id == id {
+                            host.cx.close_requested = true;
+                        }
+                        to_close.push(target_id);
+                    }
+                    WindowCommand::FocusWindow(target_id) => {
+                        to_focus.push(target_id);
+                    }
+                }
+            }
+
+            if host.cx.close_requested && !to_close.contains(&id) {
+                to_close.push(id);
+            }
+
+            if host.cx.needs_redraw {
+                host.cx.needs_redraw = false;
+                host.window.request_redraw();
+            }
+        }
+
+        if let Some(el) = event_loop {
+            for (new_id, config) in to_open {
+                self.create_window_host(el, new_id, &config);
+            }
+        }
+
+        for target_id in to_focus {
+            if let Some(target_host) = self.windows.get(&target_id) {
+                target_host.window.focus_window();
+            }
+        }
+
+        for close_id in to_close {
+            self.close_window_host(close_id, event_loop);
+        }
+    }
+
+    fn dispatch(&mut self, id: WindowId, event: InputEvent, event_loop: Option<&ActiveEventLoop>) {
+        let now = Timestamp(self.started_at.elapsed().as_millis() as u64);
+        {
+            let Some(host) = self.windows.get_mut(&id) else {
+                return;
+            };
+            host.cx.now = now;
+            self.app.on_window_event(id, event, &mut host.cx);
+        }
+        self.flush_host_commands(id, event_loop);
+    }
+
+    fn update_cursor_icon(&mut self, id: WindowId) {
+        let Some(host) = self.windows.get_mut(&id) else {
+            return;
+        };
+        let icon =
+            self.app
+                .cursor_for_window(host.id, host.cx.hovered, host.cx.is_pointer_captured());
+        if icon != host.last_cursor_icon {
+            host.last_cursor_icon = icon;
+            host.window.set_cursor(to_winit_cursor(icon));
+        }
+    }
+
+    fn render(&mut self, id: WindowId) {
+        {
+            let Some(host) = self.windows.get_mut(&id) else {
+                return;
+            };
+
+            let physical = host.window.inner_size();
+            if physical.width == 0 || physical.height == 0 {
+                return;
+            }
+
+            let scale = host.window.scale_factor();
+            let logical: LogicalSize<f64> = physical.to_logical(scale);
+            let viewport = Size {
+                width: logical.width,
+                height: logical.height,
+            };
+            host.cx.viewport = viewport;
+
+            self.app.layout_window(id, viewport);
+
+            host.scene.clear_commands();
+            {
+                let mut paint_cx = PaintCx::new(viewport, &mut host.scene);
+                self.app.paint_window(id, &mut paint_cx);
+            }
+
+            let report =
+                host.damage
+                    .diff_and_commit(&host.scene, physical.width, physical.height, scale);
+            if !report.is_none()
+                && !host.renderer.render_damaged(
+                    physical.width,
+                    physical.height,
+                    scale,
+                    &host.scene,
+                    &report,
+                    &mut self.text_engine,
+                )
+            {
+                host.damage.invalidate_all();
+            }
+        }
+
+        // Đồng bộ cây Accessibility với OS mỗi khi giao diện vừa cập nhật.
+        self.push_a11y_update(id);
+    }
+}
+
+impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.windows.contains_key(&WindowId::PRIMARY) {
+            return;
+        }
+        let config = self.primary_config.clone();
+        self.create_window_host(event_loop, WindowId::PRIMARY, &config);
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: RuntimeEvent) {
         match event {
-            RuntimeEvent::AccessKit(ak) => match ak.window_event {
-                AkEvent::InitialTreeRequested => {
-                    self.push_a11y_update();
-                }
-                AkEvent::ActionRequested(request) => {
-                    if let Some(input_event) = a11y::from_action_request(request) {
-                        self.dispatch(input_event, Some(event_loop));
-                        self.push_a11y_update();
+            RuntimeEvent::AccessKit(ak) => {
+                let target_id = self
+                    .winit_to_ui
+                    .get(&ak.window_id)
+                    .copied()
+                    .unwrap_or(WindowId::PRIMARY);
+                match ak.window_event {
+                    AkEvent::InitialTreeRequested => {
+                        self.push_a11y_update(target_id);
                     }
+                    AkEvent::ActionRequested(request) => {
+                        if let Some(input_event) = a11y::from_action_request(request) {
+                            self.dispatch(target_id, input_event, Some(event_loop));
+                            self.push_a11y_update(target_id);
+                        }
+                    }
+                    AkEvent::AccessibilityDeactivated => {}
                 }
-                AkEvent::AccessibilityDeactivated => {}
-            },
+            }
             RuntimeEvent::Wakeup(tag) => {
-                self.dispatch(InputEvent::UserWakeup(tag), Some(event_loop));
-                if let Some(host) = self.host.as_ref() {
+                let target_id = if self.windows.contains_key(&WindowId::PRIMARY) {
+                    WindowId::PRIMARY
+                } else if let Some(&first_id) = self.windows.keys().next() {
+                    first_id
+                } else {
+                    return;
+                };
+                self.dispatch(target_id, InputEvent::UserWakeup(tag), Some(event_loop));
+                for host in self.windows.values() {
                     host.window.request_redraw();
                 }
             }
             RuntimeEvent::RequestRedraw => {
-                if let Some(host) = self.host.as_ref() {
+                for host in self.windows.values() {
                     host.window.request_redraw();
                 }
             }
@@ -952,68 +1175,90 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
     fn window_event(
         &mut self,
         event_loop: &ActiveEventLoop,
-        _window_id: WindowId,
+        winit_id: WinitWindowId,
         event: WindowEvent,
     ) {
-        let Some(host) = self.host.as_mut() else {
+        let Some(&ui_id) = self.winit_to_ui.get(&winit_id) else {
             return;
         };
 
-        host.a11y.process_event(&host.window, &event);
-        let scale = host.window.scale_factor();
+        let scale = {
+            let Some(host) = self.windows.get_mut(&ui_id) else {
+                return;
+            };
+            host.a11y.process_event(&host.window, &event);
+            host.window.scale_factor()
+        };
 
         match event {
             WindowEvent::CloseRequested => {
-                event_loop.exit();
+                self.close_window_host(ui_id, Some(event_loop));
             }
 
             WindowEvent::Resized(physical_size) => {
-                host.renderer
-                    .resize(physical_size.width, physical_size.height);
-                host.damage.invalidate_all();
                 let logical: LogicalSize<f64> = physical_size.to_logical(scale);
                 let size = Size {
                     width: logical.width,
                     height: logical.height,
                 };
-                host.cx.viewport = size;
-                self.app.layout(size);
-                host.window.request_redraw();
-                self.dispatch(InputEvent::Resized(size), Some(event_loop));
+                if let Some(host) = self.windows.get_mut(&ui_id) {
+                    host.renderer
+                        .resize(physical_size.width, physical_size.height);
+                    host.damage.invalidate_all();
+                    host.cx.viewport = size;
+                    host.window.request_redraw();
+                }
+                self.app.layout_window(ui_id, size);
+                self.dispatch(ui_id, InputEvent::Resized(size), Some(event_loop));
             }
 
             WindowEvent::ScaleFactorChanged { .. } => {
-                host.damage.invalidate_all();
-                host.window.request_redraw();
+                if let Some(host) = self.windows.get_mut(&ui_id) {
+                    host.damage.invalidate_all();
+                    host.window.request_redraw();
+                }
             }
 
             WindowEvent::ThemeChanged(theme) => {
-                host.cx.preferences.color_scheme = match theme {
-                    Theme::Dark => ColorScheme::Dark,
-                    Theme::Light => ColorScheme::Light,
+                let prefs = {
+                    let Some(host) = self.windows.get_mut(&ui_id) else {
+                        return;
+                    };
+                    host.cx.preferences.color_scheme = match theme {
+                        Theme::Dark => ColorScheme::Dark,
+                        Theme::Light => ColorScheme::Light,
+                    };
+                    host.window.request_redraw();
+                    host.cx.preferences
                 };
-                let prefs = host.cx.preferences;
-                host.window.request_redraw();
-                self.dispatch(InputEvent::PreferencesChanged(prefs), Some(event_loop));
+                self.dispatch(
+                    ui_id,
+                    InputEvent::PreferencesChanged(prefs),
+                    Some(event_loop),
+                );
             }
 
             WindowEvent::ModifiersChanged(mods) => {
-                let s = mods.state();
-                host.modifiers = Modifiers {
-                    shift: s.shift_key(),
-                    ctrl: s.control_key(),
-                    alt: s.alt_key(),
-                    meta: s.super_key(),
-                };
+                if let Some(host) = self.windows.get_mut(&ui_id) {
+                    let s = mods.state();
+                    host.modifiers = Modifiers {
+                        shift: s.shift_key(),
+                        ctrl: s.control_key(),
+                        alt: s.alt_key(),
+                        meta: s.super_key(),
+                    };
+                }
             }
 
             WindowEvent::Focused(focused) => {
-                host.cx.window_focused = focused;
-                if !focused {
-                    host.cx.captured_pointer = None;
+                if let Some(host) = self.windows.get_mut(&ui_id) {
+                    host.cx.window_focused = focused;
+                    if !focused {
+                        host.cx.captured_pointer = None;
+                    }
+                    host.window.request_redraw();
                 }
-                host.window.request_redraw();
-                self.dispatch(InputEvent::WindowFocused(focused), Some(event_loop));
+                self.dispatch(ui_id, InputEvent::WindowFocused(focused), Some(event_loop));
             }
 
             WindowEvent::CursorMoved { position, .. } => {
@@ -1022,20 +1267,25 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
                     x: logical.x,
                     y: logical.y,
                 };
-                host.cursor = point;
+                let target = {
+                    let Some(host) = self.windows.get_mut(&ui_id) else {
+                        return;
+                    };
+                    host.cursor = point;
+                    let target = host
+                        .cx
+                        .captured_pointer
+                        .or_else(|| self.app.hit_test_window(ui_id, point));
+                    if target != host.cx.hovered {
+                        host.cx.hovered = target;
+                        host.window.request_redraw();
+                    }
+                    target
+                };
 
-                let target = host
-                    .cx
-                    .captured_pointer
-                    .or_else(|| self.app.hit_test(point));
-
-                if target != host.cx.hovered {
-                    host.cx.hovered = target;
-                    host.window.request_redraw();
-                }
-
-                self.update_cursor_icon();
+                self.update_cursor_icon(ui_id);
                 self.dispatch(
+                    ui_id,
                     InputEvent::PointerMoved {
                         position: point,
                         target,
@@ -1045,9 +1295,18 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
             }
 
             WindowEvent::CursorLeft { .. } => {
-                if !host.cx.is_pointer_captured() && host.cx.hovered.take().is_some() {
-                    host.window.request_redraw();
-                    self.update_cursor_icon();
+                let changed = if let Some(host) = self.windows.get_mut(&ui_id) {
+                    if !host.cx.is_pointer_captured() && host.cx.hovered.take().is_some() {
+                        host.window.request_redraw();
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
+                if changed {
+                    self.update_cursor_icon(ui_id);
                 }
             }
 
@@ -1062,11 +1321,17 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
                     MouseButton::Middle => PointerButton::Middle,
                     _ => PointerButton::Other,
                 };
-                let position = host.cursor;
-                let target = host
-                    .cx
-                    .captured_pointer
-                    .or_else(|| self.app.hit_test(position));
+                let (position, target) = {
+                    let Some(host) = self.windows.get(&ui_id) else {
+                        return;
+                    };
+                    let pos = host.cursor;
+                    let target = host
+                        .cx
+                        .captured_pointer
+                        .or_else(|| self.app.hit_test_window(ui_id, pos));
+                    (pos, target)
+                };
 
                 let input = match btn_state {
                     ElementState::Pressed => InputEvent::PointerDown {
@@ -1080,8 +1345,8 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
                         target,
                     },
                 };
-                self.dispatch(input, Some(event_loop));
-                self.update_cursor_icon();
+                self.dispatch(ui_id, input, Some(event_loop));
+                self.update_cursor_icon(ui_id);
             }
 
             WindowEvent::MouseWheel { delta, .. } => {
@@ -1092,8 +1357,13 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
                         (logical.x, logical.y)
                     }
                 };
-                let target = self.app.hit_test(host.cursor);
+                let cursor = match self.windows.get(&ui_id) {
+                    Some(host) => host.cursor,
+                    None => return,
+                };
+                let target = self.app.hit_test_window(ui_id, cursor);
                 self.dispatch(
+                    ui_id,
                     InputEvent::PointerWheel {
                         delta_x,
                         delta_y,
@@ -1105,17 +1375,19 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
 
             WindowEvent::HoveredFile(path) => {
                 self.dispatch(
+                    ui_id,
                     InputEvent::FileHovered(path.to_string_lossy().into_owned()),
                     Some(event_loop),
                 );
             }
 
             WindowEvent::HoveredFileCancelled => {
-                self.dispatch(InputEvent::FileHoverCancelled, Some(event_loop));
+                self.dispatch(ui_id, InputEvent::FileHoverCancelled, Some(event_loop));
             }
 
             WindowEvent::DroppedFile(path) => {
                 self.dispatch(
+                    ui_id,
                     InputEvent::FileDropped(path.to_string_lossy().into_owned()),
                     Some(event_loop),
                 );
@@ -1123,25 +1395,30 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
 
             WindowEvent::Ime(ime) => match ime {
                 Ime::Preedit(text, _) => {
-                    self.dispatch(InputEvent::ImePreedit { text }, Some(event_loop));
+                    self.dispatch(ui_id, InputEvent::ImePreedit { text }, Some(event_loop));
                 }
                 Ime::Commit(text) => {
-                    self.dispatch(InputEvent::ImeCommit(text), Some(event_loop));
+                    self.dispatch(ui_id, InputEvent::ImeCommit(text), Some(event_loop));
                 }
                 _ => {}
             },
 
             WindowEvent::KeyboardInput { event, .. } => {
                 let key = translate_key(&event.logical_key);
-                let modifiers = host.modifiers;
+                let modifiers = match self.windows.get(&ui_id) {
+                    Some(host) => host.modifiers,
+                    None => return,
+                };
                 if event.state == ElementState::Pressed
                     && !modifiers.alt
                     && (modifiers.ctrl || modifiers.meta)
                     && matches!(&key, Key::Character(s) if s.eq_ignore_ascii_case("v"))
-                    && let Some(text) = host.clipboard.get_text()
+                    && let Some(text) = self.clipboard.get_text()
                 {
-                    host.cx.last_clipboard = Some(text.clone());
-                    self.dispatch(InputEvent::ClipboardPaste(text), Some(event_loop));
+                    if let Some(host) = self.windows.get_mut(&ui_id) {
+                        host.cx.last_clipboard = Some(text.clone());
+                    }
+                    self.dispatch(ui_id, InputEvent::ClipboardPaste(text), Some(event_loop));
                     return;
                 }
 
@@ -1153,11 +1430,11 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
                     },
                     ElementState::Released => InputEvent::KeyUp { key },
                 };
-                self.dispatch(input, Some(event_loop));
+                self.dispatch(ui_id, input, Some(event_loop));
             }
 
             WindowEvent::RedrawRequested => {
-                self.render();
+                self.render(ui_id);
             }
 
             _ => {}
@@ -1165,35 +1442,33 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        let expired: Vec<TimerId> = match self.host.as_mut() {
-            Some(host) => {
-                let now_ms = host.started_at.elapsed().as_millis() as u64;
-                host.cx.now = Timestamp(now_ms);
-                let due: Vec<TimerId> = host
-                    .cx
-                    .timers
-                    .iter()
-                    .filter_map(|(&id, &deadline)| (deadline <= now_ms).then_some(id))
-                    .collect();
-                for id in &due {
-                    host.cx.timers.remove(id);
-                }
-                due
-            }
-            None => Vec::new(),
-        };
+        let now_ms = self.started_at.elapsed().as_millis() as u64;
+        let mut expired: Vec<(WindowId, TimerId)> = Vec::new();
 
-        for id in expired {
-            self.dispatch(InputEvent::TimerFired(id), Some(event_loop));
+        for (&win_id, host) in &mut self.windows {
+            host.cx.now = Timestamp(now_ms);
+            let due: Vec<TimerId> = host
+                .cx
+                .timers
+                .iter()
+                .filter_map(|(&id, &deadline)| (deadline <= now_ms).then_some(id))
+                .collect();
+            for id in due {
+                host.cx.timers.remove(&id);
+                expired.push((win_id, id));
+            }
         }
 
-        let next_deadline = self.host.as_ref().and_then(|host| {
-            host.cx
-                .timers
-                .values()
-                .min()
-                .map(|&ms| host.started_at + Duration::from_millis(ms))
-        });
+        for (win_id, timer_id) in expired {
+            self.dispatch(win_id, InputEvent::TimerFired(timer_id), Some(event_loop));
+        }
+
+        let next_deadline = self
+            .windows
+            .values()
+            .flat_map(|host| host.cx.timers.values().copied())
+            .min()
+            .map(|ms| self.started_at + Duration::from_millis(ms));
 
         match next_deadline {
             Some(deadline) => event_loop.set_control_flow(ControlFlow::WaitUntil(deadline)),

@@ -17,6 +17,9 @@ default = ["software", "gpu", "clipboard"]
 software = ["dep:softbuffer", "dep:tiny-skia"]
 gpu = ["dep:wgpu", "dep:bytemuck", "dep:pollster"]
 clipboard = ["dep:arboard"]
+svg-full = ["dep:resvg", "dep:usvg", "dep:tiny-skia"]
+native-dialogs = ["dep:rfd"]
+tray = ["dep:tray-icon"]
 
 [dependencies]
 uicraft-behaviors.workspace = true
@@ -35,6 +38,10 @@ tiny-skia = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true }
 bytemuck = { workspace = true, optional = true }
 pollster = { workspace = true, optional = true }
+resvg = { workspace = true, optional = true }
+usvg = { workspace = true, optional = true }
+rfd = { workspace = true, optional = true }
+tray-icon = { workspace = true, optional = true }
 
 [dev-dependencies]
 uicraft-primitives.workspace = true

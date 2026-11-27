@@ -50,6 +50,15 @@ impl SoftwareRenderer {
         &self.pixmap
     }
 
+    /// Chụp khung hình hiện tại thành ảnh PNG RGBA8 hợp lệ (thuần Rust, 0 dependency).
+    pub fn encode_png(&self) -> Option<Vec<u8>> {
+        crate::png::encode_png_premultiplied_rgba(
+            self.pixmap.width(),
+            self.pixmap.height(),
+            self.pixmap.data(),
+        )
+    }
+
     /// Thực thi toàn bộ [`Scene`] lên `Pixmap` hiện tại (Full Redraw).
     pub fn render_scene(&mut self, scene: &Scene, text_engine: &mut TextEngine, scale: f64) {
         let _ = self.render_scene_damaged(scene, &DamageReport::Full, text_engine, scale);
@@ -121,18 +130,25 @@ impl SoftwareRenderer {
             );
         }
 
-        let byte_len = (clamped.width as usize) * (clamped.height as usize) * 4;
+        let blur_pad = max_backdrop_blur_pad(scene, scale as f32);
+        let tile_x0 = clamped.x.saturating_sub(blur_pad);
+        let tile_y0 = clamped.y.saturating_sub(blur_pad);
+        let tile_x1 = clamped.right().saturating_add(blur_pad).min(pw);
+        let tile_y1 = clamped.bottom().saturating_add(blur_pad).min(ph);
+        let tile_rect = DamageRect::new(tile_x0, tile_y0, tile_x1 - tile_x0, tile_y1 - tile_y0);
+
+        let byte_len = (tile_rect.width as usize) * (tile_rect.height as usize) * 4;
         if self.scratch_tile.len() < byte_len {
             self.scratch_tile.resize(byte_len, 0);
         }
 
-        // Chép trước nội dung cũ của vùng `clamped` phòng trường hợp Scene không có `DrawCmd::Clear`.
-        if find_clear_color(scene).is_none() {
+        // Chép trước nội dung cũ của vùng `tile_rect` phòng trường hợp Scene không có `DrawCmd::Clear`.
+        if find_clear_color(scene).is_none() || blur_pad > 0 {
             let src = self.pixmap.data();
             let stride = (pw as usize) * 4;
-            let row_bytes = (clamped.width as usize) * 4;
-            for dy in 0..(clamped.height as usize) {
-                let s0 = ((y0 as usize) + dy) * stride + (x0 as usize) * 4;
+            let row_bytes = (tile_rect.width as usize) * 4;
+            for dy in 0..(tile_rect.height as usize) {
+                let s0 = ((tile_y0 as usize) + dy) * stride + (tile_x0 as usize) * 4;
                 let d0 = dy * row_bytes;
                 self.scratch_tile[d0..d0 + row_bytes].copy_from_slice(&src[s0..s0 + row_bytes]);
             }
@@ -140,8 +156,8 @@ impl SoftwareRenderer {
 
         let Some(mut tile) = PixmapMut::from_bytes(
             &mut self.scratch_tile[..byte_len],
-            clamped.width,
-            clamped.height,
+            tile_rect.width,
+            tile_rect.height,
         ) else {
             return 0;
         };
@@ -149,7 +165,7 @@ impl SoftwareRenderer {
         let executed = render_into_pixmap(
             &mut tile,
             scene,
-            clamped,
+            tile_rect,
             pw,
             ph,
             false,
@@ -161,9 +177,12 @@ impl SoftwareRenderer {
         // Blit ngược đúng vùng `clamped` vào `self.pixmap`.
         let dst = self.pixmap.data_mut();
         let stride = (pw as usize) * 4;
+        let tile_stride = (tile_rect.width as usize) * 4;
         let row_bytes = (clamped.width as usize) * 4;
+        let pad_x = (x0 - tile_x0) as usize;
+        let pad_y = (y0 - tile_y0) as usize;
         for dy in 0..(clamped.height as usize) {
-            let s0 = dy * row_bytes;
+            let s0 = (pad_y + dy) * tile_stride + pad_x * 4;
             let d0 = ((y0 as usize) + dy) * stride + (x0 as usize) * 4;
             dst[d0..d0 + row_bytes].copy_from_slice(&self.scratch_tile[s0..s0 + row_bytes]);
         }
@@ -521,6 +540,95 @@ fn render_into_pixmap(
                             active_mask.as_ref(),
                         );
                     }
+                    DrawCmd::BackdropBlur {
+                        rect,
+                        radius,
+                        blur_radius,
+                        tint,
+                    } => {
+                        backdrop_blur_on(
+                            target,
+                            *rect,
+                            *radius,
+                            *blur_radius,
+                            *tint,
+                            scale_f,
+                            ox,
+                            oy,
+                            active_mask.as_ref(),
+                        );
+                    }
+                    DrawCmd::FillPath {
+                        path,
+                        fill_rule,
+                        color,
+                    } => {
+                        if let Some(sk_path) = crate::path::to_tiny_skia_path(path) {
+                            let mut paint = Paint::default();
+                            paint.set_color(color.to_tiny_skia());
+                            paint.anti_alias = true;
+                            let rule = match fill_rule {
+                                crate::path::PathFillRule::NonZero => FillRule::Winding,
+                                crate::path::PathFillRule::EvenOdd => FillRule::EvenOdd,
+                            };
+                            target.fill_path(
+                                &sk_path,
+                                &paint,
+                                rule,
+                                transform,
+                                active_mask.as_ref(),
+                            );
+                        }
+                    }
+                    DrawCmd::StrokePath {
+                        path,
+                        stroke,
+                        color,
+                    } => {
+                        if let Some(sk_path) = crate::path::to_tiny_skia_path(path) {
+                            let mut paint = Paint::default();
+                            paint.set_color(color.to_tiny_skia());
+                            paint.anti_alias = true;
+                            let sk_stroke = crate::path::to_tiny_skia_stroke(stroke);
+                            target.stroke_path(
+                                &sk_path,
+                                &paint,
+                                &sk_stroke,
+                                transform,
+                                active_mask.as_ref(),
+                            );
+                        }
+                    }
+                    DrawCmd::DrawSvg { rect, icon, color } => {
+                        let w_px = (rect.width as f32 * scale_f).round().max(1.0) as u32;
+                        let h_px = (rect.height as f32 * scale_f).round().max(1.0) as u32;
+                        if let Some(img) = icon.rasterize(w_px, h_px, *color) {
+                            draw_image_on(
+                                target,
+                                *rect,
+                                &img,
+                                0.0,
+                                Color::from_rgb8(255, 255, 255),
+                                transform,
+                                active_mask.as_ref(),
+                            );
+                        }
+                    }
+                    DrawCmd::CustomShader {
+                        rect,
+                        radius,
+                        fallback_color,
+                        ..
+                    } => {
+                        fill_rounded_rect_on(
+                            target,
+                            *rect,
+                            *radius,
+                            *fallback_color,
+                            transform,
+                            active_mask.as_ref(),
+                        );
+                    }
                     DrawCmd::Clear { .. }
                     | DrawCmd::PushClip { .. }
                     | DrawCmd::PushRoundedClip { .. }
@@ -765,4 +873,179 @@ fn rounded_rect_path(rect: Rect, radius: f32) -> Option<Path> {
     pb.quad_to(x, y, x + r, y);
     pb.close();
     pb.finish()
+}
+
+fn max_backdrop_blur_pad(scene: &Scene, scale: f32) -> u32 {
+    let mut max_pad = 0u32;
+    for cmd in scene.commands() {
+        if let DrawCmd::BackdropBlur { blur_radius, .. } = cmd {
+            let p = (blur_radius.max(0.0) * scale).ceil() as u32 + 4;
+            if p > max_pad {
+                max_pad = p;
+            }
+        }
+    }
+    max_pad.min(64)
+}
+
+#[inline]
+fn rounded_box_sdf_cpu(px: f32, py: f32, half_w: f32, half_h: f32, radius: f32) -> f32 {
+    let r = radius.min(half_w).min(half_h).max(0.0);
+    let qx = px.abs() - (half_w - r);
+    let qy = py.abs() - (half_h - r);
+    let out_len = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt();
+    out_len + qx.max(qy).min(0.0) - r
+}
+
+/// CPU Separable 3-pass Box Blur (xấp xỉ Gaussian chuẩn $O(W \times H)$) + bo góc SDF + phủ màu `tint`.
+#[allow(clippy::too_many_arguments)]
+fn backdrop_blur_on(
+    target: &mut PixmapMut<'_>,
+    rect: Rect,
+    radius: f32,
+    blur_radius: f32,
+    tint: Color,
+    scale: f32,
+    ox: i32,
+    oy: i32,
+    mask: Option<&Mask>,
+) {
+    if rect.width <= 0.0 || rect.height <= 0.0 {
+        return;
+    }
+    let tw = target.width() as i32;
+    let th = target.height() as i32;
+    if tw <= 0 || th <= 0 {
+        return;
+    }
+
+    let rx0_f = rect.x as f32 * scale + ox as f32;
+    let ry0_f = rect.y as f32 * scale + oy as f32;
+    let rw_f = rect.width as f32 * scale;
+    let rh_f = rect.height as f32 * scale;
+    let rad_px = radius.max(0.0) * scale;
+    let br = ((blur_radius.max(0.0) * scale * 0.5).round() as i32).clamp(1, 24);
+
+    let dx0 = (rx0_f.floor() as i32).clamp(0, tw);
+    let dy0 = (ry0_f.floor() as i32).clamp(0, th);
+    let dx1 = ((rx0_f + rw_f).ceil() as i32).clamp(0, tw);
+    let dy1 = ((ry0_f + rh_f).ceil() as i32).clamp(0, th);
+    if dx1 <= dx0 || dy1 <= dy0 {
+        return;
+    }
+
+    // Lấy mẫu vùng mở rộng `pad = br * 3` để 3 lượt box blur không bị biên cứng.
+    let pad = br * 3;
+    let sx0 = (dx0 - pad).max(0);
+    let sy0 = (dy0 - pad).max(0);
+    let sx1 = (dx1 + pad).min(tw);
+    let sy1 = (dy1 + pad).min(th);
+    let sw = (sx1 - sx0) as usize;
+    let sh = (sy1 - sy0) as usize;
+    if sw == 0 || sh == 0 {
+        return;
+    }
+
+    let stride = tw as usize * 4;
+    let pixels = target.data_mut();
+    let mut buf_a = vec![0u8; sw * sh * 4];
+    let mut buf_b = vec![0u8; sw * sh * 4];
+    for y in 0..sh {
+        let src_row = (sy0 as usize + y) * stride + (sx0 as usize) * 4;
+        let dst_row = y * sw * 4;
+        buf_a[dst_row..dst_row + sw * 4].copy_from_slice(&pixels[src_row..src_row + sw * 4]);
+    }
+
+    let r = br as isize;
+    let win = (2 * br + 1) as u32;
+    for _ in 0..3 {
+        // Horizontal pass: buf_a -> buf_b
+        for y in 0..sh {
+            let row = y * sw * 4;
+            for x in 0..sw {
+                let mut sr = 0u32;
+                let mut sg = 0u32;
+                let mut sb = 0u32;
+                for k in -r..=r {
+                    let cx = (x as isize + k).clamp(0, (sw - 1) as isize) as usize;
+                    let idx = row + cx * 4;
+                    sr += buf_a[idx] as u32;
+                    sg += buf_a[idx + 1] as u32;
+                    sb += buf_a[idx + 2] as u32;
+                }
+                let out = row + x * 4;
+                buf_b[out] = (sr / win) as u8;
+                buf_b[out + 1] = (sg / win) as u8;
+                buf_b[out + 2] = (sb / win) as u8;
+                buf_b[out + 3] = 255;
+            }
+        }
+        // Vertical pass: buf_b -> buf_a
+        for x in 0..sw {
+            for y in 0..sh {
+                let mut sr = 0u32;
+                let mut sg = 0u32;
+                let mut sb = 0u32;
+                for k in -r..=r {
+                    let cy = (y as isize + k).clamp(0, (sh - 1) as isize) as usize;
+                    let idx = (cy * sw + x) * 4;
+                    sr += buf_b[idx] as u32;
+                    sg += buf_b[idx + 1] as u32;
+                    sb += buf_b[idx + 2] as u32;
+                }
+                let out = (y * sw + x) * 4;
+                buf_a[out] = (sr / win) as u8;
+                buf_a[out + 1] = (sg / win) as u8;
+                buf_a[out + 2] = (sb / win) as u8;
+                buf_a[out + 3] = 255;
+            }
+        }
+    }
+
+    let half_w = rw_f * 0.5;
+    let half_h = rh_f * 0.5;
+    let cx_f = rx0_f + half_w;
+    let cy_f = ry0_f + half_h;
+    let ta = tint.a as f32 / 255.0;
+    let mask_data = mask.map(Mask::data);
+    let dst = target.data_mut();
+
+    for py in dy0..dy1 {
+        let local_y = (py - sy0) as usize;
+        for px in dx0..dx1 {
+            let d = rounded_box_sdf_cpu(
+                px as f32 + 0.5 - cx_f,
+                py as f32 + 0.5 - cy_f,
+                half_w,
+                half_h,
+                rad_px,
+            );
+            let mut cov = (0.5 - d).clamp(0.0, 1.0);
+            if cov <= 0.001 {
+                continue;
+            }
+            if let Some(md) = mask_data {
+                let m = md[(py as usize) * (tw as usize) + (px as usize)] as f32 / 255.0;
+                cov *= m;
+                if cov <= 0.001 {
+                    continue;
+                }
+            }
+
+            let bidx = (local_y * sw + (px - sx0) as usize) * 4;
+            let br_c = buf_a[bidx] as f32;
+            let bg_c = buf_a[bidx + 1] as f32;
+            let bb_c = buf_a[bidx + 2] as f32;
+
+            let tr_c = br_c * (1.0 - ta) + tint.r as f32 * ta;
+            let tg_c = bg_c * (1.0 - ta) + tint.g as f32 * ta;
+            let tb_c = bb_c * (1.0 - ta) + tint.b as f32 * ta;
+
+            let pidx = (py as usize) * stride + (px as usize) * 4;
+            dst[pidx] = (tr_c * cov + dst[pidx] as f32 * (1.0 - cov)).round() as u8;
+            dst[pidx + 1] = (tg_c * cov + dst[pidx + 1] as f32 * (1.0 - cov)).round() as u8;
+            dst[pidx + 2] = (tb_c * cov + dst[pidx + 2] as f32 * (1.0 - cov)).round() as u8;
+            dst[pidx + 3] = 255;
+        }
+    }
 }

@@ -8,8 +8,10 @@ use std::collections::HashSet;
 
 pub mod cli;
 pub mod mcp;
+pub mod mcp_http;
 pub mod observe;
 
+pub use mcp_http::{McpHttpConfig, McpHttpServer};
 pub use observe::{AgentObserver, ComponentDelta, SnapshotDelta, diff_snapshots};
 
 use serde::{Deserialize, Serialize};
@@ -19,10 +21,48 @@ use uicraft_behaviors::{
 };
 
 /// Giao diện kết nối tối giản để `uicraft-agent` điều khiển bất kỳ ứng dụng nào (cửa sổ thật,
-/// `TestHarness` headless, hoặc qua MCP server).
+/// `TestHarness` headless, hoặc qua MCP server `stdio` / Streamable HTTP).
 pub trait AgentTarget {
     fn semantics(&self) -> Option<SemanticsTree>;
     fn perform_semantic_action(&mut self, target: NodeId, action: SemanticAction);
+
+    /// Tùy chọn: trả về byte ảnh PNG hiện tại để phục vụ công cụ MCP `take_screenshot`
+    /// (Multimodal AI Agent / visual verification). Mặc định trả `None`.
+    fn capture_screenshot_png(&mut self) -> Option<Vec<u8>> {
+        None
+    }
+}
+
+/// Bộ mã hóa Base64 chuẩn RFC 4648 thuần Rust (**0 dependency**).
+pub fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    let (chunks, rem) = input.as_chunks::<3>();
+    for &[a, b, c] in chunks {
+        let n = ((a as u32) << 16) | ((b as u32) << 8) | (c as u32);
+        out.push(TABLE[((n >> 18) & 0x3F) as usize] as char);
+        out.push(TABLE[((n >> 12) & 0x3F) as usize] as char);
+        out.push(TABLE[((n >> 6) & 0x3F) as usize] as char);
+        out.push(TABLE[(n & 0x3F) as usize] as char);
+    }
+    match rem {
+        [a] => {
+            let n = (*a as u32) << 16;
+            out.push(TABLE[((n >> 18) & 0x3F) as usize] as char);
+            out.push(TABLE[((n >> 12) & 0x3F) as usize] as char);
+            out.push('=');
+            out.push('=');
+        }
+        [a, b] => {
+            let n = ((*a as u32) << 16) | ((*b as u32) << 8);
+            out.push(TABLE[((n >> 18) & 0x3F) as usize] as char);
+            out.push(TABLE[((n >> 12) & 0x3F) as usize] as char);
+            out.push(TABLE[((n >> 6) & 0x3F) as usize] as char);
+            out.push('=');
+        }
+        _ => {}
+    }
+    out
 }
 
 /// Một phần tử UI được thu gọn tối đa token để gửi cho AI Agent (JSON).

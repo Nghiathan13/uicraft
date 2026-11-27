@@ -197,3 +197,25 @@ Là người đi sau, thư viện chủ động **kế thừa điểm tinh hoa**
   - [x] **`CodeEditor` Primitive #52** ([code_editor.rs](crates/ui-primitives/src/code_editor.rs)): **Multi-Cursor** đồng thời (tự gộp con trỏ chồng lấn), **Undo/Redo $O(\log N)$** dạng bản vá gọn, **Soft Wrap**, **Line Numbers**, **Virtual Viewport $O(1)$**, Auto-Semantics WAI-ARIA 1.2 (0 vi phạm), và hàm vẽ `paint_virtual_code_lines` trong `ui-runtime`
   - [x] **Syntax Highlighting Hook tách rời parser** (`SyntaxHighlighter` trait + `RustSyntaxHighlighter` 0 deps tích hợp sẵn; sẵn sàng cắm `tree-sitter` hoặc lexer bất kỳ → phát `&[TextRun]` vào `TextEngine`)
   - [x] **Benchmark đối đầu trực diện `gpui-ce 0.3.0`** (100.000 dòng Rust `1280×720`): **Typing nhanh hơn `6.3×` (CPU `226.9 µs`) / `4.0×` (GPU `355.6 µs`), Caret Blink nhanh hơn `14.4×` (CPU `103.3 µs`, chỉ damage `100 px²`) / `4.7×` (GPU `319.0 µs`), Scroll GPU nhanh hơn `1.6×` (`859.0 µs`)** tại [docs/benchmarks-text-vs-gpui.md](docs/benchmarks-text-vs-gpui.md) + bổ sung tab **RichText & Editor (100k)** (tổng **48 tab** phủ **52 primitives**) trong [examples/studio](examples/studio)
+
+---
+
+### Wave 9 — Desktop Engine Tầng 1 Toàn Diện & MCP Multimodal/HTTP *(Hoàn thành ✅ — Pha 9.1 → 9.6)*
+
+> **Kiến trúc phẳng thân thiện AI:** Mọi module mới của `uicraft-runtime` đều giữ phẳng trực tiếp trong `crates/uicraft-runtime/src/` (`layout.rs`, `gpu_blur.rs`, `blur.wgsl`, `path.rs`, `gpu_path.rs`, `svg.rs`, `gpu_shader.rs`, `window.rs`, `dialog.rs`, `tray.rs`, `png.rs`), giữ nguyên **4 crate lõi độc lập** và toàn bộ ngân sách dependency (`0/0`, `1/1`, `3/3`).
+
+- [x] **Pha 9.1 — `BackdropBlur` (Glassmorphism GPU + CPU) & CSS Grid Ergonomics (`layout.rs`, `gpu_blur.rs`, `blur.wgsl`):**
+  - [x] `DrawCmd::BackdropBlur` + `PaintCx::backdrop_blur` + `BoxStyle::backdrop_blur` + JSON/TOML `backdrop_blur`/`backdrop_tint` — dual-pass separable Gaussian trên GPU (`wgpu` lazy 0 VRAM khi chưa dùng) & 3-pass box blur trên CPU, khớp **100.00% bit-for-bit** với Partial Damage (tự nới rộng halo damage)
+  - [x] Bộ helper CSS Grid 0 dep bọc `taffy 0.15` (`GridTrack`, `grid_layout`, `grid_columns`, `grid_item`, `grid_place`, `flex_row`, `flex_col`, `flex_center`)
+- [x] **Pha 9.2 — 2D Vector `Path`, 0-dep `SvgIcon` & Opt-in `svg-full` (`usvg 0.49` + `resvg 0.49`):**
+  - [x] `VectorPath` / `VectorPathBuilder` + full W3C SVG `d="..."` parser (gồm cả Arc `A/a`, `NonZero`/`EvenOdd`, nét đứt Bézier, caps/joins) + bounded LRU `GpuVectorCache` upload vào `ImageAtlas` (`DrawCmd::FillPath`, `DrawCmd::StrokePath`, `DrawCmd::DrawSvg`), kiểm chứng 100.00% pixel-exact partial damage cả CPU & GPU
+  - [x] 0-dep `SvgIcon::parse` (Lucide/Geist/Heroicons) mặc định + opt-in feature `svg-full` cung cấp `SvgDocument` đầy đủ gradient/`clipPath`/filter qua `usvg 0.49` + `resvg 0.49`
+- [x] **Pha 9.3 — Custom WGSL GPU Shaders Escape Hatch (`gpu_shader.rs`):**
+  - [x] `DrawCmd::CustomShader` + `PaintCx::draw_custom_shader` với pipeline cache theo `shader_id`, WGSL prelude chuẩn (`CustomIn` + `sys.user_data[0..16]`), tự áp SDF rounded mask + clip + scissor partial damage trên GPU và `fallback_color` trên CPU
+- [x] **Pha 9.4 — Multi-Window Desktop Engine (`window.rs`) & Multi-Window `TestHarness`:**
+  - [x] `WindowId`, `WindowInfo`, `WindowManager`, `RuntimeCx::open_window`/`close_window`/`focus_window`, hook `App::*_window` (0 breaking change), chia sẻ `TextEngine` & `OsClipboard` xuyên suốt mọi cửa sổ, và kiểm thử đa cửa sổ headless đầy đủ trên `TestHarness`
+- [x] **Pha 9.5 — Opt-in Native Dialogs (`dialog.rs`) & System Tray / Menubar (`tray.rs`):**
+  - [x] Kiểu độc lập OS + `MockDialogProvider` & `TrayController` (tích hợp `EventProxy::wake`) luôn dùng được ở headless/CI + feature opt-in `native-dialogs` (`rfd 0.17` thuần Rust `xdg-portal`) và `tray` (`tray-icon 0.25` thuần Rust `ksni` D-Bus — 0 GTK/libxdo)
+- [x] **Pha 9.6 — 0-Dep PNG Screenshot (`png.rs`), MCP `take_screenshot` + MCP Streamable HTTP (`mcp_http.rs`) & Studio Wave 9 Lab:**
+  - [x] Bộ mã hóa PNG thuần Rust 0 dep (`encode_png_rgba`, `SoftwareRenderer::encode_png`, `GpuOffscreenRenderer::encode_png`)
+  - [x] Mở rộng `uicraft-agent` (giữ nguyên **3/3 runtime deps**): `AgentTarget::capture_screenshot_png`, MCP tool #5 `take_screenshot`, và `McpHttpServer` (`POST /mcp` + `GET /health` + Bearer Auth thuần `std::net::TcpListener`) + tab **Wave 9 Engine Lab** trong [examples/studio](examples/studio)

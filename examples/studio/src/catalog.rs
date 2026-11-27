@@ -124,6 +124,7 @@ impl BehaviorGroup {
                 PrimitiveDemo::ToastQueue,
                 PrimitiveDemo::AnimationLab,
                 PrimitiveDemo::AgentGuardrails,
+                PrimitiveDemo::EngineLab,
             ],
         }
     }
@@ -189,6 +190,7 @@ pub enum PrimitiveDemo {
     ToastQueue,
     AnimationLab,
     AgentGuardrails,
+    EngineLab,
 }
 
 impl PrimitiveDemo {
@@ -242,6 +244,7 @@ impl PrimitiveDemo {
             Self::ToastQueue => "ToastQueue",
             Self::AnimationLab => "Tween & Spring",
             Self::AgentGuardrails => "Agent Guardrails",
+            Self::EngineLab => "Wave 9 Engine Lab",
         }
     }
 
@@ -364,6 +367,9 @@ impl PrimitiveDemo {
             }
             Self::AgentGuardrails => {
                 "Thử 3 Guardrail: secret (ẩn mật khẩu), off_limits (ẩn nhánh), confirm (xác nhận)."
+            }
+            Self::EngineLab => {
+                "Wave 9 Desktop Engine: BackdropBlur (Glassmorphism), 2D Vector Path, 0-dep SvgIcon & Custom WGSL Shader!"
             }
         }
     }

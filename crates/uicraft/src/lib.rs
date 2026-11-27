@@ -101,7 +101,7 @@ pub use uicraft_agent as agent;
 #[cfg(feature = "runtime")]
 pub use uicraft_runtime::{
     ActiveRenderer, App, EventProxy, RendererPreference, RuntimeCx, WindowCommand, WindowConfig,
-    run, run_with_renderer, taffy,
+    WindowId, WindowInfo, WindowManager, run, run_with_renderer, taffy,
 };
 
 /// Convenient re-exports for building applications with UICraft.
@@ -123,18 +123,29 @@ pub mod prelude {
     #[cfg(feature = "primitives")]
     pub use uicraft_primitives::*;
 
+    #[cfg(all(feature = "runtime", feature = "tray"))]
+    pub use uicraft_runtime::OsTrayHandle;
+    #[cfg(all(feature = "runtime", feature = "svg-full"))]
+    pub use uicraft_runtime::SvgDocument;
     #[cfg(feature = "runtime")]
     pub use uicraft_runtime::{
-        ActiveRenderer, App, Background, BoxShadowSpec, BoxStyle, Color, DamageRect, DamageReport,
-        DamageTracker, DecorationRect, DrawCmd, EventProxy, FileStorage, FontFamily, GlyphBitmap,
-        GlyphCluster, GlyphContent, ImageData, ImageId, LineMetrics, PaintCx, PartRenderer,
-        PartSpec, PartState, PartStateFlags, PartsConfig, PositionedGlyph, RendererPreference,
-        RuntimeCx, Scene, ShapedLayout, SlotBinding, Style, StyleHotReloader, StyleSheet,
-        StyleSheetError, SubpixelMode, TestHarness, TextAlign, TextEditPaintStyle, TextEngine,
-        TextMetrics, TextOverflow, TextRun, TextStyle, TokenValue, UnstyledTree, VirtualCodeLine,
-        VirtualCodePaintStyle, WcagLevel, WindowCommand, WindowConfig, contrast_ratio, meets_wcag,
+        ActiveRenderer, App, BackdropBlurSpec, Background, BoxShadowSpec, BoxStyle, Color,
+        DamageRect, DamageReport, DamageTracker, DecorationRect, DialogProvider, DialogResponse,
+        DrawCmd, EventProxy, FileDialogMode, FileDialogRequest, FileFilter, FileStorage,
+        FontFamily, GlyphBitmap, GlyphCluster, GlyphContent, GridTrack, ImageData, ImageId,
+        LineCap, LineJoin, LineMetrics, MessageDialogButtons, MessageDialogLevel,
+        MessageDialogRequest, MockDialogProvider, NativeMenuBar, NativeMenuId, NativeMenuItem,
+        OsDialogProvider, PaintCx, PartRenderer, PartSpec, PartState, PartStateFlags, PartsConfig,
+        PathFillRule, PathVerb, PositionedGlyph, RendererPreference, RuntimeCx, Scene,
+        ShapedLayout, SlotBinding, StrokeStyle, Style, StyleHotReloader, StyleSheet,
+        StyleSheetError, SubpixelMode, SvgIcon, SvgPaint, SvgShape, TestHarness, TextAlign,
+        TextEditPaintStyle, TextEngine, TextMetrics, TextOverflow, TextRun, TextStyle, TokenValue,
+        TrayController, TraySpec, UnstyledTree, VectorPath, VectorPathBuilder, VirtualCodeLine,
+        VirtualCodePaintStyle, WcagLevel, WindowCommand, WindowConfig, WindowId, WindowInfo,
+        WindowManager, contrast_ratio, encode_png_premultiplied_rgba, encode_png_rgba, flex_center,
+        flex_col, flex_row, grid_columns, grid_item, grid_layout, grid_place, meets_wcag,
         paint_text_editor, paint_virtual_code_lines, parse_color_str, relative_luminance, run,
-        run_with_renderer, taffy,
+        run_with_renderer, show_file_dialog, show_message_dialog, taffy,
     };
 
     #[cfg(feature = "agent")]

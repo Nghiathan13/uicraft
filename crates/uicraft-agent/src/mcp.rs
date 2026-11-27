@@ -14,7 +14,8 @@ use std::io::{self, BufRead, Write};
 use serde_json::{Value, json};
 
 use crate::{
-    ActStep, AgentObserver, AgentQuery, AgentTarget, act, parse_role_name, query, snapshot,
+    ActStep, AgentObserver, AgentQuery, AgentTarget, act, encode_base64, parse_role_name, query,
+    snapshot,
 };
 
 /// Phiên bản giao thức MCP mặc định được thương lượng trong `initialize`.
@@ -215,6 +216,29 @@ fn handle_tools_call<T: AgentTarget>(
                 Err(e) => ok_response(req_id, tool_text_result(e.to_string(), true)),
             }
         }
+        "take_screenshot" => match target.capture_screenshot_png() {
+            Some(png) if !png.is_empty() => {
+                let encoded = encode_base64(&png);
+                ok_response(
+                    req_id,
+                    json!({
+                        "content": [{
+                            "type": "image",
+                            "data": encoded,
+                            "mimeType": "image/png"
+                        }],
+                        "isError": false
+                    }),
+                )
+            }
+            _ => ok_response(
+                req_id,
+                tool_text_result(
+                    "Screenshot capture is not enabled on this AgentTarget".to_string(),
+                    true,
+                ),
+            ),
+        },
         other => error_response(req_id, -32602, &format!("Unknown tool: `{other}`")),
     }
 }
@@ -298,6 +322,14 @@ fn tool_definitions() -> Value {
                     },
                     "confirmed": { "type": "boolean", "description": "Set true only after explicit human confirmation for confirm-guarded actions." }
                 }
+            }
+        },
+        {
+            "name": "take_screenshot",
+            "description": "Capture a base64-encoded PNG screenshot of the live UI for multimodal visual verification when supported by the target.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {}
             }
         }
     ])

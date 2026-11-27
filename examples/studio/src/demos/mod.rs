@@ -106,7 +106,7 @@ pub fn build_demo(
         }
         Calendar | DatePicker | DateRangePicker | DataGrid | SortableList | KanbanBoard
         | FileDropZone | ScrollArea | Tree | Pagination | ProgressMeter | ToastQueue
-        | AnimationLab | AgentGuardrails => {
+        | AnimationLab | AgentGuardrails | EngineLab => {
             part3_grid_dnd_scroll::build(stage, demo, tree, pal, stage_rect)
         }
     }
@@ -135,7 +135,7 @@ pub fn handle_demo_event(
         ),
         Calendar | DatePicker | DateRangePicker | DataGrid | SortableList | KanbanBoard
         | FileDropZone | ScrollArea | Tree | Pagination | ProgressMeter | ToastQueue
-        | AnimationLab | AgentGuardrails => (
+        | AnimationLab | AgentGuardrails | EngineLab => (
             part3_grid_dnd_scroll::handle_event(stage, demo, event, now),
             None,
         ),

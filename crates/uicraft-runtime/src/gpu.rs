@@ -11,6 +11,9 @@ use cosmic_text::CacheKey;
 use winit::window::Window;
 
 use crate::damage::{DamageRect, DamageReport, cmd_visual_bounds};
+use crate::gpu_blur::{BlurOp, GpuBlurState};
+use crate::gpu_path::GpuVectorCache;
+use crate::gpu_shader::{CustomShaderOp, GpuCustomShaderState};
 use crate::image::{ImageData, ImageId};
 use crate::scene::{DrawCmd, Scene, intersect_clip};
 use crate::text::{
@@ -476,6 +479,16 @@ struct RgbaGlyphEntry {
     content: GlyphContent,
 }
 
+enum RenderOp {
+    Draw {
+        region: DamageRect,
+        pipe: BatchPipeline,
+        range: Range<u32>,
+    },
+    BackdropBlur(BlurOp),
+    CustomShader(Box<CustomShaderOp>),
+}
+
 /// Lõi GPU pipeline dùng chung cho cả cửa sổ thật và offscreen headless.
 struct GpuCore {
     device: wgpu::Device,
@@ -489,6 +502,12 @@ struct GpuCore {
     pipeline: wgpu::RenderPipeline,
     /// Biên dịch lười 2 pipeline Subpixel LCD chỉ khi lần đầu gặp `SubpixelMode::Rgb | Bgr`.
     subpixel_pipelines: Option<(wgpu::RenderPipeline, wgpu::RenderPipeline)>,
+    /// Khởi tạo lười GPU BackdropBlur (0 MB VRAM nếu scene không dùng kính mờ).
+    blur_state: Option<GpuBlurState>,
+    /// Khởi tạo lười Custom WGSL Fragment Shader escape hatch.
+    custom_shader_state: Option<GpuCustomShaderState>,
+    /// Bounded LRU cache cho 2D Vector `Path` & `SvgIcon` (upload 1 lần vào `ImageAtlas`).
+    vector_cache: GpuVectorCache,
     uniform_buf: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     atlas: GlyphAtlas,
@@ -498,7 +517,7 @@ struct GpuCore {
     instance_buf: wgpu::Buffer,
     instance_capacity: usize,
     quads: Vec<GpuQuad>,
-    batches: Vec<(DamageRect, BatchPipeline, Range<u32>)>,
+    ops: Vec<RenderOp>,
     /// Bộ đệm tái sử dụng — tránh cấp phát `Vec` cho từng `DrawText` / `DrawRichText` & `clip_stack`!
     scratch_glyphs: Vec<PositionedGlyph>,
     scratch_bgs: Vec<DecorationRect>,
@@ -728,6 +747,9 @@ impl GpuCore {
             image_sampler,
             pipeline,
             subpixel_pipelines: None,
+            blur_state: None,
+            custom_shader_state: None,
+            vector_cache: GpuVectorCache::default(),
             uniform_buf,
             bind_group,
             atlas,
@@ -737,7 +759,7 @@ impl GpuCore {
             instance_buf,
             instance_capacity: initial_cap,
             quads: Vec::with_capacity(initial_cap),
-            batches: Vec::with_capacity(16),
+            ops: Vec::with_capacity(16),
             scratch_glyphs: Vec::with_capacity(64),
             scratch_bgs: Vec::with_capacity(16),
             scratch_decs: Vec::with_capacity(16),
@@ -843,7 +865,11 @@ impl GpuCore {
     fn push_quad(&mut self, region: DamageRect, pipeline: BatchPipeline, quad: GpuQuad) {
         let idx = self.quads.len() as u32;
         self.quads.push(quad);
-        if let Some((last_reg, last_pipe, range)) = self.batches.last_mut()
+        if let Some(RenderOp::Draw {
+            region: last_reg,
+            pipe: last_pipe,
+            range,
+        }) = self.ops.last_mut()
             && *last_reg == region
             && *last_pipe == pipeline
             && range.end == idx
@@ -851,7 +877,11 @@ impl GpuCore {
             range.end = idx + 1;
             return;
         }
-        self.batches.push((region, pipeline, idx..(idx + 1)));
+        self.ops.push(RenderOp::Draw {
+            region,
+            pipe: pipeline,
+            range: idx..(idx + 1),
+        });
     }
 
     fn resolve_rgba_glyph(
@@ -1473,6 +1503,181 @@ impl GpuCore {
                                 );
                             }
                         }
+                        DrawCmd::BackdropBlur {
+                            rect,
+                            radius,
+                            blur_radius,
+                            tint,
+                        } => {
+                            if rect.width <= 0.0 || rect.height <= 0.0 {
+                                continue;
+                            }
+                            self.ops.push(RenderOp::BackdropBlur(BlurOp {
+                                region,
+                                rect_px: [
+                                    rect.x as f32 * scale_f,
+                                    rect.y as f32 * scale_f,
+                                    rect.width as f32 * scale_f,
+                                    rect.height as f32 * scale_f,
+                                ],
+                                radius_px: radius.max(0.0) * scale_f,
+                                blur_radius_px: blur_radius.max(0.0) * scale_f,
+                                tint: tint.to_f32_rgba(),
+                                clip_rect: active_clip,
+                                clip_radius: active_clip_radius,
+                            }));
+                        }
+                        DrawCmd::FillPath {
+                            path,
+                            fill_rule,
+                            color,
+                        } => {
+                            if let Some(cached) = self
+                                .vector_cache
+                                .get_or_rasterize_fill(path, *fill_rule, *color, scale_f)
+                                .cloned()
+                            {
+                                let (uploaded, resized) = self.image_atlas.get_or_upload(
+                                    &self.device,
+                                    &self.queue,
+                                    &cached.image,
+                                );
+                                if resized {
+                                    self.rebuild_bind_group();
+                                }
+                                if let Some(entry) = uploaded {
+                                    self.push_quad(
+                                        region,
+                                        BatchPipeline::Main,
+                                        GpuQuad {
+                                            pos_size: [
+                                                cached.offset_x,
+                                                cached.offset_y,
+                                                cached.image.width() as f32,
+                                                cached.image.height() as f32,
+                                            ],
+                                            clip_rect: active_clip,
+                                            color: [1.0, 1.0, 1.0, 1.0],
+                                            uv_rect: [entry.u0, entry.v0, entry.u1, entry.v1],
+                                            params: [0.0, 0.0, 0.0, 6.0],
+                                            color2: [0.0; 4],
+                                            clip_extra: [active_clip_radius, 0.0, 0.0, 0.0],
+                                        },
+                                    );
+                                }
+                            }
+                        }
+                        DrawCmd::StrokePath {
+                            path,
+                            stroke,
+                            color,
+                        } => {
+                            if let Some(cached) = self
+                                .vector_cache
+                                .get_or_rasterize_stroke(path, stroke, *color, scale_f)
+                                .cloned()
+                            {
+                                let (uploaded, resized) = self.image_atlas.get_or_upload(
+                                    &self.device,
+                                    &self.queue,
+                                    &cached.image,
+                                );
+                                if resized {
+                                    self.rebuild_bind_group();
+                                }
+                                if let Some(entry) = uploaded {
+                                    self.push_quad(
+                                        region,
+                                        BatchPipeline::Main,
+                                        GpuQuad {
+                                            pos_size: [
+                                                cached.offset_x,
+                                                cached.offset_y,
+                                                cached.image.width() as f32,
+                                                cached.image.height() as f32,
+                                            ],
+                                            clip_rect: active_clip,
+                                            color: [1.0, 1.0, 1.0, 1.0],
+                                            uv_rect: [entry.u0, entry.v0, entry.u1, entry.v1],
+                                            params: [0.0, 0.0, 0.0, 6.0],
+                                            color2: [0.0; 4],
+                                            clip_extra: [active_clip_radius, 0.0, 0.0, 0.0],
+                                        },
+                                    );
+                                }
+                            }
+                        }
+                        DrawCmd::DrawSvg { rect, icon, color } => {
+                            let w_px = (rect.width as f32 * scale_f).round().max(1.0) as u32;
+                            let h_px = (rect.height as f32 * scale_f).round().max(1.0) as u32;
+                            if let Some(cached) = self
+                                .vector_cache
+                                .get_or_rasterize_svg(icon, w_px, h_px, *color)
+                                .cloned()
+                            {
+                                let (uploaded, resized) = self.image_atlas.get_or_upload(
+                                    &self.device,
+                                    &self.queue,
+                                    &cached.image,
+                                );
+                                if resized {
+                                    self.rebuild_bind_group();
+                                }
+                                if let Some(entry) = uploaded {
+                                    self.push_quad(
+                                        region,
+                                        BatchPipeline::Main,
+                                        GpuQuad {
+                                            pos_size: [
+                                                rect.x as f32 * scale_f,
+                                                rect.y as f32 * scale_f,
+                                                rect.width as f32 * scale_f,
+                                                rect.height as f32 * scale_f,
+                                            ],
+                                            clip_rect: active_clip,
+                                            color: [1.0, 1.0, 1.0, 1.0],
+                                            uv_rect: [entry.u0, entry.v0, entry.u1, entry.v1],
+                                            params: [0.0, 0.0, 0.0, 6.0],
+                                            color2: [0.0; 4],
+                                            clip_extra: [active_clip_radius, 0.0, 0.0, 0.0],
+                                        },
+                                    );
+                                }
+                            }
+                        }
+                        DrawCmd::CustomShader {
+                            rect,
+                            radius,
+                            shader_id,
+                            wgsl_body,
+                            uniforms,
+                            ..
+                        } => {
+                            if rect.width <= 0.0 || rect.height <= 0.0 {
+                                continue;
+                            }
+                            let mut packed = [[0.0f32; 4]; 16];
+                            for (dst, src) in packed.iter_mut().zip(uniforms.iter()) {
+                                *dst = *src;
+                            }
+                            self.ops
+                                .push(RenderOp::CustomShader(Box::new(CustomShaderOp {
+                                    region,
+                                    shader_id: *shader_id,
+                                    wgsl_body: wgsl_body.clone(),
+                                    rect_px: [
+                                        rect.x as f32 * scale_f,
+                                        rect.y as f32 * scale_f,
+                                        rect.width as f32 * scale_f,
+                                        rect.height as f32 * scale_f,
+                                    ],
+                                    radius_px: radius.max(0.0) * scale_f,
+                                    scale: scale_f,
+                                    clip_rect: active_clip,
+                                    clip_radius: active_clip_radius,
+                                    uniforms: packed,
+                                })));
+                        }
                         DrawCmd::Clear { .. }
                         | DrawCmd::PushClip { .. }
                         | DrawCmd::PushRoundedClip { .. }
@@ -1489,6 +1694,7 @@ impl GpuCore {
     fn encode_scene(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
+        target_tex: Option<&wgpu::Texture>,
         view: &wgpu::TextureView,
         width: u32,
         height: u32,
@@ -1529,7 +1735,7 @@ impl GpuCore {
         ];
 
         self.quads.clear();
-        self.batches.clear();
+        self.ops.clear();
 
         let is_full = match damage {
             DamageReport::None => return 0,
@@ -1581,21 +1787,130 @@ impl GpuCore {
                 .write_buffer(&self.instance_buf, 0, bytemuck::cast_slice(&self.quads));
         }
 
-        if self
-            .batches
-            .iter()
-            .any(|&(_, pipe, _)| pipe == BatchPipeline::Subpixel)
-        {
+        if self.ops.iter().any(|op| {
+            matches!(
+                op,
+                RenderOp::Draw {
+                    pipe: BatchPipeline::Subpixel,
+                    ..
+                }
+            )
+        }) {
             self.ensure_subpixel_pipelines();
         }
 
-        let load_op = if is_full {
-            wgpu::LoadOp::Clear(clear_color)
-        } else {
-            wgpu::LoadOp::Load
-        };
+        let mut cleared = !is_full;
+        let total_ops = self.ops.len();
+        let mut cursor = 0usize;
 
-        {
+        // Nếu không có op nào nhưng is_full, vẫn phải clear màn hình!
+        if total_ops == 0 && !cleared {
+            let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("uicraft-runtime-clear-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(clear_color),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            return 0;
+        }
+
+        while cursor < total_ops {
+            if let RenderOp::BackdropBlur(blur_op) = self.ops[cursor] {
+                if !cleared {
+                    let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("uicraft-runtime-pre-blur-clear"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(clear_color),
+                                store: wgpu::StoreOp::Store,
+                            },
+                        })],
+                        depth_stencil_attachment: None,
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        multiview_mask: None,
+                    });
+                    cleared = true;
+                }
+                if let Some(tex) = target_tex {
+                    let blur_state = self
+                        .blur_state
+                        .get_or_insert_with(|| GpuBlurState::new(&self.device, self.target_format));
+                    blur_state.execute(
+                        &self.device,
+                        &self.queue,
+                        encoder,
+                        tex,
+                        view,
+                        width,
+                        height,
+                        blur_op,
+                    );
+                }
+                cursor += 1;
+                continue;
+            }
+
+            if let RenderOp::CustomShader(ref shader_op) = self.ops[cursor] {
+                if !cleared {
+                    let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("uicraft-runtime-pre-shader-clear"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(clear_color),
+                                store: wgpu::StoreOp::Store,
+                            },
+                        })],
+                        depth_stencil_attachment: None,
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        multiview_mask: None,
+                    });
+                    cleared = true;
+                }
+                let sh_state = self.custom_shader_state.get_or_insert_with(|| {
+                    GpuCustomShaderState::new(&self.device, self.target_format)
+                });
+                sh_state.execute(
+                    &self.device,
+                    &self.queue,
+                    encoder,
+                    view,
+                    width,
+                    height,
+                    shader_op,
+                );
+                cursor += 1;
+                continue;
+            }
+
+            let start = cursor;
+            while cursor < total_ops && matches!(self.ops[cursor], RenderOp::Draw { .. }) {
+                cursor += 1;
+            }
+            let load_op = if !cleared {
+                cleared = true;
+                wgpu::LoadOp::Clear(clear_color)
+            } else {
+                wgpu::LoadOp::Load
+            };
+
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("uicraft-runtime-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1612,11 +1927,16 @@ impl GpuCore {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            if !self.batches.is_empty() {
-                pass.set_bind_group(0, &self.bind_group, &[]);
-                pass.set_vertex_buffer(0, self.instance_buf.slice(..));
-                let mut current_pipe: Option<BatchPipeline> = None;
-                for &(rect, pipe, ref range) in &self.batches {
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.set_vertex_buffer(0, self.instance_buf.slice(..));
+            let mut current_pipe: Option<BatchPipeline> = None;
+            for op in &self.ops[start..cursor] {
+                if let RenderOp::Draw {
+                    region: rect,
+                    pipe,
+                    range,
+                } = op
+                {
                     pass.set_scissor_rect(rect.x, rect.y, rect.width, rect.height);
                     match pipe {
                         BatchPipeline::Main => {
@@ -1823,6 +2143,7 @@ impl GpuWindowRenderer {
             // rồi DMA copy 1 phát sang swapchain -> không bao giờ lỗi triple-buffering!
             let q = self.core.encode_scene(
                 &mut encoder,
+                Some(&self.backing_tex),
                 &self.backing_view,
                 self.config.width,
                 self.config.height,
@@ -1848,6 +2169,7 @@ impl GpuWindowRenderer {
                 .create_view(&wgpu::TextureViewDescriptor::default());
             self.core.encode_scene(
                 &mut encoder,
+                None,
                 &view,
                 self.config.width,
                 self.config.height,
@@ -1960,6 +2282,7 @@ impl GpuOffscreenRenderer {
                 });
         let quads = self.core.encode_scene(
             &mut encoder,
+            Some(&self.target),
             &self.target_view,
             self.width,
             self.height,
@@ -2028,5 +2351,11 @@ impl GpuOffscreenRenderer {
         drop(mapped);
         staging.unmap();
         out
+    }
+
+    /// Đọc lại khung hình GPU hiện tại và mã hóa thành ảnh PNG RGBA8 hợp lệ (thuần Rust, 0 dependency).
+    pub fn encode_png(&self) -> Option<Vec<u8>> {
+        let rgba = self.readback_rgba();
+        crate::png::encode_png_rgba(self.width, self.height, &rgba)
     }
 }

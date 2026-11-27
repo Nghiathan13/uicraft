@@ -527,6 +527,16 @@ fn parse_box_style(
         b = b.shadow(blur, ox, oy, color);
     }
 
+    if let Some(bb) = obj.get("backdrop_blur") {
+        let blur_radius = resolve_f32(bb, tokens)?;
+        let tint = obj
+            .get("backdrop_tint")
+            .map(|v| resolve_color(v, tokens))
+            .transpose()?
+            .unwrap_or(Color::TRANSPARENT);
+        b = b.backdrop_blur(blur_radius, tint);
+    }
+
     if let Some(rc) = obj.get("focus_ring_color") {
         b.focus_ring_color = Some(resolve_color(rc, tokens)?);
     }

@@ -3,11 +3,11 @@
 > Unstyled headless, AI-native, GPU/CPU exact-damage UI framework for native Rust desktop apps.
 
 ## Core Crates
-- `crates/uicraft`: Umbrella facade crate (`use uicraft::prelude::*;`) with feature flags `primitives`, `runtime`, `agent`, `gpu`, `software`.
-- `crates/uicraft-behaviors`: 30 zero-dependency Sans-I/O interaction behaviors, B-Tree `Rope`, UAX #29 grapheme utilities, `TapGesture`, `Tween`/`Spring` animation, and WAI-ARIA 1.2 `SemanticsTree` + `audit_semantics_tree()`.
-- `crates/uicraft-primitives`: 52 unstyled headless primitives (29/29 WAI-ARIA APG + Reka/Ark/React Aria + `CodeEditor`) with 100% auto-semantics. Depends only on `uicraft-behaviors`.
-- `crates/uicraft-runtime`: Dual `wgpu 30` GPU + `tiny-skia` CPU renderer with 100.00% exact pixel damage, Rich Text & Subpixel LCD AA & Color Emoji, per-line layout cache, `ImageAtlas`, `UnstyledTree`, `Style::when`, live JSON/TOML `StyleHotReloader`, WCAG 2.2 contrast audit, and `TestHarness`.
-- `crates/uicraft-agent`: AI agent semantic bridge (`snapshot`, `query`, `act`), Guardrails (`secret`, `off_limits`, `confirm`), MCP JSON-RPC 2.0 stdio server, and CLI dispatcher.
+- `crates/uicraft`: Umbrella facade crate (`use uicraft::prelude::*;`) with feature flags `primitives`, `runtime`, `agent`, `gpu`, `software`, `clipboard`, and opt-in `svg-full`, `native-dialogs`, `tray`.
+- `crates/uicraft-behaviors`: 35 zero-dependency Sans-I/O interaction behaviors, B-Tree `Rope`, `VariableHeightVirtualizer` (Fenwick), UAX #29 grapheme utilities, `TapGesture`, `Tween`/`Spring` animation, and WAI-ARIA 1.2 `SemanticsTree` + `audit_semantics_tree()`.
+- `crates/uicraft-primitives`: 58 unstyled headless primitives (29/29 WAI-ARIA APG + Reka/Ark/React Aria + `CodeEditor` + `VirtualList`) with 100% auto-semantics. Depends only on `uicraft-behaviors`.
+- `crates/uicraft-runtime`: Dual `wgpu 30` GPU + `tiny-skia` CPU desktop engine with 100.00% exact pixel damage, `BackdropBlur`, CSS Grid helpers, 2D `VectorPath`, 0-dep `SvgIcon` + opt-in `svg-full` (`usvg`/`resvg`), Custom WGSL shaders, Multi-Window + headless `TestHarness`, opt-in Native Dialogs & System Tray, 0-dep PNG encoder, Rich Text & Subpixel LCD AA, `ImageAtlas`, `UnstyledTree`, live JSON/TOML `StyleHotReloader`, and WCAG 2.2 contrast audit.
+- `crates/uicraft-agent`: AI agent semantic bridge (`snapshot`, `observe`, `query`, `act`, `take_screenshot`), Guardrails (`secret`, `off_limits`, `confirm`), MCP JSON-RPC 2.0 `stdio` & 0-dep Streamable HTTP (`McpHttpServer`), and CLI dispatcher (3/3 runtime deps).
 - `crates/uicraft-cli`: Zero-dependency CLI (`uicraft new`, `uicraft add`, `uicraft list`, `uicraft theme`, `uicraft doctor`) embedding 10 Geist styled recipes and 3 WCAG AAA TOML themes from `registry/`.
 
 ## Agent & Engineering Docs

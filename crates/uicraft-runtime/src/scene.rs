@@ -8,6 +8,8 @@ use std::borrow::Cow;
 use uicraft_behaviors::{Rect, Size};
 
 use crate::image::ImageData;
+use crate::path::{PathFillRule, StrokeStyle, VectorPath};
+use crate::svg::SvgIcon;
 use crate::text::{TextOverflow, TextRun, TextStyle};
 
 /// Màu RGBA 8-bit trung lập (không phụ thuộc `tiny-skia` hay `wgpu`).
@@ -129,6 +131,42 @@ pub enum DrawCmd {
         image: ImageData,
         radius: f32,
         tint: Color,
+    },
+    /// Hiệu ứng kính mờ (Glassmorphism): làm mờ nội dung nền phía sau `rect` theo `blur_radius`
+    /// kèm bo góc SDF `radius` và phủ lớp màu bán trong suốt `tint` (hỗ trợ cả GPU & CPU).
+    BackdropBlur {
+        rect: Rect,
+        radius: f32,
+        blur_radius: f32,
+        tint: Color,
+    },
+    /// Tô đường dẫn vector 2D (Bézier / SVG path) với `PathFillRule::NonZero | EvenOdd`.
+    FillPath {
+        path: VectorPath,
+        fill_rule: PathFillRule,
+        color: Color,
+    },
+    /// Vẽ nét viền đường dẫn vector 2D (`StrokeStyle`: độ dày, đầu mút, nối góc, nét đứt).
+    StrokePath {
+        path: VectorPath,
+        stroke: StrokeStyle,
+        color: Color,
+    },
+    /// Vẽ biểu tượng SVG nhẹ (`SvgIcon`, 0 external deps) sắc nét ở mọi mật độ DPI.
+    DrawSvg {
+        rect: Rect,
+        icon: SvgIcon,
+        color: Color,
+    },
+    /// Escape hatch Custom GPU WGSL Fragment Shader (`fn fs_custom(in: CustomIn) -> vec4<f32>`),
+    /// tự động tôn trọng bo góc SDF, `clip_stack`, Z-order và `DamageTracker`, kèm `fallback_color` cho CPU.
+    CustomShader {
+        rect: Rect,
+        radius: f32,
+        shader_id: u64,
+        wgsl_body: Cow<'static, str>,
+        uniforms: Vec<[f32; 4]>,
+        fallback_color: Color,
     },
 }
 
@@ -372,6 +410,66 @@ impl<'a> PaintCx<'a> {
     /// Tiện ích vẽ icon đơn sắc (tạo từ `ImageData::from_alpha_mask`) nhuộm theo màu `color`.
     pub fn draw_icon(&mut self, rect: Rect, icon: ImageData, color: Color) {
         self.draw_image(rect, icon, 0.0, color);
+    }
+
+    /// Hiệu ứng kính mờ Glassmorphism: làm mờ nền phía sau `rect` theo `blur_radius` (logical px)
+    /// kèm bo góc `radius` và lớp phủ màu `tint` (hoạt động đồng nhất trên GPU & CPU + Partial Damage).
+    pub fn backdrop_blur(&mut self, rect: Rect, radius: f32, blur_radius: f32, tint: Color) {
+        self.scene.push(DrawCmd::BackdropBlur {
+            rect,
+            radius,
+            blur_radius,
+            tint,
+        });
+    }
+
+    /// Tô vùng kín của đường dẫn vector 2D [`VectorPath`] trên cả CPU & GPU.
+    pub fn fill_path(&mut self, path: VectorPath, fill_rule: PathFillRule, color: Color) {
+        self.scene.push(DrawCmd::FillPath {
+            path,
+            fill_rule,
+            color,
+        });
+    }
+
+    /// Vẽ nét viền cho đường dẫn vector 2D [`VectorPath`] trên cả CPU & GPU.
+    pub fn stroke_path(&mut self, path: VectorPath, stroke: StrokeStyle, color: Color) {
+        self.scene.push(DrawCmd::StrokePath {
+            path,
+            stroke,
+            color,
+        });
+    }
+
+    /// Vẽ biểu tượng SVG nhẹ [`SvgIcon`] tự scale theo `rect` & DPI (nhuộm `currentColor` theo `color`).
+    pub fn draw_svg(&mut self, rect: Rect, icon: SvgIcon, color: Color) {
+        self.scene.push(DrawCmd::DrawSvg { rect, icon, color });
+    }
+
+    /// Vẽ một Custom WGSL Fragment Shader tùy biến (`fn fs_custom(in: CustomIn) -> vec4<f32>`)
+    /// với tối đa 16 `vec4<f32>` uniforms (`sys.user_data[0..16]`) và màu dự phòng cho CPU backend.
+    pub fn draw_custom_shader(
+        &mut self,
+        rect: Rect,
+        radius: f32,
+        wgsl_body: impl Into<Cow<'static, str>>,
+        uniforms: Vec<[f32; 4]>,
+        fallback_color: Color,
+    ) {
+        let body = wgsl_body.into();
+        let mut h = 0xcbf2_9ce4_8422_2325_u64;
+        for &b in body.as_bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        self.scene.push(DrawCmd::CustomShader {
+            rect,
+            radius,
+            shader_id: h,
+            wgsl_body: body,
+            uniforms,
+            fallback_color,
+        });
     }
 }
 

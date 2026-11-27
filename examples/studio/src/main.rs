@@ -781,8 +781,8 @@ mod tests {
             }
         }
         assert_eq!(
-            visited, 48,
-            "Phải kiểm định đủ 48 màn hình demo phủ 52 primitives (kèm RichText & 100k Rope CodeEditor)!"
+            visited, 49,
+            "Phải kiểm định đủ 49 màn hình demo phủ 52 primitives (kèm RichText & 100k Rope CodeEditor + Wave 9 Engine Lab)!"
         );
     }
 

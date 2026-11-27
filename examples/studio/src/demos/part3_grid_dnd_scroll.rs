@@ -1023,6 +1023,134 @@ pub fn build(
                 },
             );
         }
+        PrimitiveDemo::EngineLab => {
+            let fg = pal.fg;
+            let accent = pal.accent;
+            let border = pal.border;
+            let stage_w = (r.width - 40.0).max(420.0);
+            place_part(
+                tree,
+                PartSpec::new(NodeId(9_900))
+                    .z_index(1)
+                    .semantics(SemanticsNode::new(
+                        NodeId(9_900),
+                        Role::Region,
+                        "Wave 9 Desktop Engine Showcase",
+                    ))
+                    .render_slot(move |cx, r, _| {
+                        // 1. Custom WGSL Shader aurora card (with clean CPU fallback)
+                        let shader_rect = Rect {
+                            x: r.x,
+                            y: r.y,
+                            width: (r.width * 0.48).max(180.0),
+                            height: 150.0,
+                        };
+                        const AURORA_WGSL: &str = r#"
+fn custom_fragment(in: CustomIn) -> vec4<f32> {
+    let c1 = vec3<f32>(0.14, 0.39, 0.92);
+    let c2 = vec3<f32>(0.55, 0.24, 0.96);
+    let c3 = vec3<f32>(0.06, 0.72, 0.51);
+    let mix1 = mix(c1, c2, clamp(in.uv.x, 0.0, 1.0));
+    let final_rgb = mix(mix1, c3, clamp(in.uv.y * 0.85, 0.0, 1.0));
+    return vec4<f32>(final_rgb, 1.0);
+}
+"#;
+                        cx.draw_custom_shader(
+                            shader_rect,
+                            14.0,
+                            AURORA_WGSL,
+                            vec![[1.0, 0.5, 0.25, 1.0]],
+                            Color::from_rgb8(59, 130, 246),
+                        );
+
+                        // 2. BackdropBlur Glassmorphism panel floating over the shader
+                        let glass_rect = Rect {
+                            x: shader_rect.x + 18.0,
+                            y: shader_rect.y + 42.0,
+                            width: (shader_rect.width - 36.0).max(120.0),
+                            height: 82.0,
+                        };
+                        cx.backdrop_blur(
+                            glass_rect,
+                            12.0,
+                            14.0,
+                            Color::from_rgba8(255, 255, 255, 42),
+                        );
+                        cx.stroke_rounded_rect(
+                            glass_rect,
+                            12.0,
+                            1.0,
+                            Color::from_rgba8(255, 255, 255, 120),
+                        );
+                        cx.draw_text_left(
+                            Rect {
+                                x: glass_rect.x + 14.0,
+                                y: glass_rect.y + 18.0,
+                                width: glass_rect.width - 28.0,
+                                height: 22.0,
+                            },
+                            "Glassmorphism BackdropBlur + WGSL",
+                            uicraft_runtime::TextStyle::new(13.0, (255, 255, 255)).bold(true),
+                        );
+
+                        // 3. VectorPath Bézier + 0-dep SvgIcon card
+                        let vec_rect = Rect {
+                            x: shader_rect.x + shader_rect.width + 16.0,
+                            y: r.y,
+                            width: (r.width - shader_rect.width - 16.0).max(180.0),
+                            height: 150.0,
+                        };
+                        cx.stroke_rounded_rect(vec_rect, 14.0, 1.0, border);
+                        let mut pb = uicraft_runtime::VectorPath::builder();
+                        pb.move_to(vec_rect.x as f32 + 16.0, vec_rect.y as f32 + 105.0)
+                            .cubic_to(
+                                vec_rect.x as f32 + 65.0,
+                                vec_rect.y as f32 + 25.0,
+                                vec_rect.x as f32 + 125.0,
+                                vec_rect.y as f32 + 135.0,
+                                vec_rect.x as f32 + vec_rect.width as f32 - 16.0,
+                                vec_rect.y as f32 + 60.0,
+                            );
+                        let wave = pb.build();
+                        cx.stroke_path(
+                            wave,
+                            uicraft_runtime::StrokeStyle::new(3.0)
+                                .with_cap(uicraft_runtime::LineCap::Round),
+                            accent,
+                        );
+                        if let Ok(icon) = uicraft_runtime::SvgIcon::parse(
+                            r#"<svg viewBox="0 0 24 24"><path d="M12 2L15 9L22 12L15 15L12 22L9 15L2 12L9 9Z" fill="currentColor"/></svg>"#,
+                        ) {
+                            cx.draw_svg(
+                                Rect {
+                                    x: vec_rect.x + 16.0,
+                                    y: vec_rect.y + 16.0,
+                                    width: 24.0,
+                                    height: 24.0,
+                                },
+                                icon,
+                                accent,
+                            );
+                        }
+                        cx.draw_text_left(
+                            Rect {
+                                x: vec_rect.x + 48.0,
+                                y: vec_rect.y + 18.0,
+                                width: vec_rect.width - 60.0,
+                                height: 22.0,
+                            },
+                            "2D VectorPath + 0-dep SvgIcon",
+                            uicraft_runtime::TextStyle::new(13.0, (fg.r, fg.g, fg.b)).bold(true),
+                        );
+                    }),
+                Rect {
+                    x,
+                    y,
+                    width: stage_w,
+                    height: 170.0,
+                },
+            );
+        }
         _ => {}
     }
 }

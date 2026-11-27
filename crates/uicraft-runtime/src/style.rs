@@ -210,11 +210,19 @@ pub struct BoxShadowSpec {
     pub color: Color,
 }
 
+/// Mô tả hiệu ứng kính mờ nền phía sau (`BackdropBlur` / Glassmorphism).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BackdropBlurSpec {
+    pub blur_radius: f32,
+    pub tint: Color,
+}
+
 /// Mô tả thị giác thuần dữ liệu (opt-in, không áp đặt giá trị mặc định thẩm mỹ).
 /// Các trường đều là `Option` để hợp nhất nhiều tầng trạng thái gọn sạch.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct BoxStyle {
     pub background: Option<Background>,
+    pub backdrop_blur: Option<BackdropBlurSpec>,
     pub border_color: Option<Color>,
     pub border_width: Option<f32>,
     pub radius: Option<f32>,
@@ -240,6 +248,7 @@ impl BoxStyle {
     pub const fn new() -> Self {
         Self {
             background: None,
+            backdrop_blur: None,
             border_color: None,
             border_width: None,
             radius: None,
@@ -299,6 +308,11 @@ impl BoxStyle {
             offset_y,
             color,
         });
+        self
+    }
+
+    pub const fn backdrop_blur(mut self, blur_radius: f32, tint: Color) -> Self {
+        self.backdrop_blur = Some(BackdropBlurSpec { blur_radius, tint });
         self
     }
 
@@ -373,6 +387,11 @@ impl BoxStyle {
                 overlay.background
             } else {
                 self.background
+            },
+            backdrop_blur: if overlay.backdrop_blur.is_some() {
+                overlay.backdrop_blur
+            } else {
+                self.backdrop_blur
             },
             border_color: if overlay.border_color.is_some() {
                 overlay.border_color
@@ -478,6 +497,10 @@ impl BoxStyle {
 
         if let Some(sh) = self.shadow {
             cx.draw_shadow(rect, radius, sh.blur, sh.offset_x, sh.offset_y, sh.color);
+        }
+
+        if let Some(bb) = self.backdrop_blur {
+            cx.backdrop_blur(rect, radius, bb.blur_radius, bb.tint);
         }
 
         if let Some(bg) = self.background {

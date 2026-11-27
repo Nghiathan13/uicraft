@@ -40,11 +40,21 @@ Attach directly on `SemanticsNode` — enforced across `snapshot`, `observe`, `q
 - **Confirm-guarded (delete, transfer, deploy):** `.with_confirm("Delete workspace?")` → `act` returns `ActOutcome::NeedsConfirmation` until caller passes `confirmed: true`.
 - **Disabled / Read-only:** `.with_disabled(true)` / `.with_read_only(true)` → mutating actions rejected automatically.
 
-## 4. Expose Over MCP (`stdio`) or CLI in 1 Line
-- **MCP JSON-RPC 2.0 (`snapshot`, `observe`, `query`, `act`):**
+## 4. Expose Over MCP (`stdio` or Streamable HTTP) or CLI in 1 Line
+- **MCP JSON-RPC 2.0 over `stdio` (`snapshot`, `observe`, `query`, `act`, `take_screenshot`):**
   ```rust
   uicraft::agent::mcp::serve_stdio(&mut my_agent_app)?;
   ```
+- **MCP Streamable HTTP (`POST /mcp`, `GET /health`, optional Bearer auth — 0 extra deps):**
+  ```rust
+  let mut server = uicraft::agent::McpHttpServer::bind(
+      uicraft::agent::McpHttpConfig::new("127.0.0.1:7331")
+          .with_auth_token("local-dev-token"),
+  )?;
+  // Poll non-blocking inside the UI loop or serve on a dedicated thread:
+  let _ = server.poll_once(&mut my_agent_app)?;
+  ```
+- **Optional Multimodal Screenshot (`take_screenshot`):** override `AgentTarget::capture_screenshot_png(&mut self)` using `SoftwareRenderer::encode_png()` or `GpuOffscreenRenderer::encode_png()` (0-dep pure-Rust PNG).
 - **CLI Dispatcher (stateful `observe` + `snapshot`/`query`/`act`):**
   ```rust
   let mut obs = AgentObserver::new();
