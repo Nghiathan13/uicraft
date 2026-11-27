@@ -80,16 +80,12 @@ impl FocusVisible {
         }
     }
 
-    /// Xử lý sự kiện chuẩn hóa từ Runtime. Chỉ phát `Effect::RequestRedraw` khi trạng thái
-    /// `is_focus_visible()` thực sự thay đổi (giảm vẽ thừa tối đa).
-    pub fn handle_event(&mut self, event: &InputEvent) -> Vec<Effect> {
+    /// Xử lý sự kiện chuẩn hóa từ Runtime và ghi `Effect` vào buffer `out` tái sử dụng (0 heap alloc).
+    pub fn handle_event_into(&mut self, event: &InputEvent, out: &mut Vec<Effect>) {
         let before = self.is_focus_visible();
 
         match event {
             InputEvent::KeyDown { key, modifiers, .. } => {
-                // Bỏ qua các phím không rõ khi giữ tổ hợp Ctrl/Alt/Meta đơn thuần nếu muốn,
-                // nhưng mọi phím điều hướng/kích hoạt/ký tự (không có Ctrl/Alt/Meta hoặc là Tab/Escape/mũi tên)
-                // đều chuyển sang Keyboard modality.
                 let is_nav_key = matches!(
                     key,
                     Key::Tab
@@ -122,7 +118,6 @@ impl FocusVisible {
                 self.had_keyboard_event_recently = false;
             }
             InputEvent::SemanticAction { .. } => {
-                // Lệnh từ Screen Reader / AI Agent luôn cần dấu tiêu điểm rõ ràng!
                 self.modality = InteractionModality::Keyboard;
                 self.had_keyboard_event_recently = true;
             }
@@ -133,10 +128,16 @@ impl FocusVisible {
         }
 
         if self.is_focus_visible() != before {
-            vec![Effect::RequestRedraw]
-        } else {
-            Vec::new()
+            out.push(Effect::RequestRedraw);
         }
+    }
+
+    /// Xử lý sự kiện chuẩn hóa từ Runtime. Chỉ phát `Effect::RequestRedraw` khi trạng thái
+    /// `is_focus_visible()` thực sự thay đổi (giảm vẽ thừa tối đa).
+    pub fn handle_event(&mut self, event: &InputEvent) -> Vec<Effect> {
+        let mut out = Vec::new();
+        self.handle_event_into(event, &mut out);
+        out
     }
 }
 

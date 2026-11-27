@@ -2,7 +2,7 @@
 
 **UICraft** is an **unstyled headless, AI-native, GPU/CPU exact-damage** UI framework written in pure **Native Rust**, inspired by **Reka UI / Radix / React Aria** and **Vercel's AI-first DX**:
 
-> UICraft handles **100% of the hard invisible foundations** — 33 Sans-I/O Behaviors, 57 Headless Primitives (29/29 WAI-ARIA APG + Reka/Ark/React Aria + `CodeEditor` + `Field`/`SegmentedControl`/`Avatar`/`Separator`/`Timeline`), declarative `define_primitive!` + `mount_primitive`, B-Tree `Rope` (100k+ lines), Taffy Layout, Z-order Hit-Testing, `FocusVisible`, 100% Auto-Semantics, Dual GPU (`wgpu 30`) + CPU (`tiny-skia`) with **100.00% Exact Pixel Damage**, Subpixel LCD AA Rich Text + Color Emoji, `ImageAtlas`, Live JSON/TOML Style Hot-Reload, OS Bridge (`OsClipboard`, `EventProxy`, `ThemeChanged`, `FileStorage`, `FileDrop`), `uicraft-cli` + Geist `registry/`, and an AI Agent Bridge (`snapshot`/`observe`/`query`/`act` + MCP/CLI) — while leaving **100% of visual styling and design freedom to you** (zero hardcoded themes in core crates).
+> UICraft handles **100% of the hard invisible foundations** — 35 Sans-I/O Behaviors (including Fenwick `VariableHeightVirtualizer`), 58 Headless Primitives (29/29 WAI-ARIA APG + Reka/Ark/React Aria + `CodeEditor` + `VirtualList` + `Field`/`SegmentedControl`/`Avatar`/`Separator`/`Timeline`), declarative `define_primitive!` + `mount_primitive`, B-Tree `Rope` (100k+ lines), Taffy Layout + Retained `UnstyledTree` (`update_part_*` + `add_canvas`), Z-order Hit-Testing, `FocusVisible`, 100% Auto-Semantics, Dual GPU (`wgpu 30`, viewport-culled, lazy atlases) + CPU (`tiny-skia`) with **100.00% Exact Pixel Damage**, O(1) `FastGlyphTable` + Subpixel LCD AA Rich Text + Color Emoji, `ImageAtlas`, Live JSON/TOML Style Hot-Reload, OS Bridge (`OsClipboard`, `EventProxy`, `ThemeChanged`, `FileStorage`, `FileDrop`), `uicraft-cli` + Geist `registry/`, and an AI Agent Bridge (`snapshot`/`observe`/`query`/`act` + MCP/CLI) — while leaving **100% of visual styling and design freedom to you** (zero hardcoded themes in core crates).
 
 ---
 
@@ -121,6 +121,7 @@ fn main() {
 - [CHANGELOG.md](CHANGELOG.md) — Release & milestone history
 - [size-budget.json](size-budget.json) — Automated dependency, `SKILL.md`, API boundary, and CLI binary size budgets
 - [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- [docs/benchmarks-part1-after-fix.md](docs/benchmarks-part1-after-fix.md) — **🚀 Post-Optimization Benchmark Verification (Phases G1–G4)** (Before-vs-After: `4.85×` cold code scroll, `5.24×` 2k GPU full redraw, `-58 to -74 MB` GPU Peak RSS, `2.35×–4.05×` retained partial update & updated 6-way leaderboard)
 - [docs/benchmarks-part1-summary.md](docs/benchmarks-part1-summary.md) — **🏆 Part 1 Master Benchmark Summary** (6-way cross-framework leaderboard: `UICraft` vs `GPUI` · `egui` · `iced` · `Slint` · `Qt 6 Widgets/Quick`, 25-criteria ecosystem & diversity matrix including `Tauri 2 / Electron`, and consolidated P0/P1/P2 Gap Ledger)
 - [docs/benchmarks-vs-gpui.md](docs/benchmarks-vs-gpui.md) — **Phase 1.1 Deep Head-to-Head vs `gpui-ce 0.3.0`** (10 scenarios: Retained `Entity::cached`, Zed `canvas()`, real `AccessKit`, `CountingAllocator`, 20-criteria matrix & honest Gap Ledger)
 - [docs/benchmarks-vs-egui.md](docs/benchmarks-vs-egui.md) — **Phase 1.2 Deep Head-to-Head vs `egui 0.37.0`** (10 scenarios: `epaint`/`harfrust`, `GalleyCache`, `show_rows`/`show_viewport`, `TextEdit` probe, real `AccessKit`, 20-criteria matrix & Gap Ledger)
@@ -131,7 +132,7 @@ fn main() {
 - [docs/benchmarks-frameworks.md](docs/benchmarks-frameworks.md) — Framework comparison (`UICraft` vs `egui` vs `gpui`)
 - [docs/benchmarks-agent.md](docs/benchmarks-agent.md) — AI Agent token efficiency & Live E2E test report
 - [docs/conformance-matrix.md](docs/conformance-matrix.md) — 1-to-1 **29/29 WAI-ARIA APG + WAI-ARIA 1.2 + WCAG 2.2** conformance matrix
-- [docs/specs-and-references.md](docs/specs-and-references.md) — **100% Spec Traceability Ledger** for all 34 Behaviors & 57 Primitives (enforced in CI via `//! Spec:`)
+- [docs/specs-and-references.md](docs/specs-and-references.md) — **100% Spec Traceability Ledger** for all 35 Behaviors & 58 Primitives (enforced in CI via `//! Spec:`)
 - [docs/coverage-report.md](docs/coverage-report.md) — LLVM Code Coverage report
 
 ---

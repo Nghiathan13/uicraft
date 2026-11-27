@@ -115,8 +115,9 @@ pub mod prelude {
         PopupPosition, PopupSide, Rect, Role, Rope, ScrollModel, SelectionMode, SemanticAction,
         SemanticsNode, SemanticsTree, ShortcutBinding, ShortcutId, ShortcutRegistry, Size,
         SlotFlags, SlotIds, SlotSpec, Spring, SpringConfig, StorageValue, TapEvent, TapGesture,
-        TextBuffer, TimerId, Timestamp, Tween, UiStorage, UserPreferences, audit_semantics_tree,
-        compute_popup_position, define_primitive, ensure_caret_visible,
+        TextBuffer, TimerId, Timestamp, Tween, UiStorage, UserPreferences,
+        VariableHeightVirtualizer, VirtualItemLayout, audit_semantics_tree, compute_popup_position,
+        define_primitive, ensure_caret_visible,
     };
 
     #[cfg(feature = "primitives")]

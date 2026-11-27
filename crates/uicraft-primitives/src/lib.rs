@@ -54,6 +54,7 @@ pub mod toast;
 pub mod toolbar;
 pub mod tooltip;
 pub mod tree;
+pub mod virtual_list;
 
 pub use accordion::{Accordion, AccordionMode, AccordionSection, Collapsible};
 pub use alert_dialog::AlertDialog;
@@ -110,3 +111,4 @@ pub use toast::{ToastItem, ToastQueue};
 pub use toolbar::Toolbar;
 pub use tooltip::Tooltip;
 pub use tree::Tree;
+pub use virtual_list::{VirtualList, VirtualListVisibleItem};

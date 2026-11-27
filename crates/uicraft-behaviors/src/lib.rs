@@ -35,6 +35,7 @@ pub mod tap_gesture;
 pub mod text_editing;
 pub mod tree;
 pub mod typeahead;
+pub mod virtual_list;
 
 pub use animation::{Easing, Spring, SpringConfig, Tween};
 pub use canvas::{CanvasOptions, CanvasViewport};
@@ -78,6 +79,7 @@ pub use text_editing::{
 };
 pub use tree::{TreeChecked, TreeCollection, TreeNodeData, VisibleTreeRow};
 pub use typeahead::{Typeahead, TypeaheadItem, TypeaheadMatch};
+pub use virtual_list::{VariableHeightVirtualizer, VirtualItemLayout};
 
 /// Định danh duy nhất của một node UI (thay vì giữ tham chiếu/con trỏ tới widget).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

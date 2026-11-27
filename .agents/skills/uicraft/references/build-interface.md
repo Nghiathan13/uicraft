@@ -1,11 +1,11 @@
-# Building Interfaces with UICraft (57 Verified Primitives)
+# Building Interfaces with UICraft (58 Verified Primitives)
 
 > **Rule #1:** Never hand-roll focus, keyboard navigation, or manual `Role::*` nodes for patterns UICraft already ships. Check the table below first.
 
 ## Exact Styling & Tree API (Avoid Compile Errors!)
 - **Colors:** `Color::from_rgb8(r, g, b)`, `Color::from_rgba8(r, g, b, a)`, `Color::TRANSPARENT` *(NOT `Color::rgb`)*.
 - **Styles:** `Style::new().base(BoxStyle::new().bg(c).border(w, c).radius(r).text(size, bold, (r, g, b))).when(PartStateFlags::HOVER, ...)` *(NOT `Style::base` or `.background()`)*.
-- **UnstyledTree:** `UnstyledTree::new(NodeId(0), "Title")`, `tree.begin_frame(root_taffy, focused)`, `tree.add_part(parent, spec)`, `tree.compute_layout(viewport)`, `tree.paint(cx, hovered)`, `tree.semantics_tree()` *(0 args)*.
+- **UnstyledTree:** `UnstyledTree::new(NodeId(0), "Title")`, `tree.begin_frame(root_taffy, focused)`, `tree.add_part(parent, spec)`, `tree.add_canvas(id, rect, z, draw_fn)`, `tree.update_part_style/text/state(id, ...)`, `tree.compute_layout(viewport)`, `tree.paint(cx, hovered)`, `tree.semantics_tree()` *(0 args)*.
 - **PaintCx:** `cx.fill_rounded_rect(rect, radius, color)`, `cx.stroke_rounded_rect(rect, radius, width, color)` *(NOT `cx.fill_rect`)*.
 - **Window:** `WindowConfig::new("Title", 960.0, 620.0).with_min_size(640.0, 400.0).with_decorations(false)`.
 - **Text Inputs:** Always set `.text_input(true)` on `PartSpec` for W3C `:focus-visible`.
@@ -80,6 +80,7 @@ uicraft theme geist-dark   # or geist-light | high-contrast
 | `Carousel` | `Carousel::new(reg, prev, next, status, tablist, dots)` | `(&event)` | `.semantics_nodes(...)` |
 | `Resizable` | `Resizable::new(handle, orient, min, max, init, step)` | `(&event)` | `.semantics_node(lbl, r)` |
 | `ScrollArea` | `ScrollArea::new(area, v_thumb, viewport, content)` | `(&event, v_track_len)` | `.semantics_nodes(...)` |
+| `VirtualList` | `VirtualList::new(id, heights, vp)` / `::with_uniform(...)` | `(&event)` / `.handle_event_into(&event, &mut out)` | `.semantics_nodes(lbl, vp_r, id_fn, lbl_fn)` |
 | `Tree` | `Tree::new(nodes, expanded, checkable, timer)` | `(&event, now)` | `.semantics_nodes(...)` |
 | `DataGrid` | `DataGrid::new(id, hdr, cols, rows, row_h, vp, mode)` | `(&event, viewport_h)` | `.semantics_nodes(...)` |
 | `SortableList` / `KanbanBoard` | `SortableList::new(id, items)` / `KanbanBoard::new(...)` | `(&event, hovered_idx)` | `.semantics_nodes(...)` |

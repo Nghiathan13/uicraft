@@ -102,24 +102,39 @@ impl Typeahead {
         TypeaheadMatch { matched, effects }
     }
 
-    /// Được gọi khi Adapter báo bộ đếm thời gian hết hạn.
-    pub fn handle_timer(&mut self, id: TimerId) -> Vec<Effect> {
+    /// Được gọi khi Adapter báo bộ đếm thời gian hết hạn (zero-alloc ghi vào `out`).
+    pub fn handle_timer_into(&mut self, id: TimerId, out: &mut Vec<Effect>) {
         if id != self.timer_id || self.buffer.is_empty() {
-            return Vec::new();
+            return;
         }
         self.buffer.clear();
         self.last_typed = None;
-        vec![Effect::RequestRedraw]
+        out.push(Effect::RequestRedraw);
+    }
+
+    /// Được gọi khi Adapter báo bộ đếm thời gian hết hạn.
+    pub fn handle_timer(&mut self, id: TimerId) -> Vec<Effect> {
+        let mut out = Vec::new();
+        self.handle_timer_into(id, &mut out);
+        out
+    }
+
+    /// Chủ động hủy bộ đệm (zero-alloc ghi vào `out`).
+    pub fn reset_into(&mut self, out: &mut Vec<Effect>) {
+        if self.buffer.is_empty() && self.last_typed.is_none() {
+            return;
+        }
+        self.buffer.clear();
+        self.last_typed = None;
+        out.push(Effect::CancelTimer(self.timer_id));
+        out.push(Effect::RequestRedraw);
     }
 
     /// Chủ động hủy bộ đệm (ví dụ khi người dùng chuyển sang nhấn phím mũi tên).
     pub fn reset(&mut self) -> Vec<Effect> {
-        if self.buffer.is_empty() && self.last_typed.is_none() {
-            return Vec::new();
-        }
-        self.buffer.clear();
-        self.last_typed = None;
-        vec![Effect::CancelTimer(self.timer_id), Effect::RequestRedraw]
+        let mut out = Vec::new();
+        self.reset_into(&mut out);
+        out
     }
 }
 

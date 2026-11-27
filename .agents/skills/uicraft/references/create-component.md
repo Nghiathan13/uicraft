@@ -1,6 +1,6 @@
 # Creating Custom Primitives (`define_primitive!` + `mount_primitive`)
 
-Use this guide ONLY when UICraft's 57 built-in primitives do not cover a custom interaction (e.g. a search field with conditional clear + focus recovery, a node-canvas inspector, or a custom media scrubber).
+Use this guide ONLY when UICraft's 58 built-in primitives do not cover a custom interaction (e.g. a search field with conditional clear + focus recovery, a node-canvas inspector, or a custom media scrubber).
 
 ## 1. Define a Headless Composable Primitive (0 Renderer Deps)
 
@@ -78,12 +78,12 @@ let parts = PartsConfig::new()
 self.tree.mount_primitive(None, &self.search, parts);
 ```
 
-## 3. Available 34 Zero-Dependency Behaviors (`uicraft::behaviors::*`)
+## 3. Available 35 Zero-Dependency Behaviors (`uicraft::behaviors::*`)
 Compose from these instead of writing interaction logic from scratch (see `docs/specs-and-references.md` for every module's authoritative spec):
 - **Composition:** `define_primitive!`, `ComposedPrimitive`, `SlotIds`, `SlotFlags`, `SlotSpec`
 - **Focus & Modality:** `RovingFocus`, `FocusTrap`, `FocusVisible`, `FocusRecovery`, `GridFocus`
 - **Pointer & Direct Manipulation:** `PressBehavior`, `TapGesture`, `DragBehavior` (`.with_threshold(px)` + `Escape` cancel), `ReorderBehavior`, `CrossContainerDnd`, `ResizableBehavior`, `CanvasViewport` (2D pan/zoom), `SafePolygon`, `HoverIntent` / `SkipDelayGroup`
-- **State & Collections:** `ToggleBehavior` / `CheckedState`, `Disclosure`, `SelectionModel`, `LayerStack`, `PaginationModel`, `TreeCollection`, `ScrollModel` + `virtual_visible_range`, `Typeahead`, `FormField`, `NumberSpin`, `Color2D` / `HsvColor` (HSV/RGB/HEX/HSL), `History`
+- **State & Collections:** `ToggleBehavior` / `CheckedState`, `Disclosure`, `SelectionModel`, `LayerStack`, `PaginationModel`, `TreeCollection`, `ScrollModel` + `virtual_visible_range`, `VariableHeightVirtualizer` (Fenwick $O(\log N)$), `Typeahead`, `FormField`, `NumberSpin`, `Color2D` / `HsvColor` (HSV/RGB/HEX/HSL), `History`
 - **Text & Large Documents:** `TextBuffer` (UAX #29 graphemes), `Rope` (B-Tree $O(\log N)$ for 100k+ lines), `ShortcutRegistry`
 - **Motion, Geometry & Persistence:** `Tween` (`new_with_prefs`/`retarget_with_prefs`), `Spring` (`set_reduced_motion`/`apply_preferences`), `compute_popup_position` (`PopupOptions::arrow_padding` + `PopupPosition::arrow_offset`), `UserPreferences` (`effective_duration_ms`), `UiStorage` / `MemoryStorage` (+ `FileStorage` in `uicraft-runtime`)
 - **Semantics:** `SemanticsTree`, `SemanticsNode`, `audit_semantics_tree`

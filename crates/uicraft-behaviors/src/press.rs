@@ -26,69 +26,103 @@ impl PressBehavior {
         self.pressed() == Some(id)
     }
 
-    pub fn pointer_down(&mut self, button: PointerButton, target: Option<NodeId>) -> Vec<Effect> {
+    pub fn pointer_down_into(
+        &mut self,
+        button: PointerButton,
+        target: Option<NodeId>,
+        out: &mut Vec<Effect>,
+    ) {
         if button != PointerButton::Primary {
-            return Vec::new();
+            return;
         }
         if self.pressed_by_pointer != target {
             self.pressed_by_pointer = target;
-            return vec![Effect::RequestRedraw];
+            out.push(Effect::RequestRedraw);
         }
-        Vec::new()
+    }
+
+    pub fn pointer_down(&mut self, button: PointerButton, target: Option<NodeId>) -> Vec<Effect> {
+        let mut out = Vec::new();
+        self.pointer_down_into(button, target, &mut out);
+        out
+    }
+
+    pub fn pointer_up_into(
+        &mut self,
+        button: PointerButton,
+        target: Option<NodeId>,
+        out: &mut Vec<Effect>,
+    ) {
+        if button != PointerButton::Primary {
+            return;
+        }
+        let Some(started) = self.pressed_by_pointer.take() else {
+            return;
+        };
+        out.push(Effect::RequestRedraw);
+        if target == Some(started) {
+            out.push(Effect::Activated(started));
+        }
     }
 
     pub fn pointer_up(&mut self, button: PointerButton, target: Option<NodeId>) -> Vec<Effect> {
-        if button != PointerButton::Primary {
-            return Vec::new();
-        }
+        let mut out = Vec::new();
+        self.pointer_up_into(button, target, &mut out);
+        out
+    }
 
-        let Some(started) = self.pressed_by_pointer.take() else {
-            return Vec::new();
+    pub fn key_down_into(
+        &mut self,
+        key: &Key,
+        repeat: bool,
+        focused: Option<NodeId>,
+        out: &mut Vec<Effect>,
+    ) {
+        if repeat {
+            return;
+        }
+        let Some(target) = focused else {
+            return;
         };
-
-        let mut effects = vec![Effect::RequestRedraw];
-        // Chỉ kích hoạt khi thả chuột đúng trên cùng node đã bấm xuống.
-        if target == Some(started) {
-            effects.push(Effect::Activated(started));
+        if matches!(key, Key::Space | Key::Enter) {
+            self.pressed_by_key = Some(target);
+            out.push(Effect::RequestRedraw);
         }
-        effects
     }
 
     pub fn key_down(&mut self, key: &Key, repeat: bool, focused: Option<NodeId>) -> Vec<Effect> {
-        if repeat {
-            return Vec::new();
-        }
-        let Some(target) = focused else {
-            return Vec::new();
-        };
+        let mut out = Vec::new();
+        self.key_down_into(key, repeat, focused, &mut out);
+        out
+    }
 
-        match key {
-            Key::Space | Key::Enter => {
-                self.pressed_by_key = Some(target);
-                vec![Effect::RequestRedraw]
-            }
-            _ => Vec::new(),
+    pub fn key_up_into(&mut self, key: &Key, out: &mut Vec<Effect>) {
+        if !matches!(key, Key::Space | Key::Enter) {
+            return;
         }
+        let Some(started) = self.pressed_by_key.take() else {
+            return;
+        };
+        out.push(Effect::RequestRedraw);
+        out.push(Effect::Activated(started));
     }
 
     pub fn key_up(&mut self, key: &Key) -> Vec<Effect> {
-        if !matches!(key, Key::Space | Key::Enter) {
-            return Vec::new();
+        let mut out = Vec::new();
+        self.key_up_into(key, &mut out);
+        out
+    }
+
+    pub fn cancel_into(&mut self, out: &mut Vec<Effect>) {
+        if self.pressed_by_pointer.take().is_some() || self.pressed_by_key.take().is_some() {
+            out.push(Effect::RequestRedraw);
         }
-
-        let Some(started) = self.pressed_by_key.take() else {
-            return Vec::new();
-        };
-
-        vec![Effect::RequestRedraw, Effect::Activated(started)]
     }
 
     pub fn cancel(&mut self) -> Vec<Effect> {
-        if self.pressed_by_pointer.take().is_some() || self.pressed_by_key.take().is_some() {
-            vec![Effect::RequestRedraw]
-        } else {
-            Vec::new()
-        }
+        let mut out = Vec::new();
+        self.cancel_into(&mut out);
+        out
     }
 }
 

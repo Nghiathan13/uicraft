@@ -66,20 +66,33 @@ impl RovingFocus {
         self.focused
     }
 
-    pub fn set_focused(&mut self, target: Option<NodeId>) -> Vec<Effect> {
+    /// Đặt mục focus và ghi `Effect` vào buffer `out` tái sử dụng (0 heap alloc).
+    pub fn set_focused_into(&mut self, target: Option<NodeId>, out: &mut Vec<Effect>) {
         let valid = target.filter(|id| self.is_enabled(*id));
         if self.focused == valid {
-            return Vec::new();
+            return;
         }
         self.focused = valid;
         match valid {
-            Some(id) => vec![Effect::SetFocus(id), Effect::RequestRedraw],
-            None => vec![Effect::ClearFocus, Effect::RequestRedraw],
+            Some(id) => {
+                out.push(Effect::SetFocus(id));
+                out.push(Effect::RequestRedraw);
+            }
+            None => {
+                out.push(Effect::ClearFocus);
+                out.push(Effect::RequestRedraw);
+            }
         }
     }
 
-    /// Xử lý phím bấm điều hướng và trả về `Effect` tương ứng.
-    pub fn handle_key_down(&mut self, key: &Key) -> Vec<Effect> {
+    pub fn set_focused(&mut self, target: Option<NodeId>) -> Vec<Effect> {
+        let mut out = Vec::new();
+        self.set_focused_into(target, &mut out);
+        out
+    }
+
+    /// Xử lý phím điều hướng và ghi `Effect` vào buffer `out` tái sử dụng (0 heap alloc).
+    pub fn handle_key_down_into(&mut self, key: &Key, out: &mut Vec<Effect>) {
         let next = match (self.options.orientation, key) {
             (Orientation::Horizontal, Key::ArrowRight)
             | (Orientation::Vertical, Key::ArrowDown) => self.step(1),
@@ -88,14 +101,19 @@ impl RovingFocus {
             }
             (_, Key::Home) => self.first_enabled(),
             (_, Key::End) => self.last_enabled(),
-            _ => return Vec::new(),
+            _ => return,
         };
 
         if let Some(target) = next {
-            self.set_focused(Some(target))
-        } else {
-            Vec::new()
+            self.set_focused_into(Some(target), out);
         }
+    }
+
+    /// Xử lý phím bấm điều hướng và trả về `Effect` tương ứng.
+    pub fn handle_key_down(&mut self, key: &Key) -> Vec<Effect> {
+        let mut out = Vec::new();
+        self.handle_key_down_into(key, &mut out);
+        out
     }
 
     fn is_enabled(&self, id: NodeId) -> bool {

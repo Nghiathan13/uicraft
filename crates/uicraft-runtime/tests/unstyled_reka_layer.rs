@@ -745,3 +745,116 @@ fn unstyled_tree_e2e_wiring_z_order_focus_visible_render_slot_and_agent() {
         "SemanticsTree khi mở Dialog Overlay phải đạt 0 vi phạm WAI-ARIA!"
     );
 }
+
+#[test]
+fn unstyled_tree_retained_in_place_mutation_and_layout_cache_invalidation() {
+    let mut tree = UnstyledTree::new(NodeId(0), "Retained Test");
+    let vp = Size {
+        width: 800.0,
+        height: 400.0,
+    };
+    let root_style = TaffyStyle {
+        flex_direction: FlexDirection::Row,
+        size: TaffySize {
+            width: Dimension::percent(1.0),
+            height: Dimension::percent(1.0),
+        },
+        ..Default::default()
+    };
+    let cell_layout = TaffyStyle {
+        size: TaffySize {
+            width: Dimension::length(120.0),
+            height: Dimension::length(40.0),
+        },
+        ..Default::default()
+    };
+    let base_style = Style::new().base(BoxStyle::new().bg(Color::from_rgb8(30, 41, 59)));
+    let hot_style = Style::new().base(BoxStyle::new().bg(Color::from_rgb8(37, 99, 235)));
+
+    // Frame 1: cold Taffy layout
+    tree.begin_frame(root_style.clone(), None);
+    tree.add_part(
+        None,
+        PartSpec::new(NodeId(1))
+            .layout(cell_layout.clone())
+            .interactive(true)
+            .text("A")
+            .style(base_style.clone()),
+    );
+    tree.add_part(
+        None,
+        PartSpec::new(NodeId(2))
+            .layout(cell_layout.clone())
+            .interactive(true)
+            .text("B")
+            .style(base_style.clone()),
+    );
+    tree.compute_layout(vp);
+    assert_eq!(tree.layout_cache_hits(), 0);
+    let r1 = tree.bounds_of(NodeId(1)).unwrap();
+    let r2 = tree.bounds_of(NodeId(2)).unwrap();
+    assert!((r1.width - 120.0).abs() < 0.01 && (r2.x - 120.0).abs() < 0.01);
+
+    // Frame 2: Retained in-place visual update (0 begin_frame, 0 Taffy!)
+    assert!(tree.update_part_style(NodeId(2), hot_style.clone()));
+    assert!(tree.update_part_text(NodeId(2), Some("B-hot".into())));
+    assert!(tree.update_part_state(
+        NodeId(2),
+        PartState::new().with_flag(PartStateFlags::SELECTED, true)
+    ));
+    tree.set_focused(Some(NodeId(2)));
+    tree.compute_layout(vp);
+    assert_eq!(
+        tree.layout_cache_hits(),
+        1,
+        "Retained visual mutation phải bỏ qua hoàn toàn Taffy"
+    );
+    assert_eq!(tree.bounds_of(NodeId(2)), Some(r2));
+
+    // Frame 3: Immediate begin_frame với cùng cấu trúc & layout style -> Automatic Layout Cache Hit!
+    tree.begin_frame(root_style.clone(), Some(NodeId(2)));
+    tree.add_part(
+        None,
+        PartSpec::new(NodeId(1))
+            .layout(cell_layout.clone())
+            .interactive(true)
+            .text("A")
+            .style(base_style.clone()),
+    );
+    tree.add_part(
+        None,
+        PartSpec::new(NodeId(2))
+            .layout(cell_layout.clone())
+            .interactive(true)
+            .text("B-immediate")
+            .style(hot_style.clone()),
+    );
+    tree.compute_layout(vp);
+    assert_eq!(
+        tree.layout_cache_hits(),
+        2,
+        "begin_frame với cùng TaffyStyle phải hit Automatic Layout Cache"
+    );
+    assert_eq!(tree.bounds_of(NodeId(2)), Some(r2));
+
+    // Frame 4: Đổi layout 1 phần tử qua `update_part_layout` -> phải invalidate & chạy lại Taffy!
+    let wider = TaffyStyle {
+        size: TaffySize {
+            width: Dimension::length(200.0),
+            height: Dimension::length(40.0),
+        },
+        ..Default::default()
+    };
+    assert!(tree.update_part_layout(NodeId(1), wider));
+    tree.compute_layout(vp);
+    assert_eq!(
+        tree.layout_cache_hits(),
+        2,
+        "Đổi layout phải làm mất hiệu lực Layout Cache và chạy lại Taffy"
+    );
+    let r2_moved = tree.bounds_of(NodeId(2)).unwrap();
+    assert!(
+        (r2_moved.x - 200.0).abs() < 0.01,
+        "NodeId(2) phải dịch sang x=200 sau khi NodeId(1) mở rộng, thực tế={r2_moved:?}"
+    );
+}

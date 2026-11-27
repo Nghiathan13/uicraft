@@ -15,11 +15,11 @@ use uicraft_behaviors::{
     Role, ScrollModel, SelectionMode, SemanticsNode, SemanticsTree, ShortcutBinding, ShortcutId,
     ShortcutRegistry, Size, Spring, SpringConfig, TimerId, Timestamp, audit_semantics_tree,
 };
-use uicraft_primitives::{CodeEditor, Listbox, ListboxItem, ScrollArea};
+use uicraft_primitives::{CodeEditor, Listbox, ListboxItem, ScrollArea, VirtualList};
 use uicraft_runtime::a11y::to_tree_update;
 use uicraft_runtime::{
-    Color, DamageTracker, GpuOffscreenRenderer, PaintCx, Scene, SoftwareRenderer, TextEngine,
-    TextStyle,
+    BoxStyle, Color, DamageTracker, GpuOffscreenRenderer, PaintCx, PartSpec, Scene,
+    SoftwareRenderer, Style as UiStyle, TextAlign, TextEngine, TextStyle, UnstyledTree,
 };
 
 const VP_W: f64 = 1280.0;
@@ -31,6 +31,7 @@ pub enum UiCraftBackend {
     Gpu,
 }
 
+#[allow(clippy::large_enum_variant)]
 enum Renderer {
     Cpu(SoftwareRenderer),
     Gpu(GpuOffscreenRenderer),
@@ -220,7 +221,7 @@ fn build_dashboard_scene(
         };
         let fill = if hovered == Some(i) {
             Color::from_rgba8(59, 130, 246, 255)
-        } else if (i + flip) % 2 == 0 {
+        } else if (i + flip).is_multiple_of(2) {
             Color::from_rgba8(30, 58, 138, 255)
         } else {
             Color::from_rgba8(30, 41, 59, 255)
@@ -627,7 +628,7 @@ fn build_semantics_tree(count: usize, tick: usize, labels: &[String]) -> Semanti
             0 => SemanticsNode::new(id, Role::Button, Cow::Owned(lbl.clone())).with_bounds(b),
             1 => SemanticsNode::new(id, Role::CheckBox, Cow::Owned(lbl.clone()))
                 .with_bounds(b)
-                .with_checked(if (idx + tick) % 2 == 0 {
+                .with_checked(if (idx + tick).is_multiple_of(2) {
                     CheckedState::Checked
                 } else {
                     CheckedState::Unchecked
@@ -900,6 +901,248 @@ pub fn bench_uicraft_b9_tree_churn_500(backend: UiCraftBackend, samples: usize) 
     for step in 0..samples {
         let t0 = Instant::now();
         draw_mode(step % 2 == 0);
+        out.push(t0.elapsed().as_secs_f64() * 1e6);
+    }
+    out
+}
+
+// ============================================================================
+// Gap-Fix Idiomatic Fast Paths (Phases G2–G4): Zero-Alloc Input, Retained Tree, VirtualList
+// ============================================================================
+
+/// B2 Zero-Alloc `Listbox::handle_event_into` (0 heap allocations per event!).
+pub fn bench_uicraft_b2_input_100_into(samples: usize) -> Vec<f64> {
+    let items = (0..100).map(|i| ListboxItem {
+        id: NodeId(i as u64 + 1),
+        label: format!("Mục #{i}"),
+        disabled: false,
+    });
+    let mut listbox = Listbox::new(items, SelectionMode::Single, TimerId(1));
+    let ev = InputEvent::KeyDown {
+        key: Key::ArrowDown,
+        repeat: false,
+        modifiers: Modifiers::default(),
+    };
+    let mut effects = Vec::with_capacity(8);
+    listbox.handle_event_into(&ev, Timestamp(0), &mut effects);
+
+    let mut out = Vec::with_capacity(samples);
+    for s in 0..samples {
+        let t0 = Instant::now();
+        for i in 0..100 {
+            effects.clear();
+            listbox.handle_event_into(&ev, Timestamp(((s * 100 + i) * 16) as u64), &mut effects);
+        }
+        let _ = std::hint::black_box(listbox.focused());
+        out.push(t0.elapsed().as_secs_f64() * 1e6);
+    }
+    out
+}
+
+/// B4 Retained `UnstyledTree::update_part_style` (0 Taffy rebuild + 100% Exact Pixel Damage!).
+pub fn bench_uicraft_b4_partial_retained(
+    backend: UiCraftBackend,
+    count: usize,
+    samples: usize,
+) -> (Vec<f64>, u64) {
+    let labels: Vec<String> = (0..count).map(|i| format!("Nút #{i:04}")).collect();
+    let viewport = Size {
+        width: VP_W,
+        height: VP_H,
+    };
+    let mut tree = UnstyledTree::new(NodeId(0), "Dashboard");
+    let root_style = Style {
+        display: Display::Flex,
+        flex_wrap: FlexWrap::Wrap,
+        size: taffy::Size {
+            width: Dimension::length(VP_W as f32),
+            height: Dimension::length(VP_H as f32),
+        },
+        padding: taffy::Rect::length(8.0),
+        ..Default::default()
+    };
+    let cell_layout = Style {
+        size: taffy::Size {
+            width: Dimension::length(118.0),
+            height: Dimension::length(34.0),
+        },
+        margin: taffy::Rect::length(4.0),
+        ..Default::default()
+    };
+    let style_even = UiStyle::new().base(
+        BoxStyle::new()
+            .bg(Color::from_rgba8(30, 58, 138, 255))
+            .border(1.5, Color::from_rgba8(71, 85, 105, 255))
+            .radius(8.0)
+            .text(12.5, true, (248, 250, 252))
+            .text_align(TextAlign::Center),
+    );
+    let style_odd = UiStyle::new().base(
+        BoxStyle::new()
+            .bg(Color::from_rgba8(30, 41, 59, 255))
+            .border(1.5, Color::from_rgba8(71, 85, 105, 255))
+            .radius(8.0)
+            .text(12.5, true, (248, 250, 252))
+            .text_align(TextAlign::Center),
+    );
+    let style_hover = UiStyle::new().base(
+        BoxStyle::new()
+            .bg(Color::from_rgba8(59, 130, 246, 255))
+            .border(1.5, Color::from_rgba8(71, 85, 105, 255))
+            .radius(8.0)
+            .text(12.5, true, (248, 250, 252))
+            .text_align(TextAlign::Center),
+    );
+
+    tree.begin_frame(root_style, None);
+    for (i, lbl) in labels.iter().enumerate() {
+        let st = if i % 2 == 0 {
+            style_even.clone()
+        } else {
+            style_odd.clone()
+        };
+        tree.add_part(
+            None,
+            PartSpec::new(NodeId(i as u64 + 1))
+                .layout(cell_layout.clone())
+                .text(Cow::Owned(lbl.clone()))
+                .style(st),
+        );
+    }
+    tree.compute_layout(viewport);
+
+    let mut scene = Scene::new();
+    let mut tracker = DamageTracker::new();
+    let mut engine = TextEngine::new();
+    let mut renderer = Renderer::new(backend);
+
+    // Warmup frame
+    {
+        scene.clear_commands();
+        let mut cx = PaintCx::new(viewport, &mut scene);
+        cx.clear(15, 23, 42);
+        cx.push_clip(Rect {
+            x: 0.0,
+            y: 0.0,
+            width: VP_W,
+            height: VP_H,
+        });
+        tree.paint(&mut cx, None);
+        cx.pop_clip();
+    }
+    let _ = renderer.render_damaged(&scene, &mut tracker, &mut engine);
+
+    let target_idx = (count / 2).min(40);
+    let target_id = NodeId(target_idx as u64 + 1);
+    let target_base = if target_idx.is_multiple_of(2) {
+        style_even
+    } else {
+        style_odd
+    };
+    let mut last_area = 0u64;
+    let mut out = Vec::with_capacity(samples);
+    for step in 0..samples {
+        let t0 = Instant::now();
+        tree.update_part_style(
+            target_id,
+            if step % 2 == 0 {
+                style_hover.clone()
+            } else {
+                target_base.clone()
+            },
+        );
+        scene.clear_commands();
+        {
+            let mut cx = PaintCx::new(viewport, &mut scene);
+            cx.clear(15, 23, 42);
+            cx.push_clip(Rect {
+                x: 0.0,
+                y: 0.0,
+                width: VP_W,
+                height: VP_H,
+            });
+            tree.paint(&mut cx, None);
+            cx.pop_clip();
+        }
+        last_area = renderer.render_damaged(&scene, &mut tracker, &mut engine);
+        out.push(t0.elapsed().as_secs_f64() * 1e6);
+    }
+    (out, last_area)
+}
+
+/// B6 using official `VirtualList` primitive (`VariableHeightVirtualizer` Fenwick Tree O(log N)).
+pub fn bench_uicraft_b6_varlist_10k_virt(backend: UiCraftBackend, samples: usize) -> Vec<f64> {
+    let count = 10_000usize;
+    let labels: Vec<String> = (0..count)
+        .map(|i| format!("Tin nhắn #{i:05} — Chiều cao biến thiên"))
+        .collect();
+    let heights: Vec<f64> = (0..count)
+        .map(|i| match i % 3 {
+            0 => 32.0,
+            1 => 56.0,
+            _ => 88.0,
+        })
+        .collect();
+    let viewport = Size {
+        width: VP_W,
+        height: VP_H,
+    };
+    let mut vlist = VirtualList::new(NodeId(1), heights, viewport).with_overscan(1);
+    let mut visible = Vec::with_capacity(32);
+    let mut scene = Scene::new();
+    let mut engine = TextEngine::new();
+    let mut renderer = Renderer::new(backend);
+    let text_style = TextStyle::new(13.0, (226, 232, 240));
+
+    let mut draw_at = |item_ix: usize| {
+        let target_y = vlist.virtualizer().offset_of(item_ix);
+        let _ = vlist.scroll_to_y(target_y);
+        vlist.visible_items_into(&mut visible);
+
+        scene.clear_commands();
+        let mut cx = PaintCx::new(viewport, &mut scene);
+        cx.clear(15, 23, 42);
+        cx.push_clip(Rect {
+            x: 0.0,
+            y: 0.0,
+            width: VP_W,
+            height: VP_H,
+        });
+        for item in &visible {
+            let r = Rect {
+                x: 0.0,
+                y: item.viewport_y,
+                width: VP_W,
+                height: item.height,
+            };
+            let bg = if item.index % 2 == 0 {
+                Color::from_rgba8(30, 41, 59, 255)
+            } else {
+                Color::from_rgba8(24, 33, 47, 255)
+            };
+            cx.fill_rounded_rect(r, 0.0, bg);
+            cx.stroke_rounded_rect(r, 0.0, 1.0, Color::from_rgba8(51, 65, 85, 255));
+            cx.draw_text_left(
+                Rect {
+                    x: 12.0,
+                    y: item.viewport_y + 6.0,
+                    width: VP_W - 24.0,
+                    height: item.height - 12.0,
+                },
+                &labels[item.index],
+                text_style,
+            );
+        }
+        cx.pop_clip();
+        renderer.render_full(&scene, &mut engine);
+    };
+
+    draw_at(0);
+    let mut out = Vec::with_capacity(samples);
+    for step in 0..samples {
+        let item_ix = (step * 37) % 9_800;
+        let t0 = Instant::now();
+        draw_at(item_ix);
         out.push(t0.elapsed().as_secs_f64() * 1e6);
     }
     out

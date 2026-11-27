@@ -154,6 +154,18 @@ fn main() {
                 serde_json::json!({}),
             ));
         }
+        ("uicraft-cpu", "b2_input_100_into") => {
+            let (t, a, b) = run_timed(|| ui_b::bench_uicraft_b2_input_100_into(samples));
+            emit(&summarize(
+                "uicraft-core",
+                "b2_input_100_into",
+                "LOGIC-ZERO-ALLOC",
+                t,
+                a,
+                b,
+                serde_json::json!({}),
+            ));
+        }
         ("uicraft-cpu", "b2_chord_100") => {
             let (t, a, b) = run_timed(|| ui_b::bench_uicraft_b2_chord_100(samples));
             emit(&summarize(
@@ -637,6 +649,64 @@ fn main() {
                 "gpui",
                 "b9_churn_500",
                 "LAYOUT+SCENE-ONLY",
+                t,
+                a,
+                b,
+                serde_json::json!({}),
+            ));
+        }
+
+        // ==================== Gap-Fix Idiomatic Fast Paths (G2–G4) ====================
+        (
+            "uicraft-cpu" | "uicraft-gpu",
+            s @ ("b4_partial_500_retained"
+            | "b4_partial_2000_retained"
+            | "b4_partial_5000_retained"),
+        ) => {
+            let count = match s {
+                "b4_partial_500_retained" => 500,
+                "b4_partial_2000_retained" => 2000,
+                _ => 5000,
+            };
+            let be = if target == "uicraft-gpu" {
+                UiCraftBackend::Gpu
+            } else {
+                UiCraftBackend::Cpu
+            };
+            let scope = if be == UiCraftBackend::Gpu {
+                "RETAINED+GPU-SYNC"
+            } else {
+                "RETAINED+CPU-PIXEL"
+            };
+            let (a0, b0) = alloc_snapshot();
+            let (t, area) = ui_b::bench_uicraft_b4_partial_retained(be, count, samples);
+            let (a1, b1) = alloc_snapshot();
+            emit(&summarize(
+                target,
+                s,
+                scope,
+                t,
+                a1.saturating_sub(a0),
+                b1.saturating_sub(b0),
+                serde_json::json!({ "damage_area_px": area }),
+            ));
+        }
+        ("uicraft-cpu" | "uicraft-gpu", "b6_varlist_10k_virt") => {
+            let be = if target == "uicraft-gpu" {
+                UiCraftBackend::Gpu
+            } else {
+                UiCraftBackend::Cpu
+            };
+            let scope = if be == UiCraftBackend::Gpu {
+                "FULL-GPU-SYNC"
+            } else {
+                "FULL-CPU-PIXEL"
+            };
+            let (t, a, b) = run_timed(|| ui_b::bench_uicraft_b6_varlist_10k_virt(be, samples));
+            emit(&summarize(
+                target,
+                "b6_varlist_10k_virt",
+                scope,
                 t,
                 a,
                 b,

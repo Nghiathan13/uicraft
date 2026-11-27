@@ -22,6 +22,8 @@ pub struct SoftwareRenderer {
     /// giúp vẽ đúng vùng `DamageRect` vào tile nhỏ vừa khít L1/L2 cache, không tạo full-screen Mask
     /// và dùng đúng 100% pipeline rasterize như Full Redraw (khớp bit-for-bit từng pixel!).
     scratch_tile: Vec<u8>,
+    /// Ngăn xếp vùng cắt tái sử dụng giữa các frame (tránh cấp phát `Vec` mỗi khung hình).
+    clip_stack: Vec<([f32; 4], f32)>,
 }
 
 impl SoftwareRenderer {
@@ -30,6 +32,7 @@ impl SoftwareRenderer {
         Some(Self {
             pixmap,
             scratch_tile: Vec::new(),
+            clip_stack: Vec::with_capacity(16),
         })
     }
 
@@ -114,6 +117,7 @@ impl SoftwareRenderer {
                 true,
                 text_engine,
                 scale,
+                &mut self.clip_stack,
             );
         }
 
@@ -142,8 +146,17 @@ impl SoftwareRenderer {
             return 0;
         };
 
-        let executed =
-            render_into_pixmap(&mut tile, scene, clamped, pw, ph, false, text_engine, scale);
+        let executed = render_into_pixmap(
+            &mut tile,
+            scene,
+            clamped,
+            pw,
+            ph,
+            false,
+            text_engine,
+            scale,
+            &mut self.clip_stack,
+        );
 
         // Blit ngược đúng vùng `clamped` vào `self.pixmap`.
         let dst = self.pixmap.data_mut();
@@ -264,6 +277,7 @@ fn render_into_pixmap(
     is_full_frame: bool,
     text_engine: &mut TextEngine,
     scale: f64,
+    clip_stack: &mut Vec<([f32; 4], f32)>,
 ) -> usize {
     let scale_f = scale as f32;
     let region_clip = region.to_f32_clip();
@@ -281,7 +295,8 @@ fn render_into_pixmap(
 
     let tile_w = target.width();
     let tile_h = target.height();
-    let mut clip_stack: Vec<([f32; 4], f32)> = vec![(full_clip, 0.0)];
+    clip_stack.clear();
+    clip_stack.push((full_clip, 0.0));
     let mut current_mask_key: Option<([f32; 4], u32)> = None;
     let mut active_mask: Option<Mask> = None;
     let mut executed = 0usize;

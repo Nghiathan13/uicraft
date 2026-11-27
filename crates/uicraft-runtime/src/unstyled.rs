@@ -128,6 +128,7 @@ impl PartSpec {
 
 struct PartRecord {
     spec: PartSpec,
+    parent_id: Option<NodeId>,
     taffy_node: Option<TaffyNodeId>,
     fixed_rect: Option<Rect>,
     computed_rect: Rect,
@@ -135,19 +136,50 @@ struct PartRecord {
     children_ui_ids: Vec<NodeId>,
 }
 
+struct CachedLayoutEntry {
+    id: NodeId,
+    parent: Option<NodeId>,
+    fixed_rect: Option<Rect>,
+    layout: TaffyStyle,
+    computed_rect: Rect,
+}
+
 /// Cây nối Unstyled Parts tái sử dụng bộ nhớ giữa các frame:
 /// gánh trọn Taffy Layout + Z-order Hit-Test + `FocusVisible` + Auto-Semantics + Painting!
+///
+/// Hỗ trợ cả 2 chế độ:
+/// - **Immediate rebuild (`begin_frame` + `add_part`)**: tự động hit **Layout Cache** (bỏ qua Taffy khi cấu trúc & style layout không đổi).
+/// - **Retained in-place (`update_part_style` / `update_part_text` / `update_part_state` / `set_focused`)**:
+///   cập nhật trực tiếp từng nút $O(1)$ không cần `begin_frame` hay chạy lại Taffy!
 pub struct UnstyledTree {
     taffy: TaffyTree<()>,
     focus_visible: FocusVisible,
     root_id: NodeId,
     root_label: Cow<'static, str>,
     root_taffy: Option<TaffyNodeId>,
+    pending_root_style: Option<TaffyStyle>,
     focused: Option<NodeId>,
     parts: Vec<PartRecord>,
     index_by_id: HashMap<NodeId, usize>,
     paint_order: Vec<usize>,
     semantics_cache: SemanticsTree,
+    // Layout cache & dirty flags
+    cached_root_style: Option<TaffyStyle>,
+    cached_parts: Vec<CachedLayoutEntry>,
+    last_viewport: Option<Size>,
+    layout_cache_valid: bool,
+    layout_dirty: bool,
+    semantics_dirty: bool,
+    has_any_semantics: bool,
+    last_sem_viewport: Option<Size>,
+    last_sem_focused: Option<NodeId>,
+    last_sem_was_empty: bool,
+    layout_cache_hits: u64,
+    // Reusable scratch collections (0 per-frame HashMap/Vec alloc)
+    abs_by_taffy: HashMap<TaffyNodeId, Rect>,
+    sem_owned_children: HashMap<NodeId, ()>,
+    sem_prepared: Vec<SemanticsNode>,
+    sem_root_children: Vec<NodeId>,
 }
 
 impl Default for UnstyledTree {
@@ -165,12 +197,33 @@ impl UnstyledTree {
             root_id,
             root_label: label,
             root_taffy: None,
+            pending_root_style: None,
             focused: None,
             parts: Vec::with_capacity(64),
             index_by_id: HashMap::with_capacity(64),
             paint_order: Vec::with_capacity(64),
             semantics_cache: SemanticsTree::with_capacity(root_id, 64),
+            cached_root_style: None,
+            cached_parts: Vec::with_capacity(64),
+            last_viewport: None,
+            layout_cache_valid: false,
+            layout_dirty: true,
+            semantics_dirty: true,
+            has_any_semantics: false,
+            last_sem_viewport: None,
+            last_sem_focused: None,
+            last_sem_was_empty: false,
+            layout_cache_hits: 0,
+            abs_by_taffy: HashMap::with_capacity(64),
+            sem_owned_children: HashMap::with_capacity(64),
+            sem_prepared: Vec::with_capacity(64),
+            sem_root_children: Vec::with_capacity(64),
         }
+    }
+
+    /// Tổng số khung hình đã bỏ qua hoàn toàn Taffy nhờ **Layout Cache** hoặc **Retained In-Place Mutation**.
+    pub fn layout_cache_hits(&self) -> u64 {
+        self.layout_cache_hits
     }
 
     pub fn focus_visible(&self) -> &FocusVisible {
@@ -182,40 +235,147 @@ impl UnstyledTree {
         self.focus_visible.handle_event(event)
     }
 
+    /// Phiên bản zero-alloc đẩy `Effect` của `FocusVisible` trực tiếp vào buffer `out` tái sử dụng.
+    pub fn on_input_event_into(&mut self, event: &InputEvent, out: &mut Vec<Effect>) {
+        self.focus_visible.handle_event_into(event, out);
+    }
+
+    /// Thêm một **Canvas Slot** (`fixed_rect`, bỏ qua hoàn toàn Taffy) để vẽ hàng trăm/ngàn vật thể
+    /// 60fps (biểu đồ, particle, spring grid, canvas) trực tiếp lên `PaintCx` ở bất kỳ `z_index` nào.
+    pub fn add_canvas<F>(&mut self, id: NodeId, rect: Rect, z_index: i32, draw_fn: F) -> NodeId
+    where
+        F: FnMut(&mut PaintCx, Rect, &PartState) + 'static,
+    {
+        let spec = PartSpec::new(id).z_index(z_index).render_slot(draw_fn);
+        let order = self.parts.len();
+        if self.layout_cache_valid {
+            let matches = self
+                .cached_parts
+                .get(order)
+                .is_some_and(|c| c.id == id && c.parent.is_none() && c.fixed_rect == Some(rect));
+            if !matches {
+                self.layout_cache_valid = false;
+            }
+        }
+        self.index_by_id.insert(id, order);
+        self.parts.push(PartRecord {
+            spec,
+            parent_id: None,
+            taffy_node: None,
+            fixed_rect: Some(rect),
+            computed_rect: rect,
+            order,
+            children_ui_ids: Vec::new(),
+        });
+        id
+    }
+
+    /// Cập nhật nhanh `Style` tại chỗ (Retained Mode — $O(1)$, không dirty layout, không rebuild Taffy).
+    pub fn update_part_style(&mut self, id: NodeId, style: Style) -> bool {
+        let Some(&idx) = self.index_by_id.get(&id) else {
+            return false;
+        };
+        self.parts[idx].spec.renderer = PartRenderer::Styled(style);
+        true
+    }
+
+    /// Cập nhật nhanh văn bản tại chỗ (Retained Mode — $O(1)$, không rebuild Taffy).
+    pub fn update_part_text(&mut self, id: NodeId, text: Option<Cow<'static, str>>) -> bool {
+        let Some(&idx) = self.index_by_id.get(&id) else {
+            return false;
+        };
+        self.parts[idx].spec.text = text;
+        true
+    }
+
+    /// Cập nhật nhanh `PartState` tại chỗ (Retained Mode — $O(1)$, không rebuild Taffy).
+    pub fn update_part_state(&mut self, id: NodeId, state: PartState) -> bool {
+        let Some(&idx) = self.index_by_id.get(&id) else {
+            return false;
+        };
+        self.parts[idx].spec.state = state;
+        true
+    }
+
+    /// Cập nhật `TaffyStyle` layout cho 1 Part (Retained Mode — chỉ đánh dấu `layout_dirty`).
+    pub fn update_part_layout(&mut self, id: NodeId, layout: TaffyStyle) -> bool {
+        let Some(&idx) = self.index_by_id.get(&id) else {
+            return false;
+        };
+        if self.parts[idx].spec.layout != layout {
+            self.parts[idx].spec.layout = layout;
+            self.layout_dirty = true;
+            self.layout_cache_valid = false;
+            self.semantics_dirty = true;
+        }
+        true
+    }
+
+    /// Cập nhật `SemanticsNode` của 1 Part tại chỗ (Retained Mode — chỉ đánh dấu `semantics_dirty`).
+    pub fn update_part_semantics(&mut self, id: NodeId, semantics: Option<SemanticsNode>) -> bool {
+        let Some(&idx) = self.index_by_id.get(&id) else {
+            return false;
+        };
+        if semantics.is_some() {
+            self.has_any_semantics = true;
+        }
+        self.parts[idx].spec.semantics = semantics;
+        self.semantics_dirty = true;
+        true
+    }
+
+    /// Cập nhật nút đang nhận focus tại chỗ (Retained Mode — không rebuild Taffy).
+    pub fn set_focused(&mut self, focused: Option<NodeId>) {
+        if self.focused != focused {
+            self.focused = focused;
+            self.semantics_dirty = true;
+        }
+    }
+
     /// Bắt đầu khung hình mới: xóa danh sách part cũ nhưng **giữ nguyên bộ nhớ đã cấp phát**!
+    /// Nếu cấu trúc và `TaffyStyle` của khung hình mới khớp khung trước, `compute_layout()` sẽ bỏ qua hoàn toàn Taffy!
     pub fn begin_frame(&mut self, root_style: TaffyStyle, focused: Option<NodeId>) {
-        self.taffy.clear();
         self.parts.clear();
         self.index_by_id.clear();
         self.paint_order.clear();
         self.focused = focused;
-        self.root_taffy = self.taffy.new_leaf(root_style).ok();
+        self.layout_cache_valid = self.cached_root_style.as_ref() == Some(&root_style);
+        self.pending_root_style = Some(root_style);
+        self.layout_dirty = true;
+        self.semantics_dirty = true;
+        self.has_any_semantics = false;
     }
 
     /// Thêm 1 Unstyled Part nằm trong luồng layout Taffy (nếu `parent == None` thì gắn vào root).
     pub fn add_part(&mut self, parent: Option<NodeId>, spec: PartSpec) -> NodeId {
         let id = spec.id;
-        let tnode = self
-            .taffy
-            .new_leaf(spec.layout.clone())
-            .expect("taffy new_leaf");
-
         if let Some(pid) = parent
             && let Some(&pidx) = self.index_by_id.get(&pid)
         {
-            if let Some(ptaffy) = self.parts[pidx].taffy_node {
-                let _ = self.taffy.add_child(ptaffy, tnode);
-            }
             self.parts[pidx].children_ui_ids.push(id);
-        } else if let Some(rtaffy) = self.root_taffy {
-            let _ = self.taffy.add_child(rtaffy, tnode);
         }
 
         let order = self.parts.len();
+        if self.layout_cache_valid {
+            let matches = self.cached_parts.get(order).is_some_and(|c| {
+                c.id == id
+                    && c.parent == parent
+                    && c.fixed_rect.is_none()
+                    && c.layout == spec.layout
+            });
+            if !matches {
+                self.layout_cache_valid = false;
+            }
+        }
+        if spec.semantics.is_some() {
+            self.has_any_semantics = true;
+        }
+
         self.index_by_id.insert(id, order);
         self.parts.push(PartRecord {
             spec,
-            taffy_node: Some(tnode),
+            parent_id: parent,
+            taffy_node: None,
             fixed_rect: None,
             computed_rect: Rect::default(),
             order,
@@ -232,9 +392,22 @@ impl UnstyledTree {
         }
         let id = spec.id;
         let order = self.parts.len();
+        if self.layout_cache_valid {
+            let matches = self
+                .cached_parts
+                .get(order)
+                .is_some_and(|c| c.id == id && c.parent.is_none() && c.fixed_rect == Some(rect));
+            if !matches {
+                self.layout_cache_valid = false;
+            }
+        }
+        if spec.semantics.is_some() {
+            self.has_any_semantics = true;
+        }
         self.index_by_id.insert(id, order);
         self.parts.push(PartRecord {
             spec,
+            parent_id: None,
             taffy_node: None,
             fixed_rect: Some(rect),
             computed_rect: rect,
@@ -263,9 +436,21 @@ impl UnstyledTree {
             self.parts[pidx].children_ui_ids.push(id);
         }
         let order = self.parts.len();
+        if self.layout_cache_valid {
+            let matches = self.cached_parts.get(order).is_some_and(|c| {
+                c.id == id && c.parent == Some(parent_overlay) && c.fixed_rect == Some(rect)
+            });
+            if !matches {
+                self.layout_cache_valid = false;
+            }
+        }
+        if spec.semantics.is_some() {
+            self.has_any_semantics = true;
+        }
         self.index_by_id.insert(id, order);
         self.parts.push(PartRecord {
             spec,
+            parent_id: Some(parent_overlay),
             taffy_node: None,
             fixed_rect: Some(rect),
             computed_rect: rect,
@@ -275,10 +460,70 @@ impl UnstyledTree {
         id
     }
 
-    /// Chạy Taffy layout 1 lượt, tính `Rect` tuyệt đối cho từng Part, sắp thứ tự Z-order,
-    /// và đồng bộ tự động `bounds` vào cây `SemanticsTree`!
+    /// Chạy Taffy layout 1 lượt (hoặc tái sử dụng **Layout Cache** nếu cấu trúc & kích thước không đổi),
+    /// tính `Rect` tuyệt đối cho từng Part, sắp thứ tự Z-order, và đồng bộ tự động `bounds` vào `SemanticsTree`!
     pub fn compute_layout(&mut self, viewport: Size) {
+        let same_viewport = self.last_viewport == Some(viewport);
+
+        // Đường cao tốc 1: Retained mode không thay đổi layout/viewport -> bỏ qua cả Taffy lẫn sort!
+        if !self.layout_dirty && same_viewport {
+            self.layout_cache_hits += 1;
+            if self.semantics_dirty {
+                self.rebuild_semantics(viewport);
+            }
+            return;
+        }
+
+        // Đường cao tốc 2: `begin_frame()` rebuild với cấu trúc & TaffyStyle y hệt khung trước -> bỏ qua Taffy!
+        if self.layout_cache_valid && same_viewport && self.parts.len() == self.cached_parts.len() {
+            for (rec, cached) in self.parts.iter_mut().zip(&self.cached_parts) {
+                rec.computed_rect = cached.computed_rect;
+            }
+            self.layout_cache_hits += 1;
+        } else {
+            self.run_taffy_layout(viewport);
+        }
+
+        // Sắp thứ tự vẽ tăng dần theo (z_index, insertion_order) -> bỏ qua sort nếu tất cả z_index == 0!
+        self.paint_order.clear();
+        self.paint_order.extend(0..self.parts.len());
+        if self.parts.iter().any(|rec| rec.spec.z_index != 0) {
+            self.paint_order
+                .sort_by_key(|&i| (self.parts[i].spec.z_index, self.parts[i].order));
+        }
+
+        self.last_viewport = Some(viewport);
+        self.layout_dirty = false;
+
+        // Tự động đồng bộ SemanticsTree với `bounds` thật vừa tính từ Taffy!
+        self.rebuild_semantics(viewport);
+    }
+
+    fn run_taffy_layout(&mut self, viewport: Size) {
+        self.taffy.clear();
+        let root_style = self.pending_root_style.clone().unwrap_or_default();
+        self.root_taffy = self.taffy.new_leaf(root_style.clone()).ok();
+
         if let Some(root) = self.root_taffy {
+            for idx in 0..self.parts.len() {
+                if self.parts[idx].fixed_rect.is_some() {
+                    self.parts[idx].taffy_node = None;
+                    continue;
+                }
+                let tnode = self
+                    .taffy
+                    .new_leaf(self.parts[idx].spec.layout.clone())
+                    .expect("taffy new_leaf");
+                self.parts[idx].taffy_node = Some(tnode);
+
+                let parent_taffy = self.parts[idx]
+                    .parent_id
+                    .and_then(|pid| self.index_by_id.get(&pid).copied())
+                    .and_then(|pidx| self.parts[pidx].taffy_node)
+                    .unwrap_or(root);
+                let _ = self.taffy.add_child(parent_taffy, tnode);
+            }
+
             let _ = self.taffy.compute_layout(
                 root,
                 taffy::Size {
@@ -286,38 +531,69 @@ impl UnstyledTree {
                     height: AvailableSpace::Definite(viewport.height as f32),
                 },
             );
-            // Tính tọa độ tuyệt đối từ cây Taffy bằng duyệt đệ quy nhẹ
-            let mut abs_by_taffy: HashMap<TaffyNodeId, Rect> =
-                HashMap::with_capacity(self.parts.len() + 1);
-            collect_abs_rects(&self.taffy, root, 0.0, 0.0, &mut abs_by_taffy);
+
+            self.abs_by_taffy.clear();
+            collect_abs_rects(&self.taffy, root, 0.0, 0.0, &mut self.abs_by_taffy);
             for rec in &mut self.parts {
                 if let Some(fixed) = rec.fixed_rect {
                     rec.computed_rect = fixed;
                 } else if let Some(tn) = rec.taffy_node
-                    && let Some(&r) = abs_by_taffy.get(&tn)
+                    && let Some(&r) = self.abs_by_taffy.get(&tn)
                 {
                     rec.computed_rect = r;
                 }
             }
         }
 
-        // Sắp thứ tự vẽ tăng dần theo (z_index, insertion_order) -> Hit-test chỉ cần duyệt ngược!
-        self.paint_order.clear();
-        self.paint_order.extend(0..self.parts.len());
-        self.paint_order
-            .sort_by_key(|&i| (self.parts[i].spec.z_index, self.parts[i].order));
-
-        // Tự động đồng bộ SemanticsTree với `bounds` thật vừa tính từ Taffy!
-        self.rebuild_semantics(viewport);
+        // Lưu lại snapshot layout cho khung hình tiếp theo
+        self.cached_root_style = Some(root_style);
+        self.cached_parts.clear();
+        self.cached_parts.reserve(self.parts.len());
+        for rec in &self.parts {
+            self.cached_parts.push(CachedLayoutEntry {
+                id: rec.spec.id,
+                parent: rec.parent_id,
+                fixed_rect: rec.fixed_rect,
+                layout: rec.spec.layout.clone(),
+                computed_rect: rec.computed_rect,
+            });
+        }
+        self.layout_cache_valid = true;
     }
 
     fn rebuild_semantics(&mut self, viewport: Size) {
+        // Đường tắt không cấp phát nếu không có SemanticsNode con nào và viewport/focus giữ nguyên
+        if !self.has_any_semantics
+            && self.last_sem_was_empty
+            && self.last_sem_viewport == Some(viewport)
+            && self.last_sem_focused == self.focused
+        {
+            self.semantics_dirty = false;
+            return;
+        }
+
         self.semantics_cache.reset(self.root_id, self.focused);
 
-        // Chuẩn bị danh sách SemanticsNode đã tự điền `bounds` từ Taffy và tự nối `children`
-        // từ quan hệ cha-con của `UnstyledTree` nếu node cha chưa chỉ định `sem.children`.
-        let mut owned_children: HashMap<NodeId, ()> = HashMap::new();
-        let mut prepared: Vec<SemanticsNode> = Vec::with_capacity(self.parts.len());
+        if !self.has_any_semantics {
+            self.semantics_cache.push(
+                SemanticsNode::new(self.root_id, Role::Window, self.root_label.clone())
+                    .with_bounds(Rect {
+                        x: 0.0,
+                        y: 0.0,
+                        width: viewport.width,
+                        height: viewport.height,
+                    }),
+            );
+            self.last_sem_viewport = Some(viewport);
+            self.last_sem_focused = self.focused;
+            self.last_sem_was_empty = true;
+            self.semantics_dirty = false;
+            return;
+        }
+
+        // Chuẩn bị danh sách SemanticsNode vào buffer tái sử dụng (0 tạm HashMap/Vec alloc).
+        self.sem_owned_children.clear();
+        self.sem_prepared.clear();
 
         for rec in &self.parts {
             let Some(mut sem) = rec.spec.semantics.clone() else {
@@ -336,15 +612,15 @@ impl UnstyledTree {
                 }
             }
             for &cid in &sem.children {
-                owned_children.insert(cid, ());
+                self.sem_owned_children.insert(cid, ());
             }
-            prepared.push(sem);
+            self.sem_prepared.push(sem);
         }
 
-        let mut root_children = Vec::new();
-        for sem in &prepared {
-            if !owned_children.contains_key(&sem.id) {
-                root_children.push(sem.id);
+        self.sem_root_children.clear();
+        for sem in &self.sem_prepared {
+            if !self.sem_owned_children.contains_key(&sem.id) {
+                self.sem_root_children.push(sem.id);
             }
         }
 
@@ -356,12 +632,16 @@ impl UnstyledTree {
                     width: viewport.width,
                     height: viewport.height,
                 })
-                .with_children(root_children),
+                .with_children(self.sem_root_children.clone()),
         );
 
-        for sem in prepared {
+        for sem in self.sem_prepared.drain(..) {
             self.semantics_cache.push(sem);
         }
+        self.last_sem_viewport = Some(viewport);
+        self.last_sem_focused = self.focused;
+        self.last_sem_was_empty = false;
+        self.semantics_dirty = false;
     }
 
     /// Lấy `Rect` sau layout của 1 Part bất kỳ.

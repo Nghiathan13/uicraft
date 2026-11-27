@@ -15,7 +15,7 @@ use std::ops::Range;
 use cosmic_text::{
     Align as CosmicAlign, Attrs, Buffer, CacheKey, Ellipsize, EllipsizeHeightLimit, Family,
     FontSystem, Metrics, Shaping, Style as CosmicStyle, SubpixelBin, SwashCache, SwashContent,
-    Weight, Wrap,
+    Weight, Wrap, fontdb,
 };
 use uicraft_behaviors::{Point, Rect};
 
@@ -581,6 +581,148 @@ impl LayoutLruCache {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct FastFontKey {
+    family: FontFamily,
+    weight: u16,
+    italic: bool,
+    px_size_tenths: u32,
+    line_height_tenths: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct FastGlyphMetric {
+    cache_key: Option<CacheKey>,
+    x_offset: i32,
+    y_offset: i32,
+    advance: f32,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum FastGlyphProbe {
+    Supported(FastGlyphMetric),
+    Complex,
+}
+
+struct FastFontEntry {
+    baseline: f32,
+    ascii: [Option<FastGlyphProbe>; 96],
+    latin_extra: HashMap<char, FastGlyphProbe>,
+}
+
+impl FastFontEntry {
+    fn new(default_baseline: f32) -> Self {
+        Self {
+            baseline: default_baseline,
+            ascii: [None; 96],
+            latin_extra: HashMap::new(),
+        }
+    }
+}
+
+/// Bảng cache glyph O(1) cho chuỗi ASCII & tiếng Việt/Latin dựng sẵn (không ligature/BiDi):
+/// giúp định hình 1 dòng mới trong ~1–3 µs thay vì gọi HarfBuzz + `Buffer::new` (~67 µs).
+#[derive(Default)]
+struct FastGlyphTable {
+    entries: HashMap<FastFontKey, FastFontEntry>,
+    fast_path_hits: u64,
+}
+
+impl FastGlyphTable {
+    fn clear(&mut self) {
+        self.entries.clear();
+    }
+}
+
+#[inline]
+fn is_fast_glyph_char(ch: char) -> bool {
+    let cp = ch as u32;
+    (0x20..=0x7E).contains(&cp)
+        || (0x00A0..=0x024F).contains(&cp)
+        || (0x1E00..=0x1EFF).contains(&cp)
+        || matches!(ch, '·' | '–' | '—' | '…' | '‘' | '’' | '“' | '”')
+}
+
+fn ensure_scratch_buffer<'a>(
+    scratch_buffer: &'a mut Option<Buffer>,
+    font_system: &mut FontSystem,
+    metrics: Metrics,
+) -> &'a mut Buffer {
+    match scratch_buffer {
+        Some(buf) => {
+            buf.set_metrics(metrics);
+            buf
+        }
+        None => scratch_buffer.insert(Buffer::new(font_system, metrics)),
+    }
+}
+
+fn probe_fast_glyph(
+    font_system: &mut FontSystem,
+    scratch_buffer: &mut Option<Buffer>,
+    style: TextStyle,
+    ch: char,
+    px_size: f32,
+    line_height: f32,
+) -> (FastGlyphProbe, Option<f32>) {
+    let metrics = Metrics::new(px_size, line_height);
+    let attrs = style.to_cosmic_attrs(0);
+    let buffer = ensure_scratch_buffer(scratch_buffer, font_system, metrics);
+    buffer.set_wrap(Wrap::None);
+    buffer.set_size(None, None);
+    buffer.set_ellipsize(Ellipsize::None);
+
+    if ch == ' ' {
+        buffer.set_text("a a", &attrs, Shaping::Advanced, Some(CosmicAlign::Left));
+        buffer.shape_until_scroll(font_system, false);
+        let (w_spaced, baseline) = buffer
+            .layout_runs()
+            .next()
+            .map(|r| (r.line_w, Some(r.line_y)))
+            .unwrap_or((0.0, None));
+
+        buffer.set_text("aa", &attrs, Shaping::Advanced, Some(CosmicAlign::Left));
+        buffer.shape_until_scroll(font_system, false);
+        let w_joined = buffer.layout_runs().next().map_or(0.0, |r| r.line_w);
+        let advance = (w_spaced - w_joined).max(px_size * 0.25);
+        return (
+            FastGlyphProbe::Supported(FastGlyphMetric {
+                cache_key: None,
+                x_offset: 0,
+                y_offset: 0,
+                advance,
+            }),
+            baseline,
+        );
+    }
+
+    let mut utf8 = [0u8; 4];
+    let s = ch.encode_utf8(&mut utf8);
+    buffer.set_text(s, &attrs, Shaping::Advanced, Some(CosmicAlign::Left));
+    buffer.shape_until_scroll(font_system, false);
+
+    let Some(run) = buffer.layout_runs().next() else {
+        return (FastGlyphProbe::Complex, None);
+    };
+    if run.rtl || run.glyphs.len() != 1 {
+        return (FastGlyphProbe::Complex, Some(run.line_y));
+    }
+    let g = &run.glyphs[0];
+    if g.level.is_rtl() || g.w <= 0.0 {
+        return (FastGlyphProbe::Complex, Some(run.line_y));
+    }
+    let phys = g.physical((0.0, 0.0), 1.0);
+    (
+        FastGlyphProbe::Supported(FastGlyphMetric {
+            cache_key: Some(phys.cache_key),
+            x_offset: phys.x,
+            y_offset: phys.y,
+            advance: g.w,
+        }),
+        Some(run.line_y),
+    )
+}
+
 pub struct TextEngine {
     /// Khởi tạo lười (Lazy): chỉ quét font hệ thống khi lần đầu có chữ cần định hình.
     font_system: Option<FontSystem>,
@@ -589,6 +731,10 @@ pub struct TextEngine {
     /// Per-Line Shaped Layout Cache (tương đương `LineLayoutCache` của GPUI):
     /// sửa 1 dòng trong tài liệu trăm dòng chỉ shape lại đúng 1 dòng thay đổi!
     line_cache: LineLayoutCache,
+    /// Bảng cache glyph O(1) cho chuỗi ASCII / Latin đơn dòng (không gọi lại HarfBuzz).
+    fast_glyphs: FastGlyphTable,
+    /// `cosmic_text::Buffer` tái sử dụng giữa các lần shape cold line (tránh `Buffer::new` mỗi dòng).
+    scratch_buffer: Option<Buffer>,
     /// Cache mặt nạ Subpixel LCD đã lọc 5-tap để CPU & GPU tái sử dụng không tính lại mỗi frame.
     subpixel_cache: HashMap<(CacheKey, SubpixelMode), Option<GlyphBitmap>>,
 }
@@ -616,8 +762,82 @@ impl TextEngine {
             swash_cache: SwashCache::new(),
             layout_cache: LayoutLruCache::new(max_layouts),
             line_cache: LineLayoutCache::new(max_lines),
+            fast_glyphs: FastGlyphTable::default(),
+            scratch_buffer: None,
             subpixel_cache: HashMap::new(),
         }
+    }
+
+    /// Khởi tạo `TextEngine` với cơ sở dữ liệu font rỗng (bỏ qua hoàn toàn bước quét font OS ~40 ms).
+    /// Gọi [`Self::load_font_data`] để nạp trực tiếp font nhúng vào ứng dụng.
+    pub fn with_empty_font_db() -> Self {
+        let mut engine = Self::new();
+        engine.font_system = Some(FontSystem::new_with_locale_and_db(
+            "en-US".to_string(),
+            fontdb::Database::new(),
+        ));
+        engine
+    }
+
+    /// Khởi tạo `TextEngine` trực tiếp từ các slice byte TTF/OTF nhúng (0 ms quét font hệ thống!).
+    /// Tự động gắn họ font mặc định (`SansSerif` / `Monospace` / `Serif`) từ các face vừa nạp.
+    pub fn with_font_bytes(fonts: &[&[u8]]) -> Self {
+        let mut db = fontdb::Database::new();
+        for &bytes in fonts {
+            db.load_font_data(bytes.to_vec());
+        }
+        let mut first_family: Option<String> = None;
+        let mut mono_family: Option<String> = None;
+        for face in db.faces() {
+            if let Some((name, _)) = face.families.first() {
+                if first_family.is_none() {
+                    first_family = Some(name.clone());
+                }
+                if face.monospaced && mono_family.is_none() {
+                    mono_family = Some(name.clone());
+                }
+            }
+        }
+        if let Some(ref fam) = first_family {
+            db.set_sans_serif_family(fam.clone());
+            db.set_serif_family(fam.clone());
+            db.set_monospace_family(mono_family.unwrap_or_else(|| fam.clone()));
+        }
+
+        let mut engine = Self::new();
+        engine.font_system = Some(FontSystem::new_with_locale_and_db("en-US".to_string(), db));
+        engine
+    }
+
+    /// Nạp thêm một tệp font TTF/OTF vào `FontSystem` hiện có và tự động xóa cache glyph cũ.
+    pub fn load_font_data(&mut self, data: Vec<u8>) {
+        let fs = self.font_system.get_or_insert_with(FontSystem::new);
+        let was_empty = fs.db().faces().next().is_none();
+        fs.db_mut().load_font_data(data);
+        let first_fam = if was_empty {
+            fs.db()
+                .faces()
+                .next()
+                .and_then(|f| f.families.first())
+                .map(|(name, _)| name.clone())
+        } else {
+            None
+        };
+        if let Some(fam) = first_fam {
+            let db = fs.db_mut();
+            db.set_sans_serif_family(fam.clone());
+            db.set_serif_family(fam.clone());
+            db.set_monospace_family(fam);
+        }
+        self.fast_glyphs.clear();
+        self.layout_cache = LayoutLruCache::new(self.layout_cache.max_entries);
+        self.line_cache = LineLayoutCache::new(self.line_cache.max_entries());
+        self.subpixel_cache.clear();
+    }
+
+    /// Tổng số dòng cold được định hình qua đường cao tốc `FastGlyphTable` (không gọi HarfBuzz).
+    pub fn fast_path_hits(&self) -> u64 {
+        self.fast_glyphs.fast_path_hits
     }
 
     /// Cho biết `FontSystem` đã được nạp font hệ thống hay chưa (kiểm chứng lazy init).
@@ -690,6 +910,8 @@ impl TextEngine {
         let layout = shape_runs_cached(
             font_system,
             &mut self.line_cache,
+            &mut self.fast_glyphs,
+            &mut self.scratch_buffer,
             &[(text, style, None)],
             align,
             style.overflow,
@@ -731,6 +953,8 @@ impl TextEngine {
         let layout = shape_runs_cached(
             font_system,
             &mut self.line_cache,
+            &mut self.fast_glyphs,
+            &mut self.scratch_buffer,
             &slices,
             align,
             overflow,
@@ -762,6 +986,8 @@ impl TextEngine {
         let layout = shape_runs_cached(
             font_system,
             &mut self.line_cache,
+            &mut self.fast_glyphs,
+            &mut self.scratch_buffer,
             &[(text, style, None)],
             TextAlign::Left,
             TextOverflow::Clip,
@@ -793,6 +1019,8 @@ impl TextEngine {
         let layout = shape_runs_cached(
             font_system,
             &mut self.line_cache,
+            &mut self.fast_glyphs,
+            &mut self.scratch_buffer,
             &slices,
             TextAlign::Left,
             overflow,
@@ -1532,6 +1760,8 @@ fn blend_glyph_bitmap(
 fn shape_runs_cached(
     font_system: &mut FontSystem,
     line_cache: &mut LineLayoutCache,
+    fast_glyphs: &mut FastGlyphTable,
+    scratch_buffer: &mut Option<Buffer>,
     runs: &[(&str, TextStyle, Option<Color>)],
     align: TextAlign,
     overflow: TextOverflow,
@@ -1557,6 +1787,7 @@ fn shape_runs_cached(
     {
         return shape_buffer_direct(
             font_system,
+            scratch_buffer,
             runs,
             align,
             overflow,
@@ -1591,6 +1822,8 @@ fn shape_runs_cached(
         } else {
             let shaped = shape_single_logical_line(
                 font_system,
+                fast_glyphs,
+                scratch_buffer,
                 &para.runs,
                 align,
                 max_w,
@@ -1683,10 +1916,240 @@ fn shape_runs_cached(
     out
 }
 
+/// Đường cao tốc định hình 1 dòng logic thuần ASCII / Latin dựng sẵn bằng `FastGlyphTable` O(1).
+/// Trả về `None` (rơi mượt về HarfBuzz `Shaping::Advanced`) nếu gặp BiDi/Emoji/CJK, `Justify`,
+/// `letter_spacing != 0`, run trộn cỡ chữ, hoặc dòng vượt `max_w` cần soft-wrap.
+#[allow(clippy::too_many_arguments)]
+fn try_shape_fast_logical_line(
+    font_system: &mut FontSystem,
+    fast_glyphs: &mut FastGlyphTable,
+    scratch_buffer: &mut Option<Buffer>,
+    runs: &[(&str, TextStyle, Option<Color>)],
+    align: TextAlign,
+    max_w: Option<f32>,
+    scale: f32,
+    base_px_size: f32,
+    default_lh_mult: f32,
+    base_line_height: f32,
+) -> Option<CachedLine> {
+    if align == TextAlign::Justify {
+        return None;
+    }
+
+    let mut total_chars = 0usize;
+    for &(txt, st, _) in runs {
+        if st.letter_spacing != 0.0 {
+            return None;
+        }
+        let run_px = (st.size * scale).max(1.0);
+        let run_lh = (run_px * st.line_height.unwrap_or(default_lh_mult)).max(1.0);
+        if (run_px - base_px_size).abs() > 0.05 || (run_lh - base_line_height).abs() > 0.05 {
+            return None;
+        }
+        for ch in txt.chars() {
+            if !is_fast_glyph_char(ch) {
+                return None;
+            }
+            total_chars += 1;
+        }
+    }
+
+    let px_tenths = (base_px_size * 10.0).round().max(1.0) as u32;
+    let lh_tenths = (base_line_height * 10.0).round().max(1.0) as u32;
+
+    let mut glyphs = Vec::with_capacity(total_chars);
+    let mut clusters = Vec::with_capacity(total_chars);
+    let mut backgrounds = Vec::new();
+    let mut decorations = Vec::new();
+
+    let mut pen_x = 0.0_f32;
+    let mut byte_cursor = 0usize;
+    let mut resolved_baseline: Option<f32> = None;
+
+    for &(txt, st, bg) in runs {
+        if txt.is_empty() {
+            continue;
+        }
+        let key = FastFontKey {
+            family: st.family,
+            weight: st.effective_weight(),
+            italic: st.italic,
+            px_size_tenths: px_tenths,
+            line_height_tenths: lh_tenths,
+        };
+        let run_x0 = pen_x;
+        let entry = fast_glyphs
+            .entries
+            .entry(key)
+            .or_insert_with(|| FastFontEntry::new(base_px_size * 0.8));
+
+        for (local_byte, ch) in txt.char_indices() {
+            let cp = ch as u32;
+            let probe = if (0x20..=0x7E).contains(&cp) {
+                let slot = (cp - 0x20) as usize;
+                if let Some(p) = entry.ascii[slot] {
+                    p
+                } else {
+                    let (p, bl) = probe_fast_glyph(
+                        font_system,
+                        scratch_buffer,
+                        st,
+                        ch,
+                        base_px_size,
+                        base_line_height,
+                    );
+                    if let Some(b) = bl {
+                        entry.baseline = b;
+                    }
+                    entry.ascii[slot] = Some(p);
+                    p
+                }
+            } else if let Some(&p) = entry.latin_extra.get(&ch) {
+                p
+            } else {
+                let (p, bl) = probe_fast_glyph(
+                    font_system,
+                    scratch_buffer,
+                    st,
+                    ch,
+                    base_px_size,
+                    base_line_height,
+                );
+                if let Some(b) = bl {
+                    entry.baseline = b;
+                }
+                entry.latin_extra.insert(ch, p);
+                p
+            };
+
+            let metric = match probe {
+                FastGlyphProbe::Supported(m) => m,
+                FastGlyphProbe::Complex => return None,
+            };
+
+            let next_x = pen_x + metric.advance;
+            if let Some(mw) = max_w
+                && next_x > mw
+            {
+                return None;
+            }
+
+            let baseline = *resolved_baseline.get_or_insert(entry.baseline);
+            let baseline_i = baseline.round() as i32;
+            if let Some(cache_key) = metric.cache_key {
+                glyphs.push(PositionedGlyph {
+                    cache_key,
+                    rel_x: pen_x.round() as i32 + metric.x_offset,
+                    rel_y: baseline_i + metric.y_offset,
+                    rgb: st.rgb,
+                    subpixel: st.subpixel,
+                });
+            }
+
+            let abs_start = byte_cursor + local_byte;
+            clusters.push(GlyphCluster {
+                byte_start: abs_start,
+                byte_end: abs_start + ch.len_utf8(),
+                x: pen_x,
+                w: metric.advance,
+                rtl: false,
+            });
+            pen_x = next_x;
+        }
+
+        let run_baseline = entry.baseline;
+
+        let span_w = (pen_x - run_x0).max(0.0);
+        if span_w > 0.0 {
+            if let Some(bg_col) = bg {
+                backgrounds.push(DecorationRect {
+                    rel_x: run_x0,
+                    rel_y: 0.0,
+                    width: span_w,
+                    height: base_line_height,
+                    color: bg_col,
+                });
+            }
+            let thickness = (base_px_size * 0.08).max(1.0);
+            let fg_col = Color::from_rgb8(st.rgb.0, st.rgb.1, st.rgb.2);
+            let bl = resolved_baseline.unwrap_or(run_baseline);
+            if st.underline {
+                decorations.push(DecorationRect {
+                    rel_x: run_x0,
+                    rel_y: bl + (base_px_size * 0.14).max(1.0),
+                    width: span_w,
+                    height: thickness,
+                    color: fg_col,
+                });
+            }
+            if st.strikethrough {
+                decorations.push(DecorationRect {
+                    rel_x: run_x0,
+                    rel_y: bl - (base_px_size * 0.28).max(2.0),
+                    width: span_w,
+                    height: thickness,
+                    color: fg_col,
+                });
+            }
+        }
+        byte_cursor += txt.len();
+    }
+
+    if let Some(mw) = max_w {
+        let shift_x = match align {
+            TextAlign::Center => ((mw - pen_x) * 0.5).max(0.0),
+            TextAlign::Right => (mw - pen_x).max(0.0),
+            TextAlign::Left | TextAlign::Justify => 0.0,
+        };
+        if shift_x > 0.0 {
+            let shift_i = shift_x.round() as i32;
+            for g in &mut glyphs {
+                g.rel_x += shift_i;
+            }
+            for c in &mut clusters {
+                c.x += shift_x;
+            }
+            for bg in &mut backgrounds {
+                bg.rel_x += shift_x;
+            }
+            for dec in &mut decorations {
+                dec.rel_x += shift_x;
+            }
+        }
+    }
+
+    let baseline = resolved_baseline.unwrap_or(base_px_size * 0.8);
+    let cluster_end = clusters.len();
+    fast_glyphs.fast_path_hits += 1;
+    Some(CachedLine {
+        visual_lines: vec![VisualLineLayout {
+            line_index: 0,
+            logical_line: 0,
+            byte_start: 0,
+            byte_end: byte_cursor,
+            top: 0.0,
+            baseline,
+            height: base_line_height,
+            width: pen_x,
+            rtl: false,
+            is_wrapped: false,
+            cluster_range: 0..cluster_end,
+        }],
+        glyphs,
+        clusters,
+        backgrounds,
+        decorations,
+        max_width: pen_x,
+        total_height: base_line_height,
+    })
+}
+
 /// Shape duy nhất 1 dòng logic (không chứa `\n`) để lưu vào [`LineLayoutCache`].
 #[allow(clippy::too_many_arguments)]
 fn shape_single_logical_line(
     font_system: &mut FontSystem,
+    fast_glyphs: &mut FastGlyphTable,
+    scratch_buffer: &mut Option<Buffer>,
     runs: &[(&str, TextStyle, Option<Color>)],
     align: TextAlign,
     max_w: Option<f32>,
@@ -1720,7 +2183,26 @@ fn shape_single_logical_line(
         };
     }
 
-    let mut buffer = Buffer::new(font_system, Metrics::new(base_px_size, base_line_height));
+    if let Some(fast) = try_shape_fast_logical_line(
+        font_system,
+        fast_glyphs,
+        scratch_buffer,
+        runs,
+        align,
+        max_w,
+        scale,
+        base_px_size,
+        default_lh_mult,
+        base_line_height,
+    ) {
+        return fast;
+    }
+
+    let buffer = ensure_scratch_buffer(
+        scratch_buffer,
+        font_system,
+        Metrics::new(base_px_size, base_line_height),
+    );
     if let Some(mw) = max_w {
         buffer.set_wrap(Wrap::WordOrGlyph);
         buffer.set_size(Some(mw), None);
@@ -1910,6 +2392,7 @@ fn shape_single_logical_line(
 #[allow(clippy::too_many_arguments)]
 fn shape_buffer_direct(
     font_system: &mut FontSystem,
+    scratch_buffer: &mut Option<Buffer>,
     runs: &[(&str, TextStyle, Option<Color>)],
     align: TextAlign,
     overflow: TextOverflow,
@@ -1920,7 +2403,11 @@ fn shape_buffer_direct(
     default_lh_mult: f32,
     base_line_height: f32,
 ) -> ShapedLayout {
-    let mut buffer = Buffer::new(font_system, Metrics::new(base_px_size, base_line_height));
+    let buffer = ensure_scratch_buffer(
+        scratch_buffer,
+        font_system,
+        Metrics::new(base_px_size, base_line_height),
+    );
     buffer.set_wrap(Wrap::WordOrGlyph);
     buffer.set_size(Some(max_w), Some(max_h));
     if overflow == TextOverflow::Ellipsis {

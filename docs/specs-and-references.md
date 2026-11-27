@@ -1,6 +1,6 @@
 # Specifications & Authoritative References Ledger (100% Traceability)
 
-Tài liệu này khóa minh bạch **100% nguồn chuẩn tham chiếu** cho toàn bộ **34 Behaviors** (`uicraft-behaviors`) và **57 Primitives** (`uicraft-primitives`, 52 module files) của **UICraft** — đặc biệt là các thành phần **nằm ngoài 29 mẫu WAI-ARIA APG**.
+Tài liệu này khóa minh bạch **100% nguồn chuẩn tham chiếu** cho toàn bộ **35 Behaviors** (`uicraft-behaviors`) và **58 Primitives** (`uicraft-primitives`, 53 module files) của **UICraft** — đặc biệt là các thành phần **nằm ngoài 29 mẫu WAI-ARIA APG**.
 
 > Mọi file trong `crates/uicraft-behaviors/src/` và `crates/uicraft-primitives/src/` bắt buộc khai báo dòng `//! Spec: <Primary Spec>` ở đầu file và được kiểm soát tự động trong CI bởi [scripts/check_budget.py](../scripts/check_budget.py) + [size-budget.json](../size-budget.json).
 
@@ -26,7 +26,7 @@ Tài liệu này khóa minh bạch **100% nguồn chuẩn tham chiếu** cho to�
 
 ---
 
-## 2. Sổ cái 34 Behaviors (`crates/uicraft-behaviors/src/`)
+## 2. Sổ cái 35 Behaviors (`crates/uicraft-behaviors/src/`)
 
 | Module | Primary Spec | Bất biến cốt lõi | Trạng thái | Contract Tests |
 | :--- | :--- | :--- | :---: | :--- |
@@ -64,10 +64,11 @@ Tài liệu này khóa minh bạch **100% nguồn chuẩn tham chiếu** cho to�
 | `text_editing` | Unicode UAX #29 (Grapheme) + Cocoa/Windows Text | Không bao giờ cắt giữa UTF-8 / NFD / ZWJ Emoji / Flag, `preferred_column`, `ensure_caret_visible` | ✅ | `text_editing::tests`, `properties.rs`, `phase83_text_editing_e2e.rs` |
 | `tree` | WAI-ARIA APG Tree View + Tri-State Cascade | `TreeCollection` phẳng hóa theo `expanded`, `TreeChecked` lan truyền cha↔con | ✅ | `tree::tests`, `collections_scroll.rs` |
 | `typeahead` | WAI-ARIA APG Listbox/Menu Typeahead | Bộ đệm gõ nhanh 500ms, gõ lặp cùng ký tự xoay vòng mục khớp | ✅ | `typeahead::tests`, `focus_navigation.rs` |
+| `virtual_list` | WAI-ARIA 1.2 (Feed/List Virtualization) + Fenwick Tree | `VariableHeightVirtualizer` $O(\log N)$ `set_height`, `offset_of`, `index_at_offset`, `visible_range`, 0 deps | ✅ | `virtual_list::tests` |
 
 ---
 
-## 3. Sổ cái 28 Primitives Mở rộng Ngoài 29 Mẫu WAI-ARIA APG (`crates/uicraft-primitives/src/`)
+## 3. Sổ cái 29 Primitives Mở rộng Ngoài 29 Mẫu WAI-ARIA APG (`crates/uicraft-primitives/src/`)
 
 *(29 mẫu chuẩn WAI-ARIA APG đã được đối chiếu đầy đủ trong [docs/conformance-matrix.md](conformance-matrix.md).)*
 
@@ -101,6 +102,7 @@ Tài liệu này khóa minh bạch **100% nguồn chuẩn tham chiếu** cho to�
 | `Carousel` | `carousel.rs` | WAI-ARIA APG Carousel + Reka | ✅ | Prev/Next, dots tablist, loop, auto-semantics |
 | `SortableList` & `KanbanBoard` | `kanban.rs` | dnd-kit / Atlassian Pragmatic DnD | ✅ | Pointer + Keyboard DnD đa cột |
 | `ScrollArea` | `scroll_area.rs` | Radix `ScrollArea` + W3C CSSOM View | ✅ | Custom thumb drag + wheel + virtual range |
+| `VirtualList` | `virtual_list.rs` | WAI-ARIA 1.2 List/Feed Virtualization | ✅ | Variable-height Fenwick $O(\log N)$, keyboard scroll, `handle_event_into`, `O(visible)` Auto-Semantics (`set_size`/`pos_in_set`) |
 
 ---
 

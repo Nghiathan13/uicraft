@@ -416,3 +416,86 @@ fn rich_text_metrics_hit_testing_and_per_line_cache_reuse() {
     );
     assert!(idx >= lm2[1].byte_range.start && idx <= lm2[1].byte_range.end);
 }
+
+#[test]
+fn fast_glyph_table_handles_cold_code_lines_vietnamese_align_and_fallback() {
+    let mut engine = TextEngine::new();
+    let mono = TextStyle::new(13.0, (226, 232, 240)).family(FontFamily::Monospace);
+    let rect = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: 900.0,
+        height: 40.0,
+    };
+
+    // 1. Dòng mã nguồn ASCII + tiếng Việt không vượt max_w phải đi đường cao tốc FastGlyphTable
+    let hits0 = engine.fast_path_hits();
+    let _ = engine.line_metrics(
+        rect,
+        "pub fn compute_damage(rect: Rect) -> u64 { // tiếng Việt",
+        mono,
+        TextAlign::Left,
+        1.0,
+    );
+    assert!(
+        engine.fast_path_hits() > hits0,
+        "Dòng ASCII/Latin đơn dòng phải hit FastGlyphTable"
+    );
+
+    // 2. Multi-run syntax highlighted line (nhiều màu, cùng cỡ chữ) cũng phải hit FastGlyphTable
+    let hits1 = engine.fast_path_hits();
+    let rich_code = vec![
+        TextRun::new("pub fn ", mono.bold(true)),
+        TextRun::new(
+            "render_frame",
+            TextStyle::new(13.0, (56, 189, 248)).family(FontFamily::Monospace),
+        ),
+        TextRun::new("(cx: &mut PaintCx)", mono.italic(true)),
+    ];
+    let lm_rich =
+        engine.rich_line_metrics(rect, &rich_code, TextAlign::Right, TextOverflow::Clip, 1.0);
+    assert_eq!(lm_rich.len(), 1);
+    assert!(lm_rich[0].width > 120.0);
+    assert!(
+        engine.fast_path_hits() > hits1,
+        "Multi-run syntax highlighted line phải hit FastGlyphTable"
+    );
+
+    // 3. Văn bản vượt max_w phải tự rơi về HarfBuzz word-wrap (không bị cắt hay lỗi)
+    let narrow = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: 100.0,
+        height: 200.0,
+    };
+    let hits2 = engine.fast_path_hits();
+    let wrapped = engine.line_metrics(
+        narrow,
+        "Alpha Beta Gamma Delta Epsilon Zeta Eta",
+        mono,
+        TextAlign::Left,
+        1.0,
+    );
+    assert!(wrapped.len() >= 2, "Chuỗi dài trong 100px phải soft-wrap");
+    assert_eq!(
+        engine.fast_path_hits(),
+        hits2,
+        "Dòng cần soft-wrap phải fallback sang HarfBuzz"
+    );
+
+    // 4. Chuỗi BiDi / Emoji phải fallback sang HarfBuzz an toàn
+    let hits3 = engine.fast_path_hits();
+    let bidi = engine.line_metrics(rect, "Hello שלום 🚀", mono, TextAlign::Left, 1.0);
+    assert_eq!(bidi.len(), 1);
+    assert_eq!(
+        engine.fast_path_hits(),
+        hits3,
+        "BiDi / Emoji phải fallback sang HarfBuzz"
+    );
+
+    // 5. TextEngine::with_empty_font_db khởi tạo tức thời không quét font hệ thống
+    let fast_start = TextEngine::with_empty_font_db();
+    assert!(fast_start.is_font_system_loaded());
+    let empty_bytes = TextEngine::with_font_bytes(&[]);
+    assert!(empty_bytes.is_font_system_loaded());
+}

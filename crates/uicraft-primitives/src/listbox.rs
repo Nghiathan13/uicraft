@@ -97,86 +97,86 @@ impl Listbox {
             .any(|item| item.id == id && !item.disabled)
     }
 
-    pub fn handle_event(&mut self, event: &InputEvent, now: Timestamp) -> Vec<Effect> {
+    /// Xử lý sự kiện và ghi `Effect` vào buffer `out` tái sử dụng (0 heap alloc trên các phím điều hướng & chuột!).
+    pub fn handle_event_into(&mut self, event: &InputEvent, now: Timestamp, out: &mut Vec<Effect>) {
         match event {
             InputEvent::PointerDown { button, target, .. } => {
-                let mut effects = self.typeahead.reset();
+                self.typeahead.reset_into(out);
                 let valid = target.filter(|id| self.is_enabled(*id));
                 if *button == PointerButton::Primary {
-                    effects.extend(self.focus.set_focused(valid));
-                    effects.extend(self.press.pointer_down(*button, valid));
+                    self.focus.set_focused_into(valid, out);
+                    self.press.pointer_down_into(*button, valid, out);
                 }
-                effects
             }
             InputEvent::PointerUp { button, target, .. } => {
+                let start = out.len();
                 let valid = target.filter(|id| self.is_enabled(*id));
-                let mut effects = self.press.pointer_up(*button, valid);
-                self.select_if_activated(&mut effects);
-                effects
+                self.press.pointer_up_into(*button, valid, out);
+                self.select_if_activated_since(start, out);
             }
             InputEvent::KeyDown { key, repeat, .. } => match key {
                 Key::ArrowUp | Key::ArrowDown | Key::Home | Key::End => {
-                    let mut effects = self.typeahead.reset();
-                    effects.extend(self.press.cancel());
-                    effects.extend(self.focus.handle_key_down(key));
-                    effects
+                    self.typeahead.reset_into(out);
+                    self.press.cancel_into(out);
+                    self.focus.handle_key_down_into(key, out);
                 }
                 Key::Tab => {
-                    let mut effects = self.typeahead.reset();
+                    self.typeahead.reset_into(out);
                     if self.focus.focused().is_none() {
-                        effects.extend(self.focus.set_focused(self.selection.first_selected()));
+                        self.focus
+                            .set_focused_into(self.selection.first_selected(), out);
                     } else {
-                        effects.extend(self.focus.handle_key_down(&Key::ArrowDown));
+                        self.focus.handle_key_down_into(&Key::ArrowDown, out);
                     }
-                    effects
                 }
                 Key::Escape => {
-                    let mut effects = self.typeahead.reset();
-                    effects.extend(self.press.cancel());
-                    effects.extend(self.focus.set_focused(None));
-                    effects
+                    self.typeahead.reset_into(out);
+                    self.press.cancel_into(out);
+                    self.focus.set_focused_into(None, out);
                 }
-                Key::Space | Key::Enter => self.press.key_down(key, *repeat, self.focus.focused()),
+                Key::Space | Key::Enter => {
+                    self.press
+                        .key_down_into(key, *repeat, self.focus.focused(), out);
+                }
                 Key::Character(text) if !repeat => {
                     let result =
                         self.typeahead
                             .handle_char(text, now, &self.items, self.focus.focused());
-                    let mut effects = result.effects;
+                    out.extend(result.effects);
                     if let Some(matched) = result.matched {
-                        effects.extend(self.focus.set_focused(Some(matched)));
+                        self.focus.set_focused_into(Some(matched), out);
                     }
-                    effects
                 }
-                _ => Vec::new(),
+                _ => {}
             },
             InputEvent::KeyUp { key } => {
-                let mut effects = self.press.key_up(key);
-                self.select_if_activated(&mut effects);
-                effects
+                let start = out.len();
+                self.press.key_up_into(key, out);
+                self.select_if_activated_since(start, out);
             }
-            InputEvent::TimerFired(id) => self.typeahead.handle_timer(*id),
+            InputEvent::TimerFired(id) => self.typeahead.handle_timer_into(*id, out),
             InputEvent::WindowFocused(false) => {
-                let mut effects = self.typeahead.reset();
-                effects.extend(self.press.cancel());
-                effects
+                self.typeahead.reset_into(out);
+                self.press.cancel_into(out);
             }
-            _ => Vec::new(),
+            _ => {}
         }
     }
 
-    fn select_if_activated(&mut self, effects: &mut Vec<Effect>) {
-        let activated: Vec<NodeId> = effects
-            .iter()
-            .filter_map(|effect| match effect {
-                Effect::Activated(id) => Some(*id),
-                _ => None,
-            })
-            .collect();
+    pub fn handle_event(&mut self, event: &InputEvent, now: Timestamp) -> Vec<Effect> {
+        let mut effects = Vec::new();
+        self.handle_event_into(event, now, &mut effects);
+        effects
+    }
 
-        for id in activated {
-            match self.mode {
-                SelectionMode::Single => effects.extend(self.selection.select(id)),
-                SelectionMode::Multiple => effects.extend(self.selection.toggle(id)),
+    fn select_if_activated_since(&mut self, start: usize, effects: &mut Vec<Effect>) {
+        let end = effects.len();
+        for i in start..end {
+            if let Effect::Activated(id) = effects[i] {
+                match self.mode {
+                    SelectionMode::Single => effects.extend(self.selection.select(id)),
+                    SelectionMode::Multiple => effects.extend(self.selection.toggle(id)),
+                }
             }
         }
     }
