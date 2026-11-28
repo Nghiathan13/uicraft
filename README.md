@@ -9,8 +9,8 @@
 ## Architecture
 
 ```text
-           examples/studio  (Flagship Studio: 48 Tabs · 52 Primitives · 3 Live Themes)
-           examples/*       (Minimal Examples: hello, counter, form, code_editor)
+           examples/studio  (Flagship Studio: 49 Tabs · 58 Primitives · Wave 9 Engine Lab · 3 Live Themes)
+           examples/*       (Minimal Examples: hello, counter, form, code_editor, search_field)
                                          │
                                          ▼
                                    crates/uicraft
@@ -18,22 +18,22 @@
                     ┌────────────────────┼────────────────────┐
                     ▼                    ▼                    ▼
            uicraft-primitives     uicraft-runtime       uicraft-agent
-          (52 Headless Parts)  (GPU+CPU & UnstyledTree) (MCP/CLI/Guardrails)
+          (58 Headless Parts)  (GPU+CPU & UnstyledTree) (MCP/HTTP/CLI/Guardrails)
                     │                    │                    │
                     └────────────────────┼────────────────────┘
                                          ▼
                                  uicraft-behaviors
-                   (30 Modules · Rope · 0 runtime deps · Sans-I/O)
+                   (35 Modules · Rope · 0 runtime deps · Sans-I/O)
 ```
 
 | Crate | Docs | Role | Core Dependencies |
 | :--- | :--- | :--- | :--- |
-| **`crates/uicraft`** | [README](crates/uicraft/README.md) | **Umbrella Facade:** Single entry point (`uicraft::prelude::*`) with feature flags (`primitives`, `runtime`, `agent`, `gpu`, `software`). | Re-exports below |
-| **`crates/uicraft-behaviors`** | [README](crates/uicraft-behaviors/README.md) | **Layer 2:** 30 atomic interaction behaviors, B-Tree `Rope`, UAX #29 graphemes, `TapGesture`, `Tween`/`Spring`, `SemanticsTree` & WAI-ARIA 1.2 Linter (`audit_semantics_tree`). | **0 runtime deps** |
-| **`crates/uicraft-primitives`** | [README](crates/uicraft-primitives/README.md) | **Layer 3 (Headless):** 52 unstyled primitives achieving **29/29 WAI-ARIA APG** + **100% Auto-Semantics** (including `DataGrid` 100k+ rows, `Combobox`, `DateRangePicker`, `KanbanBoard`, and `CodeEditor` with multi-cursor & syntax highlighting). | Only `uicraft-behaviors` |
-| **`crates/uicraft-runtime`** | [README](crates/uicraft-runtime/README.md) | **Layer 1 + Layer 4:** Dual **GPU (`wgpu 30`) + CPU (`tiny-skia` + `softbuffer`)** 100.00% Exact Pixel Damage, Rich Text + Subpixel LCD AA + Color Emoji, Per-Line Layout Cache, `ImageAtlas`, `UnstyledTree`, `Style::when`, `StyleHotReloader` (JSON/TOML), WCAG 2.2 contrast & `TestHarness`. | `uicraft-behaviors`, `winit`, `taffy`, `cosmic-text`, `accesskit`, `wgpu`*, `tiny-skia`* |
-| **`crates/uicraft-agent`** | [README](crates/uicraft-agent/README.md) | **AI Agent Bridge:** `snapshot`, `query`, `act` + Guardrails (`secret`, `off_limits`, `confirm`) + MCP stdio server + CLI dispatcher (**66.4–66.9%** fewer tokens vs raw tree). | `uicraft-behaviors`, `serde`, `serde_json` |
-| **`crates/uicraft-cli`** | [README](crates/uicraft-cli/README.md) | **CLI & Component Registry:** `uicraft new`, `uicraft add`, `uicraft theme`, `uicraft list`, `uicraft doctor` — copies editable Geist recipes from [`registry/`](registry/) into your app's `src/ui/` (*own your code*). | **0 runtime deps** |
+| **`crates/uicraft`** | [README](crates/uicraft/README.md) | **Umbrella Facade:** Single entry point (`uicraft::prelude::*`) with feature flags (`primitives`, `runtime`, `agent`, `gpu`, `software`, `svg-full`, `native-dialogs`, `tray`). | Re-exports below |
+| **`crates/uicraft-behaviors`** | [README](crates/uicraft-behaviors/README.md) | **Layer 2:** 35 atomic interaction behaviors, B-Tree `Rope`, Fenwick `VariableHeightVirtualizer`, UAX #29 graphemes, `TapGesture`, `Tween`/`Spring`, `SemanticsTree` & WAI-ARIA 1.2 Linter (`audit_semantics_tree`). | **0 runtime deps** |
+| **`crates/uicraft-primitives`** | [README](crates/uicraft-primitives/README.md) | **Layer 3 (Headless):** 58 unstyled primitives achieving **29/29 WAI-ARIA APG** + **100% Auto-Semantics** (including `DataGrid` 100k+ rows, `VirtualList`, `Combobox`, `DateRangePicker`, `KanbanBoard`, and `CodeEditor` with multi-cursor, soft-wrap & syntax highlighting). | Only `uicraft-behaviors` |
+| **`crates/uicraft-runtime`** | [README](crates/uicraft-runtime/README.md) | **Layer 1 + Layer 4:** Dual **GPU (`wgpu 30`) + CPU (`tiny-skia` + `softbuffer`)** 100.00% Exact Pixel Damage, `BackdropBlur`, `VectorPath` + `SvgIcon`, Custom WGSL Shaders, Multi-Window, Native Dialogs/Tray, zero-flash startup, Rich Text + Subpixel LCD AA, `UnstyledTree`, `StyleHotReloader` (JSON/TOML), WCAG 2.2 & `TestHarness`. | `uicraft-behaviors`, `winit`, `taffy`, `cosmic-text`, `accesskit`, `wgpu`*, `tiny-skia`* |
+| **`crates/uicraft-agent`** | [README](crates/uicraft-agent/README.md) | **AI Agent Bridge:** `snapshot`, `observe`, `query`, `act`, `take_screenshot` + Guardrails (`secret`, `off_limits`, `confirm`) + MCP stdio & HTTP server + CLI dispatcher (**66.4–66.9%** fewer tokens vs raw tree). | `uicraft-behaviors`, `serde`, `serde_json` |
+| **`crates/uicraft-cli`** | [README](crates/uicraft-cli/README.md) | **CLI & Component Registry:** `uicraft new`, `uicraft add`, `uicraft theme`, `uicraft list`, `uicraft doctor` — copies **75 editable neutral recipes** from [`registry/`](registry/) into your app's `src/ui/` (*own your code*). | **0 runtime deps** |
 
 *\*`gpu` and `software` are independent Cargo feature flags on `uicraft` / `uicraft-runtime`.*
 
@@ -50,6 +50,22 @@
 ---
 
 ## Quick Start
+
+Add **UICraft `v0.1.0`** to your `Cargo.toml`:
+
+```toml
+[dependencies]
+uicraft = { git = "https://github.com/Nghiathan13/uicraft", tag = "v0.1.0" }
+```
+
+Or scaffold a new app with the zero-dependency CLI (`75` neutral components + `3` WCAG AAA themes):
+
+```bash
+cargo install --git https://github.com/Nghiathan13/uicraft --tag v0.1.0 uicraft-cli
+uicraft new my-app && cd my-app
+uicraft add input sidebar code-editor
+cargo run
+```
 
 ```rust
 use uicraft::prelude::*;

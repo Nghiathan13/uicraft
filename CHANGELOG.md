@@ -7,10 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-29
+
 ### Added
-- **Wave 10 — Standardized Layer 4 Component Registry (65 Components, Phases 10.1–10.4):**
+- **Wave 10 — Standardized Layer 4 Component Registry (75 Components, Phases 10.1–10.4 + Daily-Driver Expansion):**
   - Standardized `registry/tokens.rs` and all 3 TOML themes (`geist-dark`, `geist-light`, `high-contrast`) to the unified neutral desktop control standard (`h=32`, `font=12`, `lh=16`, `pad=8x12`, `r=8`, `icon=16`, `gap=8`, `border-box`) with progressive `Default -> Hover -> Pressed (surface_active) -> FocusVisible -> Disabled` states and zero forced variant enums or hardcoded RGB colors.
-  - Expanded `registry/components/` & `uicraft-cli` offline registry from 10 to **65 components** covering 100% of all 58 headless primitives plus desktop essentials (`badge`, `card`, `alert`, `kbd`, `titlebar` with optional `BackdropBlur`), all compiled & verified end-to-end via `uicraft-cli` (`uicraft add --all`).
+  - Expanded `registry/components/` & `uicraft-cli` offline registry from 10 to **75 components** covering 100% of all 58 headless primitives plus desktop essentials (`badge`, `card`, `alert`, `kbd`, `titlebar` with optional `BackdropBlur`, `spinner`, `skeleton`, `sidebar`, `status-bar`, `empty-state`, `button-group`, `input-group`, `avatar-group`, `copy-button`, `description-list`), all compiled & verified end-to-end via `uicraft-cli` (`uicraft add --all`).
+- **Desktop Polish — Zero-Flash OS-Themed Startup, Fast Bundled Fonts & Smooth Soft-Wrap Resize:**
+  - Added OS-theme-aware default canvas background (`default_canvas_color`: `#09090b` Dark / `#ffffff` Light) and zero-flash first-frame startup (`render` before `set_visible(true)`, plus Windows `with_no_redirection_bitmap(true)` on GPU).
+  - Added `WindowConfig::bundled_fonts` / `.with_bundled_font(bytes)` bypassing OS font scanning for instant dense-text window startup.
+  - Added `paint_virtual_code_lines_wrapped`, `measure_wrapped_code_line_height`, and `WrappedCodeLineMetrics` for smooth zero-overlap `CodeEditor` soft-wrap reflow on window resize (and 100% `LineLayoutCache` hit when `soft_wrap = false`).
+  - Upgraded `FastGlyphTable` to support inline multi-glyph decomposed Latin/Vietnamese diacritics (e.g. macOS Menlo `'ế'`/`'ệ'`).
+  - Added standard Rust workspace configuration files (`rustfmt.toml`, `clippy.toml`, `deny.toml`, `.cargo/config.toml`) and centralized `[workspace.lints]`.
 - **Wave 9 — Layer 1 Desktop Engine & Multimodal/HTTP MCP (Phases 9.1–9.6):**
   - **Phase 9.1 (`uicraft-runtime::layout`, `gpu_blur.rs`, `blur.wgsl`):** Added `DrawCmd::BackdropBlur` / `PaintCx::backdrop_blur` / `BoxStyle::backdrop_blur` + JSON/TOML `backdrop_blur` & `backdrop_tint` with lazy dual-pass separable Gaussian blur on GPU (`wgpu`, 0 VRAM when unused), 3-pass box blur on CPU, and halo-expanded 100.00% bit-for-bit partial damage parity. Added zero-dep CSS Grid layout helpers (`GridTrack`, `grid_layout`, `grid_columns`, `grid_item`, `grid_place`, `flex_row`, `flex_col`, `flex_center`).
   - **Phase 9.2 (`uicraft-runtime::path`, `gpu_path.rs`, `svg.rs`):** Added 2D `VectorPath` / `VectorPathBuilder` with full W3C SVG `d="..."` parser (including elliptical arcs `A/a`, `NonZero`/`EvenOdd`, dashed Bézier strokes), bounded LRU `GpuVectorCache` uploaded into `ImageAtlas`, zero-dep `SvgIcon::parse` (Lucide/Geist/Heroicons), and opt-in `svg-full` feature (`SvgDocument` backed by `usvg 0.49` + `resvg 0.49`) — all verified 100.00% bit-for-bit with partial damage on CPU & GPU.

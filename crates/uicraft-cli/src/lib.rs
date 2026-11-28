@@ -138,7 +138,10 @@ fn cmd_new(args: &[String]) -> Result<String, String> {
 
     let dep_line = match uicraft_path {
         Some(p) => format!("uicraft = {{ path = \"{}\" }}", escape_toml_path(&p)),
-        None => "uicraft = \"0.1.0\"".to_string(),
+        None => format!(
+            "uicraft = {{ git = \"https://github.com/Nghiathan13/uicraft\", tag = \"v{}\" }}",
+            env!("CARGO_PKG_VERSION")
+        ),
     };
 
     fs::create_dir_all(project_dir.join("src/ui")).map_err(|e| format!("create src/ui: {e}"))?;
