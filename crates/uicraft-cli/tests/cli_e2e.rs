@@ -36,7 +36,7 @@ fn unique_temp_dir(prefix: &str) -> PathBuf {
 #[test]
 fn all_registry_themes_parse_and_meet_wcag_contrast() {
     assert_eq!(THEMES.len(), 3);
-    assert_eq!(COMPONENTS.len(), 65);
+    assert_eq!(COMPONENTS.len(), 75);
 
     for preset in THEMES {
         let sheet = StyleSheet::from_toml(preset.toml)
@@ -84,7 +84,7 @@ fn cli_list_help_version_and_error_handling() {
 }
 
 #[test]
-fn scaffolded_app_with_all_65_recipes_compiles_and_passes_tests() {
+fn scaffolded_app_with_all_75_recipes_compiles_and_passes_tests() {
     let temp_root = unique_temp_dir("e2e");
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -134,6 +134,11 @@ fn scaffolded_app_with_all_65_recipes_compiles_and_passes_tests() {
     ]))
     .expect("add --all --force");
     assert!(add_all_out.contains("code_editor.rs"));
+    assert!(add_all_out.contains("spinner.rs"));
+    assert!(add_all_out.contains("sidebar.rs"));
+    assert!(add_all_out.contains("status_bar.rs"));
+    assert!(add_all_out.contains("copy_button.rs"));
+    assert!(add_all_out.contains("description_list.rs"));
     assert!(
         !fs::read_to_string(&btn_path)
             .expect("read")

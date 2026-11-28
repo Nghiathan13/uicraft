@@ -1,0 +1,219 @@
+//! Neutral Desktop Sidebar / Navigation Rail recipe (`expanded = 220px`, `collapsed = 56px`).
+//! Spec: `item h=32 · font=12 · lh=16 · pad=8x12 · r=8 · icon=16 · gap=8`.
+//! Installed via `uicraft add sidebar`. Override `.style(...)` freely whenever needed.
+
+use uicraft::prelude::*;
+
+use super::tokens::GeistTokens;
+
+pub const SIDEBAR_EXPANDED_WIDTH: f32 = 220.0;
+pub const SIDEBAR_COLLAPSED_WIDTH: f32 = 56.0;
+
+pub fn sidebar_container_part(
+    id: NodeId,
+    height: f32,
+    collapsed: bool,
+    aria_label: &'static str,
+    tokens: &GeistTokens,
+) -> PartSpec {
+    let width = if collapsed {
+        SIDEBAR_COLLAPSED_WIDTH
+    } else {
+        SIDEBAR_EXPANDED_WIDTH
+    };
+    let mut layout = flex_col(tokens.gap * 0.5);
+    layout.size = taffy::Size {
+        width: taffy::Dimension::length(width),
+        height: taffy::Dimension::length(height),
+    };
+    layout.padding = taffy::Rect::length(tokens.pad_x);
+
+    PartSpec::new(id)
+        .layout(layout)
+        .semantics(SemanticsNode::new(id, Role::Navigation, aria_label))
+        .style(Style::new().base(
+            BoxStyle::new()
+                .bg(tokens.surface)
+                .border(1.0, tokens.border),
+        ))
+}
+
+pub fn sidebar_section_header_part(
+    id: NodeId,
+    title: impl Into<String>,
+    collapsed: bool,
+    tokens: &GeistTokens,
+) -> PartSpec {
+    let text = if collapsed {
+        String::new()
+    } else {
+        title.into()
+    };
+    let t = *tokens;
+    PartSpec::new(id)
+        .layout(taffy::Style {
+            size: taffy::Size {
+                width: taffy::Dimension::percent(1.0),
+                height: taffy::Dimension::length(if collapsed { 8.0 } else { 24.0 }),
+            },
+            ..Default::default()
+        })
+        .render_slot(move |cx, rect, _| {
+            if !text.is_empty() {
+                cx.draw_text_left(
+                    Rect {
+                        x: rect.x + t.pad_x as f64,
+                        y: rect.y + 4.0,
+                        width: (rect.width - t.pad_x as f64 * 2.0).max(0.0),
+                        height: t.line_height as f64,
+                    },
+                    &text,
+                    TextStyle::new(t.font_size - 1.0, GeistTokens::rgb(t.fg_muted)).weight(600),
+                );
+            }
+        })
+}
+
+pub fn sidebar_item_style(tokens: &GeistTokens) -> Style {
+    Style::new()
+        .base(
+            BoxStyle::new()
+                .bg(tokens.surface)
+                .radius(tokens.radius_ctrl)
+                .text(tokens.font_size, false, GeistTokens::rgb(tokens.fg_muted)),
+        )
+        .when(
+            PartStateFlags::HOVER,
+            BoxStyle::new()
+                .bg(tokens.surface_hover)
+                .text(tokens.font_size, false, GeistTokens::rgb(tokens.fg)),
+        )
+        .when(
+            PartStateFlags::PRESSED,
+            BoxStyle::new()
+                .bg(tokens.surface_active)
+                .text(tokens.font_size, false, GeistTokens::rgb(tokens.fg)),
+        )
+        .when(
+            PartStateFlags::SELECTED,
+            BoxStyle::new()
+                .bg(tokens.surface_elevated)
+                .border(1.0, tokens.border)
+                .text(tokens.font_size, true, GeistTokens::rgb(tokens.fg)),
+        )
+        .when(
+            PartStateFlags::DISABLED,
+            BoxStyle::new().text(tokens.font_size, false, GeistTokens::rgb(tokens.fg_disabled)),
+        )
+        .when(
+            PartStateFlags::FOCUS_VISIBLE,
+            BoxStyle::new().focus_ring(2.0, 2.0, tokens.ring),
+        )
+}
+
+pub fn sidebar_item_part(
+    id: NodeId,
+    label: &'static str,
+    icon_svg: Option<&'static str>,
+    active: bool,
+    collapsed: bool,
+    disabled: bool,
+    tokens: &GeistTokens,
+) -> PartSpec {
+    let t = *tokens;
+    let icon = icon_svg.and_then(|src| SvgIcon::parse(src).ok());
+    let layout = if collapsed {
+        tokens.icon_control_layout()
+    } else {
+        taffy::Style {
+            size: taffy::Size {
+                width: taffy::Dimension::percent(1.0),
+                height: taffy::Dimension::length(tokens.ctrl_height),
+            },
+            ..Default::default()
+        }
+    };
+
+    PartSpec::new(id)
+        .layout(layout)
+        .interactive(!disabled)
+        .state(
+            PartState::new()
+                .with_flag(PartStateFlags::SELECTED, active)
+                .with_flag(PartStateFlags::DISABLED, disabled),
+        )
+        .semantics(
+            SemanticsNode::new(id, Role::Button, label)
+                .with_selected(active)
+                .with_disabled(disabled),
+        )
+        .style(sidebar_item_style(tokens))
+        .render_slot(move |cx, rect, state| {
+            let fg = if disabled || state.flags.contains(PartStateFlags::DISABLED) {
+                t.fg_disabled
+            } else if active || state.flags.contains(PartStateFlags::HOVER) {
+                t.fg
+            } else {
+                t.fg_muted
+            };
+            let icon_sz = t.icon_size as f64;
+            if collapsed {
+                if let Some(svg) = &icon {
+                    cx.draw_svg(
+                        Rect {
+                            x: rect.x + ((rect.width - icon_sz) * 0.5).round(),
+                            y: rect.y + ((rect.height - icon_sz) * 0.5).round(),
+                            width: icon_sz,
+                            height: icon_sz,
+                        },
+                        svg.clone(),
+                        fg,
+                    );
+                } else if let Some(ch) = label.chars().next() {
+                    let s = ch.to_string();
+                    cx.draw_text_centered(rect, &s, t.control_text(fg));
+                }
+            } else {
+                let mut x = rect.x + t.pad_x as f64;
+                if let Some(svg) = &icon {
+                    cx.draw_svg(
+                        Rect {
+                            x,
+                            y: rect.y + ((rect.height - icon_sz) * 0.5).round(),
+                            width: icon_sz,
+                            height: icon_sz,
+                        },
+                        svg.clone(),
+                        fg,
+                    );
+                    x += icon_sz + t.gap as f64;
+                }
+                let lh = t.line_height as f64;
+                cx.draw_text_left(
+                    Rect {
+                        x,
+                        y: rect.y + ((rect.height - lh) * 0.5).round(),
+                        width: (rect.x + rect.width - x - t.pad_x as f64).max(0.0),
+                        height: lh,
+                    },
+                    label,
+                    t.control_text(fg),
+                );
+            }
+        })
+}
+
+pub fn sidebar_toggle_part(id: NodeId, collapsed: bool, tokens: &GeistTokens) -> PartSpec {
+    let label = if collapsed {
+        "Expand sidebar"
+    } else {
+        "Collapse sidebar"
+    };
+    let symbol = if collapsed { ">" } else { "<" };
+    PartSpec::new(id)
+        .layout(tokens.icon_control_layout())
+        .interactive(true)
+        .text(symbol)
+        .semantics(SemanticsNode::new(id, Role::Button, label).with_expanded(!collapsed))
+        .style(tokens.interactive_style())
+}
