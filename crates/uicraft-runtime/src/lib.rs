@@ -870,6 +870,11 @@ impl<A: App> RuntimeHost<A> {
         if config.always_on_top {
             attrs = attrs.with_window_level(WindowLevel::AlwaysOnTop);
         }
+        #[cfg(all(target_os = "windows", feature = "gpu"))]
+        if matches!(self.preference, RendererPreference::Gpu) {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            attrs = attrs.with_no_redirection_bitmap(true);
+        }
 
         let window = Arc::new(
             event_loop
@@ -879,7 +884,6 @@ impl<A: App> RuntimeHost<A> {
         let winit_id = window.id();
 
         let a11y = AccessKitAdapter::with_event_loop_proxy(event_loop, &window, self.proxy.clone());
-        window.set_visible(true);
         window.set_ime_allowed(true);
 
         let renderer = WindowRenderer::create(window.clone(), self.preference);
@@ -908,8 +912,8 @@ impl<A: App> RuntimeHost<A> {
             self.app.on_init(&mut cx);
         }
         self.app.layout_window(id, viewport);
-        window.request_redraw();
 
+        let window_for_show = window.clone();
         self.winit_to_ui.insert(winit_id, id);
         self.windows.insert(
             id,
@@ -927,6 +931,10 @@ impl<A: App> RuntimeHost<A> {
                 last_cursor_icon: UiCursorIcon::Default,
             },
         );
+        // Render & present khung hình đầu tiên trước khi hiện cửa sổ để triệt tiêu chớp trắng (0ms overhead).
+        self.render(id);
+        window_for_show.set_visible(true);
+        window_for_show.request_redraw();
         self.flush_host_commands(id, Some(event_loop));
     }
 
