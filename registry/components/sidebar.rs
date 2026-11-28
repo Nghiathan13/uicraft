@@ -109,6 +109,35 @@ pub fn sidebar_resize_handle_part(
         })
 }
 
+/// Zero-footprint (`0px` layout gap) overlay drag separator straddling the exact right edge of the
+/// sidebar (`x = sidebar_width - 3px`, `width = 6px`, `z_index = 10`), matching VS Code / Zed.
+pub fn sidebar_resize_overlay_part(
+    resizable: &Resizable,
+    handle_id: NodeId,
+    sidebar_width: f32,
+    height: f32,
+    tokens: &GeistTokens,
+) -> PartSpec {
+    let half = SIDEBAR_HANDLE_HIT_WIDTH * 0.5;
+    let layout = taffy::Style {
+        position: taffy::Position::Absolute,
+        inset: taffy::Rect {
+            left: taffy::LengthPercentageAuto::length((sidebar_width - half).max(0.0)),
+            top: taffy::LengthPercentageAuto::length(0.0),
+            right: taffy::LengthPercentageAuto::auto(),
+            bottom: taffy::LengthPercentageAuto::auto(),
+        },
+        size: taffy::Size {
+            width: taffy::Dimension::length(SIDEBAR_HANDLE_HIT_WIDTH),
+            height: taffy::Dimension::length(height),
+        },
+        ..Default::default()
+    };
+    sidebar_resize_handle_part(resizable, handle_id, height, tokens)
+        .layout(layout)
+        .z_index(10)
+}
+
 pub fn sidebar_section_header_part(
     id: NodeId,
     title: impl Into<String>,

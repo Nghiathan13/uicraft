@@ -102,3 +102,58 @@ pub fn resizable_split_handle_part(
     )
     .cursor(resizable_cursor(orientation))
 }
+
+/// Zero-footprint (`0px` layout gap) IDE-style overlay drag handle (`position: Absolute`, `z_index = 10`).
+/// Places the `6px` grab zone straddling the exact seam at `seam_offset` (e.g. `sidebar_width`)
+/// so adjacent panes sit flush with zero background gap while remaining effortless to grab.
+pub fn resizable_overlay_handle_part(
+    resizable: &Resizable,
+    handle_id: NodeId,
+    orientation: Orientation,
+    seam_offset: f32,
+    span: f32,
+    label: &'static str,
+    tokens: &GeistTokens,
+) -> PartSpec {
+    let half = RESIZABLE_HIT_SIZE * 0.5;
+    let (size, inset) = match orientation {
+        Orientation::Horizontal => (
+            taffy::Size {
+                width: taffy::Dimension::length(RESIZABLE_HIT_SIZE),
+                height: taffy::Dimension::length(span),
+            },
+            taffy::Rect {
+                left: taffy::LengthPercentageAuto::length((seam_offset - half).max(0.0)),
+                top: taffy::LengthPercentageAuto::length(0.0),
+                right: taffy::LengthPercentageAuto::auto(),
+                bottom: taffy::LengthPercentageAuto::auto(),
+            },
+        ),
+        Orientation::Vertical => (
+            taffy::Size {
+                width: taffy::Dimension::length(span),
+                height: taffy::Dimension::length(RESIZABLE_HIT_SIZE),
+            },
+            taffy::Rect {
+                left: taffy::LengthPercentageAuto::length(0.0),
+                top: taffy::LengthPercentageAuto::length((seam_offset - half).max(0.0)),
+                right: taffy::LengthPercentageAuto::auto(),
+                bottom: taffy::LengthPercentageAuto::auto(),
+            },
+        ),
+    };
+    resizable_handle_part(
+        resizable,
+        handle_id,
+        label,
+        taffy::Style {
+            position: taffy::Position::Absolute,
+            inset,
+            size,
+            ..Default::default()
+        },
+        tokens,
+    )
+    .z_index(10)
+    .cursor(resizable_cursor(orientation))
+}
