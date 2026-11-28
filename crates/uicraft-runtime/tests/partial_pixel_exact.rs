@@ -9,7 +9,9 @@
 use std::borrow::Cow;
 
 use uicraft_behaviors::{Rect, Size};
-use uicraft_runtime::{Color, DamageRect, DamageTracker, PaintCx, Scene, TextStyle};
+#[cfg(feature = "software")]
+use uicraft_runtime::DamageRect;
+use uicraft_runtime::{Color, DamageTracker, PaintCx, Scene, TextStyle};
 
 const W: u32 = 480;
 const H: u32 = 320;
@@ -126,6 +128,7 @@ fn test_frames() -> Vec<Scene> {
     ]
 }
 
+#[cfg(feature = "software")]
 fn assert_rgba_exact(partial: &[u8], full: &[u8], width: u32, ctx: &str) {
     assert_eq!(partial.len(), full.len());
     let mut diff_count = 0usize;

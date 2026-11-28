@@ -5,7 +5,9 @@
 //! 3. CPU backend (`SoftwareRenderer`) fallback sạch bằng `fallback_color` không bao giờ panic.
 
 use uicraft_behaviors::{Rect, Size};
-use uicraft_runtime::{Color, DamageReport, DamageTracker, PaintCx, Scene, TextEngine};
+use uicraft_runtime::{Color, PaintCx, Scene, TextEngine};
+#[cfg(feature = "gpu")]
+use uicraft_runtime::{DamageReport, DamageTracker};
 
 const CUSTOM_GRADIENT_WGSL: &str = r#"
 fn fs_custom(in: CustomIn) -> vec4<f32> {
