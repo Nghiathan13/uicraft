@@ -91,7 +91,8 @@ pub use text::{
 };
 pub use text_metrics::{
     GlyphCluster, LineMetrics, TextEditPaintStyle, TextMetrics, VirtualCodeLine,
-    VirtualCodePaintStyle, paint_text_editor, paint_virtual_code_lines,
+    VirtualCodePaintStyle, WrappedCodeLineMetrics, measure_wrapped_code_line_height,
+    paint_text_editor, paint_virtual_code_lines, paint_virtual_code_lines_wrapped,
 };
 #[cfg(feature = "tray")]
 pub use tray::OsTrayHandle;

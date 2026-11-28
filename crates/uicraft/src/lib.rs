@@ -142,10 +142,12 @@ pub mod prelude {
         TextEditPaintStyle, TextEngine, TextMetrics, TextOverflow, TextRun, TextStyle, TokenValue,
         TrayController, TraySpec, UnstyledTree, VectorPath, VectorPathBuilder, VirtualCodeLine,
         VirtualCodePaintStyle, WcagLevel, WindowCommand, WindowConfig, WindowId, WindowInfo,
-        WindowManager, contrast_ratio, default_canvas_color, encode_png_premultiplied_rgba,
-        encode_png_rgba, flex_center, flex_col, flex_row, grid_columns, grid_item, grid_layout,
-        grid_place, meets_wcag, paint_text_editor, paint_virtual_code_lines, parse_color_str,
-        relative_luminance, run, run_with_renderer, show_file_dialog, show_message_dialog, taffy,
+        WindowManager, WrappedCodeLineMetrics, contrast_ratio, default_canvas_color,
+        encode_png_premultiplied_rgba, encode_png_rgba, flex_center, flex_col, flex_row,
+        grid_columns, grid_item, grid_layout, grid_place, measure_wrapped_code_line_height,
+        meets_wcag, paint_text_editor, paint_virtual_code_lines, paint_virtual_code_lines_wrapped,
+        parse_color_str, relative_luminance, run, run_with_renderer, show_file_dialog,
+        show_message_dialog, taffy,
     };
 
     #[cfg(feature = "agent")]

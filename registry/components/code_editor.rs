@@ -77,7 +77,7 @@ pub fn paint_geist_code_editor(
 
     let cursors: Vec<(usize, usize)> = editor.cursors().iter().map(|c| (c.anchor, c.head)).collect();
 
-    paint_virtual_code_lines(
+    let _ = paint_virtual_code_lines_wrapped(
         cx,
         text_engine,
         rect,
@@ -97,6 +97,7 @@ pub fn paint_geist_code_editor(
             caret_color: tokens.fg,
             caret_width: 2.0,
         },
+        editor.has_soft_wrap(),
         1.0,
     );
 }

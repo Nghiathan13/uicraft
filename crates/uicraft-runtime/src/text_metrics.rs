@@ -852,11 +852,69 @@ pub struct VirtualCodePaintStyle {
     pub caret_width: f64,
 }
 
+/// Thông số hình học của một dòng code sau khi layout/wrap (đơn vị **logical pixels**).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WrappedCodeLineMetrics {
+    pub line_index: usize,
+    pub top_y: f64,
+    pub height: f64,
+    pub visual_lines: usize,
+}
+
+/// Đo số dòng trực quan và chiều cao thực tế (logical px) của một [`VirtualCodeLine`] khi bật
+/// `soft_wrap` với bề rộng khung mã `code_width`. Tận dụng chung `LineLayoutCache` với bước vẽ
+/// nên khung hình vẽ ngay sau đó hit **100% cache** (0 lần shape lặp lại).
+pub fn measure_wrapped_code_line_height(
+    engine: &mut TextEngine,
+    line: &VirtualCodeLine,
+    code_width: f64,
+    font_style: TextStyle,
+    base_line_height: f64,
+    scale: f32,
+) -> (f64, usize) {
+    let lh_mult = (base_line_height as f32 / font_style.size.max(1.0)).max(1.0);
+    let wrapped_style = font_style.line_height(lh_mult);
+    let max_w = Some(code_width.max(20.0) as f32);
+
+    let metrics = if !line.runs.is_empty() {
+        let runs: Vec<TextRun> = line
+            .runs
+            .iter()
+            .map(|r| {
+                let mut s = r.style;
+                if s.line_height.is_none() {
+                    s = s.line_height(lh_mult);
+                }
+                TextRun {
+                    text: r.text.clone(),
+                    style: s,
+                    background: r.background,
+                }
+            })
+            .collect();
+        engine.measure_rich_text(&runs, TextOverflow::Clip, max_w, scale)
+    } else if !line.text.is_empty() {
+        engine.measure_text(&line.text, wrapped_style, max_w, scale)
+    } else {
+        TextMetrics {
+            width: 0.0,
+            height: base_line_height as f32,
+            line_count: 1,
+        }
+    };
+
+    let visual_lines = metrics.line_count.max(1);
+    let height = (visual_lines as f64 * base_line_height).max(metrics.height as f64);
+    (height, visual_lines)
+}
+
 /// Vẽ trình soạn thảo mã nguồn ảo hóa $O(1)$ (chỉ nhận đúng ~30 dòng hiển thị trong tổng số 100k+ dòng):
 /// - Cột số dòng (Line Numbers Gutter) tùy chọn.
 /// - Nền dòng đang chọn & vùng chọn **Multi-Cursor**.
 /// - Cú pháp Rich Text (`DrawRichText` từng dòng — tận dụng 100% `LineLayoutCache`!).
 /// - **Multi-Cursor Carets** (mỗi caret là 1 `FillRoundedRect` rộng `caret_width` → Caret Blink chỉ đánh bẩn đúng dải 2px!).
+/// - Khi không wrap (`soft_wrap = false`), giữ dòng trên 1 hàng ngang và cắt gọn ở mép viewport
+///   để kéo resize bề rộng cửa sổ **hit 100% `LineLayoutCache`** (0 re-shape!).
 #[allow(clippy::too_many_arguments)]
 pub fn paint_virtual_code_lines(
     cx: &mut PaintCx,
@@ -869,6 +927,42 @@ pub fn paint_virtual_code_lines(
     style: VirtualCodePaintStyle,
     scale: f32,
 ) {
+    let _ = paint_virtual_code_lines_wrapped(
+        cx,
+        engine,
+        viewport_rect,
+        lines,
+        scroll_y,
+        cursors,
+        caret_visible,
+        style,
+        false,
+        scale,
+    );
+}
+
+/// Phiên bản hỗ trợ **Soft Wrap mượt khi resize** của [`paint_virtual_code_lines`]:
+/// - Khi `soft_wrap == false`: mỗi dòng logic cao đúng `style.line_height`, không tự gãy dòng ngang
+///   (cắt gọn ở mép `viewport_rect` và giữ nguyên `LineLayoutCache` khi kéo resize bề rộng!).
+/// - Khi `soft_wrap == true`: tự động đo số dòng trực quan của từng dòng theo `viewport_rect.width`,
+///   cộng dồn tọa độ Y theo chiều cao thực tế để các dòng dưới + số dòng gutter tự trượt theo mượt mà,
+///   **không bao giờ đè nhau**, và đặt caret + vùng chọn chính xác trên đúng dòng phụ bị wrap!
+///
+/// Trả về danh sách [`WrappedCodeLineMetrics`] theo thứ tự các dòng đã xét để ứng dụng có thể đồng bộ
+/// chiều cao scroll / hit-test (ví dụ với `VariableHeightVirtualizer`).
+#[allow(clippy::too_many_arguments)]
+pub fn paint_virtual_code_lines_wrapped(
+    cx: &mut PaintCx,
+    engine: &mut TextEngine,
+    viewport_rect: Rect,
+    lines: &[VirtualCodeLine],
+    scroll_y: f64,
+    cursors: &[(usize, usize)], // (anchor, head) cho mọi con trỏ Multi-Cursor
+    caret_visible: bool,
+    style: VirtualCodePaintStyle,
+    soft_wrap: bool,
+    scale: f32,
+) -> Vec<WrappedCodeLineMetrics> {
     cx.push_clip(viewport_rect);
 
     let gutter_w = if style.show_line_numbers {
@@ -891,27 +985,65 @@ pub fn paint_virtual_code_lines(
 
     let code_x = viewport_rect.x + gutter_w + 8.0;
     let code_w = (viewport_rect.width - gutter_w - 12.0).max(20.0);
+    // Khi tắt soft_wrap, truyền bề rộng không giới hạn (đã có `push_clip(viewport_rect)`) để dòng dài
+    // không bị gãy ẩn và kéo resize bề rộng không làm miss `LineLayoutCache`.
+    let layout_w = if soft_wrap { code_w } else { 1_000_000.0 };
+    let lh_mult = (style.line_height as f32 / style.font_style.size.max(1.0)).max(1.0);
+    let line_font_style = if style.font_style.line_height.is_some() {
+        style.font_style
+    } else {
+        style.font_style.line_height(lh_mult)
+    };
     let num_style = TextStyle::new(
         (style.font_style.size - 1.0).max(10.0),
         style.line_number_rgb,
     )
     .family(style.font_style.family);
 
+    let mut laid_out = Vec::with_capacity(lines.len());
+    let mut wrapped_y = if let Some(first) = lines.first() {
+        viewport_rect.y + (first.line_index as f64 * style.line_height) - scroll_y
+    } else {
+        viewport_rect.y - scroll_y
+    };
+
     for line in lines {
-        let row_y = viewport_rect.y + (line.line_index as f64 * style.line_height) - scroll_y;
-        if row_y + style.line_height < viewport_rect.y
-            || row_y > viewport_rect.y + viewport_rect.height
-        {
+        let (row_y, block_h, visual_lines) = if soft_wrap {
+            let (h, vlines) = measure_wrapped_code_line_height(
+                engine,
+                line,
+                code_w,
+                line_font_style,
+                style.line_height,
+                scale,
+            );
+            let y = wrapped_y;
+            wrapped_y += h;
+            (y, h, vlines)
+        } else {
+            let y = viewport_rect.y + (line.line_index as f64 * style.line_height) - scroll_y;
+            (y, style.line_height, 1)
+        };
+
+        laid_out.push(WrappedCodeLineMetrics {
+            line_index: line.line_index,
+            top_y: row_y,
+            height: block_h,
+            visual_lines,
+        });
+
+        if row_y + block_h < viewport_rect.y || row_y > viewport_rect.y + viewport_rect.height {
             continue;
         }
+
         let line_rect = Rect {
             x: code_x,
             y: row_y,
-            width: code_w,
-            height: style.line_height,
+            width: layout_w,
+            height: block_h,
         };
 
-        // 1. Nền dòng active nếu có bất kỳ con trỏ nào đang đứng trên dòng này
+        // 1. Nền dòng active phủ trọn toàn bộ khối (kể cả các dòng phụ khi wrap)
         let has_cursor = cursors
             .iter()
             .any(|&(_, head)| head >= line.byte_start && head <= line.byte_end);
@@ -921,14 +1053,14 @@ pub fn paint_virtual_code_lines(
                     x: viewport_rect.x + gutter_w,
                     y: row_y,
                     width: (viewport_rect.width - gutter_w).max(0.0),
-                    height: style.line_height,
+                    height: block_h,
                 },
                 0.0,
                 style.active_line_bg,
             );
         }
 
-        // 2. Số dòng ở cột gutter
+        // 2. Số dòng ở cột gutter (căn thẳng hàng với dòng trực quan đầu tiên của khối)
         if gutter_w > 0.0 {
             cx.draw_text_aligned(
                 Rect {
@@ -943,7 +1075,7 @@ pub fn paint_virtual_code_lines(
             );
         }
 
-        // 3. Nền vùng chọn (Multi-Cursor Selection) trên dòng này
+        // 3. Nền vùng chọn (Multi-Cursor Selection) trên dòng này (hỗ trợ đa dòng phụ khi wrap)
         for &(anchor, head) in cursors {
             let (s, e) = if anchor <= head {
                 (anchor, head)
@@ -956,7 +1088,7 @@ pub fn paint_virtual_code_lines(
                 for sr in engine.selection_rects(
                     line_rect,
                     &line.text,
-                    style.font_style,
+                    line_font_style,
                     TextAlign::Left,
                     rel_s..rel_e,
                     scale,
@@ -968,17 +1100,30 @@ pub fn paint_virtual_code_lines(
 
         // 4. Văn bản cú pháp Rich Text (hoặc plain text nếu 0 run)
         if !line.runs.is_empty() {
-            cx.draw_rich_text(
-                line_rect,
-                line.runs.clone(),
-                TextAlign::Left,
-                TextOverflow::Clip,
-            );
+            let runs = if soft_wrap {
+                line.runs
+                    .iter()
+                    .map(|r| {
+                        let mut s = r.style;
+                        if s.line_height.is_none() {
+                            s = s.line_height(lh_mult);
+                        }
+                        TextRun {
+                            text: r.text.clone(),
+                            style: s,
+                            background: r.background,
+                        }
+                    })
+                    .collect()
+            } else {
+                line.runs.clone()
+            };
+            cx.draw_rich_text(line_rect, runs, TextAlign::Left, TextOverflow::Clip);
         } else if !line.text.is_empty() {
-            cx.draw_text_left_cow(line_rect, line.text.clone(), style.font_style);
+            cx.draw_text_left_cow(line_rect, line.text.clone(), line_font_style);
         }
 
-        // 5. Multi-Cursor Carets trên dòng này
+        // 5. Multi-Cursor Carets trên đúng dòng phụ (dùng `caret.y` thực tế khi soft_wrap!)
         if caret_visible {
             for &(_, head) in cursors {
                 if head >= line.byte_start && head <= line.byte_end {
@@ -986,7 +1131,7 @@ pub fn paint_virtual_code_lines(
                     let caret = engine.caret_rect_for_index(
                         line_rect,
                         &line.text,
-                        style.font_style,
+                        line_font_style,
                         TextAlign::Left,
                         rel,
                         scale,
@@ -994,7 +1139,7 @@ pub fn paint_virtual_code_lines(
                     cx.fill_rounded_rect(
                         Rect {
                             x: caret.x,
-                            y: row_y + 1.0,
+                            y: caret.y + 1.0,
                             width: style.caret_width.max(1.0),
                             height: (style.line_height - 2.0).max(8.0),
                         },
@@ -1007,4 +1152,5 @@ pub fn paint_virtual_code_lines(
     }
 
     cx.pop_clip();
+    laid_out
 }
