@@ -1712,9 +1712,9 @@ impl GpuCore {
         let ph = height.max(1) as f32;
 
         let mut clear_color = wgpu::Color {
-            r: 15.0 / 255.0,
-            g: 23.0 / 255.0,
-            b: 42.0 / 255.0,
+            r: 9.0 / 255.0,
+            g: 9.0 / 255.0,
+            b: 11.0 / 255.0,
             a: 1.0,
         };
         for cmd in scene.commands() {

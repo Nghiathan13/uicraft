@@ -5,7 +5,20 @@
 
 use std::collections::HashMap;
 
-use uicraft_behaviors::Size;
+use uicraft_behaviors::{ColorScheme, Size};
+
+use crate::scene::Color;
+
+/// Màu nền mặc định của cửa sổ trống theo giao diện hệ điều hành (OS Dark/Light theme):
+/// - `ColorScheme::Light` → `#ffffff` (`rgb(255, 255, 255)`)
+/// - `ColorScheme::Dark` / `NoPreference` → `#09090b` (`rgb(9, 9, 11)`)
+#[inline]
+pub const fn default_canvas_color(scheme: ColorScheme) -> Color {
+    match scheme {
+        ColorScheme::Light => Color::from_rgb8(255, 255, 255),
+        ColorScheme::Dark | ColorScheme::NoPreference => Color::from_rgb8(9, 9, 11),
+    }
+}
 
 /// Định danh cửa sổ độc lập backend trong UICraft.
 ///
@@ -196,5 +209,21 @@ mod tests {
         assert_eq!(mgr.ids(), vec![WindowId::PRIMARY]);
         assert_eq!(mgr.focused(), Some(WindowId::PRIMARY));
         assert!(mgr.get(WindowId::PRIMARY).unwrap().focused);
+    }
+
+    #[test]
+    fn default_canvas_color_tracks_os_color_scheme() {
+        assert_eq!(
+            default_canvas_color(ColorScheme::Dark),
+            Color::from_rgb8(9, 9, 11)
+        );
+        assert_eq!(
+            default_canvas_color(ColorScheme::NoPreference),
+            Color::from_rgb8(9, 9, 11)
+        );
+        assert_eq!(
+            default_canvas_color(ColorScheme::Light),
+            Color::from_rgb8(255, 255, 255)
+        );
     }
 }

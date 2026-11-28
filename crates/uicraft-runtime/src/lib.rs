@@ -100,7 +100,7 @@ pub use uicraft_behaviors::CursorIcon;
 pub use unstyled::{
     CustomRenderFn, PartRenderer, PartSpec, PartsConfig, SlotBinding, UnstyledTree,
 };
-pub use window::{WindowId, WindowInfo, WindowManager};
+pub use window::{WindowId, WindowInfo, WindowManager, default_canvas_color};
 
 /// Sự kiện nội bộ đi qua `winit::EventLoopProxy` (ẩn hoàn toàn khỏi public API).
 #[derive(Debug)]
@@ -793,6 +793,7 @@ impl WindowRenderer {
 
 struct WindowHost {
     id: WindowId,
+    transparent: bool,
     window: Arc<Window>,
     renderer: WindowRenderer,
     a11y: AccessKitAdapter,
@@ -914,6 +915,7 @@ impl<A: App> RuntimeHost<A> {
             id,
             WindowHost {
                 id,
+                transparent: config.transparent,
                 window,
                 renderer,
                 a11y,
@@ -1096,6 +1098,10 @@ impl<A: App> RuntimeHost<A> {
             host.scene.clear_commands();
             {
                 let mut paint_cx = PaintCx::new(viewport, &mut host.scene);
+                if !host.transparent {
+                    let bg = window::default_canvas_color(host.cx.preferences.color_scheme);
+                    paint_cx.clear(bg.r, bg.g, bg.b);
+                }
                 self.app.paint_window(id, &mut paint_cx);
             }
 
