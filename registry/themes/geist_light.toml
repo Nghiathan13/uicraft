@@ -1,4 +1,6 @@
-# UICraft Registry Theme — Geist Light (Vercel-inspired crisp monochrome light)
+# UICraft Registry Theme — Geist Light (Neutral Monochrome Desktop Standard)
+# Locked Control Spec: h=32 · font=12 · lh=16 · pad=8x12 · r=8 · icon=16 · gap=8
+# Light-mode state ramp: Default (#ffffff) -> Hover (#f4f4f5) -> Pressed (#e4e4e7)
 name = "Geist Light"
 
 [tokens]
@@ -6,10 +8,16 @@ canvas = "#ffffff"
 surface = "#fafafa"
 surface_elevated = "#ffffff"
 surface_hover = "#f4f4f5"
+surface_active = "#e4e4e7"
+surface_disabled = "#f4f4f5"
 border = "#e4e4e7"
+border_hover = "#a1a1aa"
+border_active = "#71717a"
 border_strong = "#d4d4d8"
+border_disabled = "#e4e4e7"
 fg = "#09090b"
 fg_muted = "#52525b"
+fg_disabled = "#a1a1aa"
 primary_bg = "#09090b"
 primary_fg = "#fafafa"
 primary_hover = "#27272a"
@@ -18,7 +26,14 @@ success = "#16a34a"
 warning = "#d97706"
 danger = "#dc2626"
 ring = "#2563eb"
-radius_card = 10
+ctrl_height = 32
+font_size = 12
+line_height = 16
+pad_y = 8
+pad_x = 12
+icon_size = 16
+gap = 8
+radius_card = 12
 radius_ctrl = 8
 
 [parts.card.base]
@@ -28,17 +43,30 @@ border_color = "$border"
 radius = "$radius_card"
 
 [parts.button.base]
-bg = "$primary_bg"
+bg = "$surface_elevated"
+border_width = 1
+border_color = "$border"
 radius = "$radius_ctrl"
-text_color = "$primary_fg"
-font_size = 14
-font_bold = true
+text_color = "$fg"
+font_size = 12
+font_bold = false
 text_align = "center"
 
 [parts.button.when.hover]
-bg = "$primary_hover"
+bg = "$surface_hover"
+border_color = "$border_hover"
+
+[parts.button.when.pressed]
+bg = "$surface_active"
+border_color = "$border_active"
+
+[parts.button.when.disabled]
+bg = "$surface_disabled"
+border_color = "$border_disabled"
+text_color = "$fg_disabled"
 
 [parts.button.when.focus-visible]
+border_color = "$border_hover"
 focus_ring_width = 2
 focus_ring_offset = 2
 focus_ring_color = "$ring"
@@ -49,9 +77,12 @@ border_width = 1
 border_color = "$border"
 radius = "$radius_ctrl"
 text_color = "$fg"
-font_size = 14
+font_size = 12
 text_align = "left"
 clip_rounded = true
+
+[parts.input.when.hover]
+border_color = "$border_hover"
 
 [parts.input.when.focus-visible]
 border_color = "$ring"
@@ -60,18 +91,26 @@ focus_ring_offset = 2
 focus_ring_color = "$ring"
 
 [parts.switch.base]
-bg = "$surface_hover"
+bg = "$surface_elevated"
 border_width = 1
-border_color = "$border_strong"
+border_color = "$border"
 radius = "$radius_ctrl"
-text_color = "$fg"
-font_size = 13
-font_bold = true
+text_color = "$fg_muted"
+font_size = 12
+font_bold = false
+
+[parts.switch.when.hover]
+bg = "$surface_hover"
+border_color = "$border_hover"
+
+[parts.switch.when.pressed]
+bg = "$surface_active"
+border_color = "$border_active"
 
 [parts.switch.when.checked]
-bg = "$success"
-border_color = "$success"
-text_color = "#ffffff"
+bg = "$surface_active"
+border_color = "$border_active"
+text_color = "$fg"
 
 [parts.switch.when.focus-visible]
 focus_ring_width = 2
@@ -82,7 +121,7 @@ focus_ring_color = "$ring"
 bg = "$surface_elevated"
 border_width = 1
 border_color = "$border_strong"
-radius = 12
+radius = "$radius_card"
 shadow_blur = 20
 shadow_x = 0
 shadow_y = 6

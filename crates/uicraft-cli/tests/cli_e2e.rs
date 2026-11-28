@@ -36,7 +36,7 @@ fn unique_temp_dir(prefix: &str) -> PathBuf {
 #[test]
 fn all_registry_themes_parse_and_meet_wcag_contrast() {
     assert_eq!(THEMES.len(), 3);
-    assert_eq!(COMPONENTS.len(), 10);
+    assert_eq!(COMPONENTS.len(), 65);
 
     for preset in THEMES {
         let sheet = StyleSheet::from_toml(preset.toml)
@@ -84,7 +84,7 @@ fn cli_list_help_version_and_error_handling() {
 }
 
 #[test]
-fn scaffolded_app_with_all_10_recipes_compiles_and_passes_tests() {
+fn scaffolded_app_with_all_65_recipes_compiles_and_passes_tests() {
     let temp_root = unique_temp_dir("e2e");
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()

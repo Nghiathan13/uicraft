@@ -8,7 +8,7 @@
 - `crates/uicraft-primitives`: 58 unstyled headless primitives (29/29 WAI-ARIA APG + Reka/Ark/React Aria + `CodeEditor` + `VirtualList`) with 100% auto-semantics. Depends only on `uicraft-behaviors`.
 - `crates/uicraft-runtime`: Dual `wgpu 30` GPU + `tiny-skia` CPU desktop engine with 100.00% exact pixel damage, `BackdropBlur`, CSS Grid helpers, 2D `VectorPath`, 0-dep `SvgIcon` + opt-in `svg-full` (`usvg`/`resvg`), Custom WGSL shaders, Multi-Window + headless `TestHarness`, opt-in Native Dialogs & System Tray, 0-dep PNG encoder, Rich Text & Subpixel LCD AA, `ImageAtlas`, `UnstyledTree`, live JSON/TOML `StyleHotReloader`, and WCAG 2.2 contrast audit.
 - `crates/uicraft-agent`: AI agent semantic bridge (`snapshot`, `observe`, `query`, `act`, `take_screenshot`), Guardrails (`secret`, `off_limits`, `confirm`), MCP JSON-RPC 2.0 `stdio` & 0-dep Streamable HTTP (`McpHttpServer`), and CLI dispatcher (3/3 runtime deps).
-- `crates/uicraft-cli`: Zero-dependency CLI (`uicraft new`, `uicraft add`, `uicraft list`, `uicraft theme`, `uicraft doctor`) embedding 10 Geist styled recipes and 3 WCAG AAA TOML themes from `registry/`.
+- `crates/uicraft-cli`: Zero-dependency CLI (`uicraft new`, `uicraft add`, `uicraft list`, `uicraft theme`, `uicraft doctor`) embedding 65 standardized neutral desktop component recipes (covering 100% of 58 primitives + desktop visuals) and 3 WCAG AAA TOML themes from `registry/`.
 
 ## Agent & Engineering Docs
 - `.agents/skills/uicraft/SKILL.md` (`docs/SKILL.md`): Compact coding-agent router skill (< 1,000 tokens).

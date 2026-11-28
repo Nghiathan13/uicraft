@@ -1,4 +1,4 @@
-//! Geist Tabs recipe — segmented tab trigger styling wired to `Tabs` primitive.
+//! Neutral Tabs recipe — `h=32 · font=12 · lh=16 · pad=8x12 · r=8`.
 //! Installed via `uicraft add tabs`. Edit freely to fit your design system.
 
 use uicraft::prelude::*;
@@ -11,20 +11,26 @@ pub fn tab_trigger_style(tokens: &GeistTokens) -> Style {
             BoxStyle::new()
                 .bg(Color::TRANSPARENT)
                 .radius(tokens.radius_ctrl)
-                .text(13.0, false, GeistTokens::rgb(tokens.fg_muted)),
+                .text(tokens.font_size, false, GeistTokens::rgb(tokens.fg_muted)),
         )
         .when(
             PartStateFlags::HOVER,
             BoxStyle::new()
                 .bg(tokens.surface_hover)
-                .text(13.0, false, GeistTokens::rgb(tokens.fg)),
+                .text(tokens.font_size, false, GeistTokens::rgb(tokens.fg)),
+        )
+        .when(
+            PartStateFlags::PRESSED,
+            BoxStyle::new()
+                .bg(tokens.surface_active)
+                .text(tokens.font_size, false, GeistTokens::rgb(tokens.fg)),
         )
         .when(
             PartStateFlags::SELECTED,
             BoxStyle::new()
                 .bg(tokens.surface_elevated)
-                .border(1.0, tokens.border_strong)
-                .text(13.0, true, GeistTokens::rgb(tokens.fg)),
+                .border(1.0, tokens.border_hover)
+                .text(tokens.font_size, true, GeistTokens::rgb(tokens.fg)),
         )
         .when(
             PartStateFlags::FOCUS_VISIBLE,

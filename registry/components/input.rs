@@ -1,5 +1,5 @@
-//! Geist TextInput recipe — crisp hairline border, focus ring, and invalid state.
-//! Installed via `uicraft add input`. Edit freely to fit your design system.
+//! Neutral TextInput recipe — `h=32 · font=12 · lh=16 · pad=8x12 · r=8`.
+//! Installed via `uicraft add input`. Override `.style(...)` freely whenever needed.
 
 use uicraft::prelude::*;
 
@@ -12,7 +12,11 @@ pub fn input_style(tokens: &GeistTokens) -> Style {
                 .bg(tokens.surface_elevated)
                 .border(1.0, tokens.border)
                 .radius(tokens.radius_ctrl)
-                .text(14.0, false, GeistTokens::rgb(tokens.fg)),
+                .text(tokens.font_size, false, GeistTokens::rgb(tokens.fg)),
+        )
+        .when(
+            PartStateFlags::HOVER,
+            BoxStyle::new().border(1.0, tokens.border_hover),
         )
         .when(
             PartStateFlags::FOCUSED,
@@ -23,6 +27,13 @@ pub fn input_style(tokens: &GeistTokens) -> Style {
         .when(
             PartStateFlags::INVALID,
             BoxStyle::new().border(1.0, tokens.danger),
+        )
+        .when(
+            PartStateFlags::DISABLED,
+            BoxStyle::new()
+                .bg(tokens.surface_disabled)
+                .border(1.0, tokens.border_disabled)
+                .text(tokens.font_size, false, GeistTokens::rgb(tokens.fg_disabled)),
         )
 }
 

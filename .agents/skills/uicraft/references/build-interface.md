@@ -10,10 +10,11 @@
 - **Window:** `WindowConfig::new("Title", 960.0, 620.0).with_min_size(640.0, 400.0).with_decorations(false)`.
 - **Text Inputs:** Always set `.text_input(true)` on `PartSpec` for W3C `:focus-visible`.
 
-## Geist Copy-Paste Recipes (`uicraft-cli`)
+## Neutral Desktop Copy-Paste Recipes (`uicraft-cli` — 65 Components)
+Standard control geometry: `h=32 · font=12 · lh=16 · pad=8x12 · r=8 · icon=16 · gap=8` (`Default -> Hover -> Pressed -> FocusVisible -> Disabled`, 0 forced variants).
 ```bash
 uicraft new my-app --uicraft-path /path/to/uicraft/crates/uicraft
-uicraft add button input switch badge card dialog tabs select command code-editor
+uicraft add button input dialog data-grid titlebar   # or: uicraft add --all (65 recipes)
 uicraft theme geist-dark   # or geist-light | high-contrast
 ```
 

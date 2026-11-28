@@ -219,3 +219,16 @@ Là người đi sau, thư viện chủ động **kế thừa điểm tinh hoa**
 - [x] **Pha 9.6 — 0-Dep PNG Screenshot (`png.rs`), MCP `take_screenshot` + MCP Streamable HTTP (`mcp_http.rs`) & Studio Wave 9 Lab:**
   - [x] Bộ mã hóa PNG thuần Rust 0 dep (`encode_png_rgba`, `SoftwareRenderer::encode_png`, `GpuOffscreenRenderer::encode_png`)
   - [x] Mở rộng `uicraft-agent` (giữ nguyên **3/3 runtime deps**): `AgentTarget::capture_screenshot_png`, MCP tool #5 `take_screenshot`, và `McpHttpServer` (`POST /mcp` + `GET /health` + Bearer Auth thuần `std::net::TcpListener`) + tab **Wave 9 Engine Lab** trong [examples/studio](examples/studio)
+
+---
+
+### Wave 10 — Tầng 4 Component Registry Chuẩn Hóa (`65` Components, Neutral Desktop Standard) *(Hoàn thành ✅ — Pha 10.1 → 10.4)*
+
+> **Chuẩn mặc định trung tính (0 enum variant ép buộc, 0 màu RGB chết trong code component):**
+> - **Kích thước & lưới 4px (`border-box`):** `height = 32px` · `font_size = 12px` · `line_height = 16px` · `padding = 8×12px` · `radius = 8px` · `icon = 16px` · `gap = 8px` · `border = 1px` · `focus_ring = 2px/offset 2px`.
+> - **Bậc tương tác nhất quán:** `Default` (`surface_elevated`) → `Hover` (`surface_hover`) → `Pressed` (`surface_active`, sáng nhẹ hơn Hover trên Dark Mode / tối nhẹ hơn trên Light Mode) → `FocusVisible` → `Disabled`.
+
+- [x] **Pha 10.1:** Chuẩn hóa [registry/tokens.rs](registry/tokens.rs), 3 preset TOML (`geist-dark`, `geist-light`, `high-contrast`), và 10 component gốc (`button`, `input`, `switch`, `badge`, `card`, `dialog`, `tabs`, `select`, `command`, `code-editor`)
+- [x] **Pha 10.2 (+16 → 26 components):** `checkbox`, `radio-group`, `toggle`, `toggle-group`, `slider`, `range-slider`, `textarea`, `password-input`, `number-input`, `otp-input`, `tags-input`, `field`, `editable`, `segmented-control`, `rating`, `time-field`
+- [x] **Pha 10.3 (+16 → 42 components):** `alert-dialog`, `sheet`, `popover`, `tooltip`, `hover-card`, `dropdown`, `context-menu`, `menubar`, `navigation-menu`, `accordion`, `collapsible`, `toolbar`, `breadcrumb`, `pagination`, `stepper`, `toast`
+- [x] **Pha 10.4 (+23 → 65 components — phủ 100% 58/58 primitives + desktop visuals):** `listbox`, `combobox`, `calendar`, `date-picker`, `date-range-picker`, `color-picker`, `data-grid`, `virtual-list`, `tree`, `scroll-area`, `resizable`, `carousel`, `sortable-list`, `kanban`, `file-drop-zone`, `progress`, `meter`, `avatar`, `separator`, `timeline`, `alert`, `kbd`, `titlebar` (hỗ trợ frameless + Wave 9 `BackdropBlur`) — toàn bộ 65/65 component được biên dịch & kiểm thử E2E trong `uicraft-cli` (`uicraft add --all`)!

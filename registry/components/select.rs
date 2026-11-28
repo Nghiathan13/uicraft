@@ -1,4 +1,4 @@
-//! Geist Select recipe — combobox trigger & floating option menu styling.
+//! Neutral Select recipe — `h=32 · font=12 · lh=16 · pad=8x12 · r=8`.
 //! Installed via `uicraft add select`. Edit freely to fit your design system.
 
 use uicraft::prelude::*;
@@ -6,26 +6,12 @@ use uicraft::prelude::*;
 use super::tokens::GeistTokens;
 
 pub fn select_trigger_style(tokens: &GeistTokens) -> Style {
-    Style::new()
-        .base(
-            BoxStyle::new()
-                .bg(tokens.surface_elevated)
-                .border(1.0, tokens.border_strong)
-                .radius(tokens.radius_ctrl)
-                .text(14.0, false, GeistTokens::rgb(tokens.fg)),
-        )
-        .when(
-            PartStateFlags::HOVER,
-            BoxStyle::new().bg(tokens.surface_hover),
-        )
-        .when(
-            PartStateFlags::OPEN,
-            BoxStyle::new().border(1.0, tokens.ring),
-        )
-        .when(
-            PartStateFlags::FOCUS_VISIBLE,
-            BoxStyle::new().focus_ring(2.0, 2.0, tokens.ring),
-        )
+    tokens.interactive_style().when(
+        PartStateFlags::OPEN,
+        BoxStyle::new()
+            .bg(tokens.surface_active)
+            .border(1.0, tokens.ring),
+    )
 }
 
 pub fn select_option_style(tokens: &GeistTokens) -> Style {
@@ -33,18 +19,22 @@ pub fn select_option_style(tokens: &GeistTokens) -> Style {
         .base(
             BoxStyle::new()
                 .bg(Color::TRANSPARENT)
-                .radius(6.0)
-                .text(13.0, false, GeistTokens::rgb(tokens.fg)),
+                .radius(tokens.radius_ctrl)
+                .text(tokens.font_size, false, GeistTokens::rgb(tokens.fg)),
         )
         .when(
             PartStateFlags::HIGHLIGHTED,
             BoxStyle::new().bg(tokens.surface_hover),
         )
         .when(
+            PartStateFlags::PRESSED,
+            BoxStyle::new().bg(tokens.surface_active),
+        )
+        .when(
             PartStateFlags::SELECTED,
             BoxStyle::new()
-                .bg(tokens.surface_hover)
-                .text(13.0, true, GeistTokens::rgb(tokens.fg)),
+                .bg(tokens.surface_active)
+                .text(tokens.font_size, true, GeistTokens::rgb(tokens.fg)),
         )
 }
 

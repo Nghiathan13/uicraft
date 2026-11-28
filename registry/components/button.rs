@@ -1,80 +1,106 @@
-//! Geist Button recipe — Primary, Secondary, Ghost, and Destructive variants.
-//! Installed via `uicraft add button`. Edit freely to fit your design system.
+//! Neutral Button recipe — single default style (`Default -> Hover -> Pressed -> Focus -> Disabled`).
+//! Spec: `h=32 · font=12 · lh=16 · pad=8x12 · r=8 · icon=16 · gap=8`.
+//! Installed via `uicraft add button`. Override `.style(...)` freely whenever needed.
 
 use uicraft::prelude::*;
 
 use super::tokens::GeistTokens;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum ButtonVariant {
-    #[default]
-    Primary,
-    Secondary,
-    Ghost,
-    Destructive,
-}
-
-pub fn button_style(tokens: &GeistTokens, variant: ButtonVariant) -> Style {
-    let (bg, fg, hover_bg, border) = match variant {
-        ButtonVariant::Primary => (
-            tokens.primary_bg,
-            GeistTokens::rgb(tokens.primary_fg),
-            tokens.primary_hover,
-            None,
-        ),
-        ButtonVariant::Secondary => (
-            tokens.surface_elevated,
-            GeistTokens::rgb(tokens.fg),
-            tokens.surface_hover,
-            Some(tokens.border_strong),
-        ),
-        ButtonVariant::Ghost => (
-            Color::TRANSPARENT,
-            GeistTokens::rgb(tokens.fg),
-            tokens.surface_hover,
-            None,
-        ),
-        ButtonVariant::Destructive => (
-            tokens.danger,
-            (255, 255, 255),
-            Color::from_rgb8(220, 38, 38),
-            None,
-        ),
-    };
-
-    let mut base = BoxStyle::new()
-        .bg(bg)
-        .radius(tokens.radius_ctrl)
-        .text(14.0, true, fg);
-    if let Some(bc) = border {
-        base = base.border(1.0, bc);
-    }
-
-    Style::new()
-        .base(base)
-        .when(PartStateFlags::HOVER, BoxStyle::new().bg(hover_bg))
-        .when(
-            PartStateFlags::PRESSED,
-            BoxStyle::new().bg(tokens.surface_hover),
-        )
-        .when(
-            PartStateFlags::FOCUS_VISIBLE,
-            BoxStyle::new().focus_ring(2.0, 2.0, tokens.ring),
-        )
+pub fn button_style(tokens: &GeistTokens) -> Style {
+    tokens.interactive_style()
 }
 
 pub fn button_part(
     button: &Button,
     label: &'static str,
-    variant: ButtonVariant,
     layout: taffy::Style,
     tokens: &GeistTokens,
 ) -> PartSpec {
     PartSpec::new(button.id())
         .layout(layout)
         .interactive(true)
-        .state(PartState::new().with_flag(PartStateFlags::PRESSED, button.is_pressed()))
+        .state(
+            PartState::new()
+                .with_flag(PartStateFlags::PRESSED, button.is_pressed())
+                .with_flag(PartStateFlags::DISABLED, button.is_disabled()),
+        )
         .text(label)
         .semantics(button.semantics_node(label, Rect::default()))
-        .style(button_style(tokens, variant))
+        .style(button_style(tokens))
+}
+
+/// Button with a leading `SvgIcon` (`16px`) and `gap = 8px` rendered directly on `PaintCx`.
+pub fn icon_button_part(
+    button: &Button,
+    label: &'static str,
+    icon_svg: &'static str,
+    layout: taffy::Style,
+    tokens: &GeistTokens,
+) -> PartSpec {
+    let t = *tokens;
+    let disabled = button.is_disabled();
+    let label_owned = label.to_string();
+    let icon = SvgIcon::parse(icon_svg).ok();
+
+    PartSpec::new(button.id())
+        .layout(layout)
+        .interactive(true)
+        .state(
+            PartState::new()
+                .with_flag(PartStateFlags::PRESSED, button.is_pressed())
+                .with_flag(PartStateFlags::DISABLED, disabled),
+        )
+        .semantics(button.semantics_node(label, Rect::default()))
+        .style(button_style(tokens))
+        .render_slot(move |cx, rect, state| {
+            let fg = if disabled || state.flags.contains(PartStateFlags::DISABLED) {
+                t.fg_disabled
+            } else {
+                t.fg
+            };
+            let icon_sz = t.icon_size as f64;
+            let gap = t.gap as f64;
+            let text_style = t.control_text(fg);
+            if label_owned.is_empty() {
+                if let Some(svg) = &icon {
+                    cx.draw_svg(
+                        Rect {
+                            x: rect.x + ((rect.width - icon_sz) * 0.5).round(),
+                            y: rect.y + ((rect.height - icon_sz) * 0.5).round(),
+                            width: icon_sz,
+                            height: icon_sz,
+                        },
+                        svg.clone(),
+                        fg,
+                    );
+                }
+            } else {
+                let x0 = rect.x + t.pad_x as f64;
+                let mut cur_x = x0;
+                if let Some(svg) = &icon {
+                    cx.draw_svg(
+                        Rect {
+                            x: cur_x,
+                            y: rect.y + ((rect.height - icon_sz) * 0.5).round(),
+                            width: icon_sz,
+                            height: icon_sz,
+                        },
+                        svg.clone(),
+                        fg,
+                    );
+                    cur_x += icon_sz + gap;
+                }
+                let lh = t.line_height as f64;
+                cx.draw_text_left(
+                    Rect {
+                        x: cur_x,
+                        y: rect.y + ((rect.height - lh) * 0.5).round(),
+                        width: (rect.x + rect.width - cur_x - t.pad_x as f64).max(0.0),
+                        height: lh,
+                    },
+                    &label_owned,
+                    text_style,
+                );
+            }
+        })
 }

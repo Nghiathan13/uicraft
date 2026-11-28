@@ -1,29 +1,19 @@
-//! Geist Switch recipe — accessible toggle with `CHECKED` and `FOCUS_VISIBLE` styling.
-//! Installed via `uicraft add switch`. Edit freely to fit your design system.
+//! Neutral Switch recipe — `h=32 · font=12 · lh=16 · pad=8x12 · r=8`.
+//! Installed via `uicraft add switch`. Override `.style(...)` freely whenever needed.
 
 use uicraft::prelude::*;
 
 use super::tokens::GeistTokens;
 
 pub fn switch_style(tokens: &GeistTokens) -> Style {
-    Style::new()
-        .base(
-            BoxStyle::new()
-                .bg(tokens.surface_elevated)
-                .border(1.0, tokens.border_strong)
-                .radius(tokens.radius_ctrl)
-                .text(13.0, true, GeistTokens::rgb(tokens.fg_muted)),
-        )
+    tokens
+        .interactive_style()
         .when(
             PartStateFlags::CHECKED,
             BoxStyle::new()
-                .bg(tokens.success)
-                .border(1.0, tokens.success)
-                .text(13.0, true, (9, 9, 11)),
-        )
-        .when(
-            PartStateFlags::FOCUS_VISIBLE,
-            BoxStyle::new().focus_ring(2.0, 2.0, tokens.ring),
+                .bg(tokens.surface_active)
+                .border(1.0, tokens.border_active)
+                .text(tokens.font_size, true, GeistTokens::rgb(tokens.fg)),
         )
 }
 

@@ -428,7 +428,7 @@ fn starter_main_rs(app_name: &str) -> String {
 
 use uicraft::prelude::*;
 
-use crate::ui::button::{ButtonVariant, button_part};
+use crate::ui::button::button_part;
 use crate::ui::tokens::GeistTokens;
 
 const ID_ROOT: NodeId = NodeId(0);
@@ -587,33 +587,15 @@ impl App for StarterApp {
             }),
         );
 
-        let btn_layout = taffy::Style {
-            size: taffy::Size {
-                width: taffy::Dimension::length(136.0),
-                height: taffy::Dimension::length(40.0),
-            },
-            ..Default::default()
-        };
+        let btn_layout = self.tokens.control_layout(120.0);
 
         self.tree.add_part(
             Some(ID_ROW),
-            button_part(
-                &self.dec,
-                "Decrement",
-                ButtonVariant::Secondary,
-                btn_layout.clone(),
-                &self.tokens,
-            ),
+            button_part(&self.dec, "Decrement", btn_layout.clone(), &self.tokens),
         );
         self.tree.add_part(
             Some(ID_ROW),
-            button_part(
-                &self.inc,
-                "Increment",
-                ButtonVariant::Primary,
-                btn_layout,
-                &self.tokens,
-            ),
+            button_part(&self.inc, "Increment", btn_layout, &self.tokens),
         );
 
         self.tree.compute_layout(viewport);
