@@ -17,8 +17,15 @@ version = "0.1.0"
 rust-version = "1.88"
 license = "MIT OR Apache-2.0"
 authors = ["UICraft Contributors"]
+repository = "https://github.com/Nghiathan13/uicraft"
 keywords = ["gui", "ui", "headless", "accessibility", "wgpu"]
 categories = ["gui", "rendering", "accessibility"]
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
 
 [workspace.dependencies]
 uicraft-behaviors = { version = "0.1.0", path = "crates/uicraft-behaviors" }

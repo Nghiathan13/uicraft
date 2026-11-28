@@ -6,6 +6,9 @@ version.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[lints]
+workspace = true
+
 [dependencies]
 uicraft-behaviors.workspace = true
 uicraft-primitives.workspace = true

@@ -1,0 +1,8 @@
+# Portable workspace Cargo aliases (cross-platform: Linux, macOS, Windows).
+# Keep machine-specific linker settings (e.g. mold/lld) in ~/.cargo/config.toml.
+
+[alias]
+studio = "run -p studio"
+check-all = "check --workspace --all-targets"
+lint = "clippy --workspace --all-targets -- -D warnings"
+doc-check = "doc --workspace --no-deps"
