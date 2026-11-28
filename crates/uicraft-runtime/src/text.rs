@@ -590,11 +590,21 @@ struct FastFontKey {
     line_height_tenths: u32,
 }
 
+const MAX_FAST_GLYPH_PARTS: usize = 4;
+
 #[derive(Debug, Clone, Copy)]
-struct FastGlyphMetric {
-    cache_key: Option<CacheKey>,
+struct FastGlyphPart {
+    cache_key: CacheKey,
     x_offset: i32,
     y_offset: i32,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct FastGlyphMetric {
+    /// 0 phần cho khoảng trắng, 1 phần cho ASCII/Latin dựng sẵn, 2–4 phần cho chữ có dấu
+    /// ghép động (vd tiếng Việt `'ế'`/`'ệ'` trên macOS Menlo/SF Mono).
+    parts: [Option<FastGlyphPart>; MAX_FAST_GLYPH_PARTS],
+    part_count: u8,
     advance: f32,
 }
 
@@ -687,9 +697,8 @@ fn probe_fast_glyph(
         let advance = (w_spaced - w_joined).max(px_size * 0.25);
         return (
             FastGlyphProbe::Supported(FastGlyphMetric {
-                cache_key: None,
-                x_offset: 0,
-                y_offset: 0,
+                parts: [None; MAX_FAST_GLYPH_PARTS],
+                part_count: 0,
                 advance,
             }),
             baseline,
@@ -704,20 +713,31 @@ fn probe_fast_glyph(
     let Some(run) = buffer.layout_runs().next() else {
         return (FastGlyphProbe::Complex, None);
     };
-    if run.rtl || run.glyphs.len() != 1 {
+    if run.rtl || run.glyphs.is_empty() || run.glyphs.len() > MAX_FAST_GLYPH_PARTS {
         return (FastGlyphProbe::Complex, Some(run.line_y));
     }
-    let g = &run.glyphs[0];
-    if g.level.is_rtl() || g.w <= 0.0 {
+    let advance = if run.line_w > 0.0 {
+        run.line_w
+    } else {
+        run.glyphs.iter().map(|g| g.w).sum()
+    };
+    if advance <= 0.0 || run.glyphs.iter().any(|g| g.level.is_rtl()) {
         return (FastGlyphProbe::Complex, Some(run.line_y));
     }
-    let phys = g.physical((0.0, 0.0), 1.0);
-    (
-        FastGlyphProbe::Supported(FastGlyphMetric {
-            cache_key: Some(phys.cache_key),
+    let mut parts = [None; MAX_FAST_GLYPH_PARTS];
+    for (idx, g) in run.glyphs.iter().enumerate() {
+        let phys = g.physical((0.0, 0.0), 1.0);
+        parts[idx] = Some(FastGlyphPart {
+            cache_key: phys.cache_key,
             x_offset: phys.x,
             y_offset: phys.y,
-            advance: g.w,
+        });
+    }
+    (
+        FastGlyphProbe::Supported(FastGlyphMetric {
+            parts,
+            part_count: run.glyphs.len() as u8,
+            advance,
         }),
         Some(run.line_y),
     )
@@ -2036,11 +2056,11 @@ fn try_shape_fast_logical_line(
 
             let baseline = *resolved_baseline.get_or_insert(entry.baseline);
             let baseline_i = baseline.round() as i32;
-            if let Some(cache_key) = metric.cache_key {
+            for part in metric.parts[..metric.part_count as usize].iter().flatten() {
                 glyphs.push(PositionedGlyph {
-                    cache_key,
-                    rel_x: pen_x.round() as i32 + metric.x_offset,
-                    rel_y: baseline_i + metric.y_offset,
+                    cache_key: part.cache_key,
+                    rel_x: pen_x.round() as i32 + part.x_offset,
+                    rel_y: baseline_i + part.y_offset,
                     rgb: st.rgb,
                     subpixel: st.subpixel,
                 });
