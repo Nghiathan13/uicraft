@@ -989,17 +989,19 @@ impl<A: App> RuntimeHost<A> {
             });
     }
 
-    fn flush_host_commands(&mut self, id: WindowId, event_loop: Option<&ActiveEventLoop>) {
+    fn flush_host_commands(&mut self, id: WindowId, event_loop: Option<&ActiveEventLoop>) -> bool {
         let mut to_open: Vec<(WindowId, WindowConfig)> = Vec::new();
         let mut to_close: Vec<WindowId> = Vec::new();
         let mut to_focus: Vec<WindowId> = Vec::new();
+        let mut cursor_overridden = false;
 
         if let Some(host) = self.windows.get_mut(&id) {
-            if let Some(icon) = host.cx.pending_cursor.take()
-                && icon != host.last_cursor_icon
-            {
-                host.last_cursor_icon = icon;
-                host.window.set_cursor(to_winit_cursor(icon));
+            if let Some(icon) = host.cx.pending_cursor.take() {
+                cursor_overridden = true;
+                if icon != host.last_cursor_icon {
+                    host.last_cursor_icon = icon;
+                    host.window.set_cursor(to_winit_cursor(icon));
+                }
             }
 
             if let Some(ime_rect) = host.cx.pending_ime_area.take() {
@@ -1075,18 +1077,24 @@ impl<A: App> RuntimeHost<A> {
         for close_id in to_close {
             self.close_window_host(close_id, event_loop);
         }
+        cursor_overridden
     }
 
-    fn dispatch(&mut self, id: WindowId, event: InputEvent, event_loop: Option<&ActiveEventLoop>) {
+    fn dispatch(
+        &mut self,
+        id: WindowId,
+        event: InputEvent,
+        event_loop: Option<&ActiveEventLoop>,
+    ) -> bool {
         let now = Timestamp(self.started_at.elapsed().as_millis() as u64);
         {
             let Some(host) = self.windows.get_mut(&id) else {
-                return;
+                return false;
             };
             host.cx.now = now;
             self.app.on_window_event(id, event, &mut host.cx);
         }
-        self.flush_host_commands(id, event_loop);
+        self.flush_host_commands(id, event_loop)
     }
 
     fn update_cursor_icon(&mut self, id: WindowId) {
@@ -1317,8 +1325,7 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
                     target
                 };
 
-                self.update_cursor_icon(ui_id);
-                self.dispatch(
+                let cursor_overridden = self.dispatch(
                     ui_id,
                     InputEvent::PointerMoved {
                         position: point,
@@ -1326,6 +1333,9 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
                     },
                     Some(event_loop),
                 );
+                if !cursor_overridden {
+                    self.update_cursor_icon(ui_id);
+                }
             }
 
             WindowEvent::CursorLeft { .. } => {
@@ -1379,8 +1389,10 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
                         target,
                     },
                 };
-                self.dispatch(ui_id, input, Some(event_loop));
-                self.update_cursor_icon(ui_id);
+                let cursor_overridden = self.dispatch(ui_id, input, Some(event_loop));
+                if !cursor_overridden {
+                    self.update_cursor_icon(ui_id);
+                }
             }
 
             WindowEvent::MouseWheel { delta, .. } => {

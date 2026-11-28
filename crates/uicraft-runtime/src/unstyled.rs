@@ -13,8 +13,8 @@ use std::collections::HashMap;
 
 use taffy::prelude::{AvailableSpace, NodeId as TaffyNodeId, Style as TaffyStyle, TaffyTree};
 use uicraft_behaviors::{
-    ComposedPrimitive, Effect, FocusVisible, InputEvent, NodeId, Point, Rect, Role, SemanticsNode,
-    SemanticsTree, Size,
+    ComposedPrimitive, CursorIcon, Effect, FocusVisible, InputEvent, NodeId, Point, Rect, Role,
+    SemanticsNode, SemanticsTree, Size,
 };
 
 use crate::scene::PaintCx;
@@ -54,6 +54,8 @@ pub struct PartSpec {
     pub interactive: bool,
     /// Đánh dấu ô nhập văn bản (để `FocusVisible` luôn hiện dấu tiêu điểm chuẩn W3C `:focus-visible`).
     pub is_text_input: bool,
+    /// Hình con trỏ chuột tường minh khi hover/capture vào phần tử này (vd `CursorIcon::ColResize`).
+    pub cursor: Option<CursorIcon>,
     pub state: PartState,
     pub text: Option<Cow<'static, str>>,
     /// `SemanticsNode` do Auto-Semantics của primitive xuất ra (`bounds` sẽ tự được điền từ Taffy!).
@@ -69,6 +71,7 @@ impl PartSpec {
             z_index: 0,
             interactive: false,
             is_text_input: false,
+            cursor: None,
             state: PartState::new(),
             text: None,
             semantics: None,
@@ -93,6 +96,12 @@ impl PartSpec {
 
     pub fn text_input(mut self, is_text_input: bool) -> Self {
         self.is_text_input = is_text_input;
+        self
+    }
+
+    /// Gắn hình con trỏ chuột tường minh cho part này (vd `CursorIcon::ColResize`, `CursorIcon::Pointer`).
+    pub fn cursor(mut self, cursor: CursorIcon) -> Self {
+        self.cursor = Some(cursor);
         self
     }
 
@@ -648,6 +657,27 @@ impl UnstyledTree {
     pub fn bounds_of(&self, id: NodeId) -> Option<Rect> {
         let &idx = self.index_by_id.get(&id)?;
         Some(self.parts[idx].computed_rect)
+    }
+
+    /// Truy vấn hình con trỏ chuột chuẩn cho node đang `hovered` (ưu tiên `PartSpec::cursor`,
+    /// kế đến `Text` cho `text_input`, `Pointer` cho `interactive`, mặc định `Default`).
+    pub fn cursor_for(&self, hovered: Option<NodeId>) -> CursorIcon {
+        let Some(id) = hovered else {
+            return CursorIcon::Default;
+        };
+        let Some(&idx) = self.index_by_id.get(&id) else {
+            return CursorIcon::Default;
+        };
+        let spec = &self.parts[idx].spec;
+        if let Some(icon) = spec.cursor {
+            icon
+        } else if spec.is_text_input {
+            CursorIcon::Text
+        } else if spec.interactive {
+            CursorIcon::Pointer
+        } else {
+            CursorIcon::Default
+        }
     }
 
     /// Z-order Hit-Testing tự động: phần tử ở tầng `z_index` cao hơn (Overlay/Dialog/Menu)

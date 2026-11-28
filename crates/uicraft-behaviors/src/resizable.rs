@@ -17,6 +17,7 @@ pub struct ResizableBehavior {
     collapsible: bool,
     collapsed: bool,
     size_before_collapse: f64,
+    drag_start_size: f64,
     drag: DragBehavior,
 }
 
@@ -40,6 +41,7 @@ impl ResizableBehavior {
             collapsible: true,
             collapsed: false,
             size_before_collapse: clamped,
+            drag_start_size: clamped,
             drag: DragBehavior::new(),
         }
     }
@@ -78,6 +80,9 @@ impl ResizableBehavior {
     }
 
     pub fn pointer_down(&mut self, button: PointerButton, position: Point) -> Vec<Effect> {
+        if button == PointerButton::Primary {
+            self.drag_start_size = self.size();
+        }
         self.drag.pointer_down(button, self.handle_id, position)
     }
 
@@ -85,14 +90,14 @@ impl ResizableBehavior {
         let Some(delta) = self.drag.pointer_move(position) else {
             return Vec::new();
         };
-        let d = match self.orientation {
-            Orientation::Horizontal => delta.dx,
-            Orientation::Vertical => delta.dy,
+        let total_d = match self.orientation {
+            Orientation::Horizontal => delta.current.x - delta.start.x,
+            Orientation::Vertical => delta.current.y - delta.start.y,
         };
-        if self.collapsed && d > 0.0 {
+        if self.collapsed && total_d > 0.0 {
             self.collapsed = false;
         }
-        self.set_size(self.size + d)
+        self.set_size(self.drag_start_size + total_d)
     }
 
     pub fn pointer_up(&mut self, button: PointerButton) -> Vec<Effect> {
@@ -200,5 +205,42 @@ mod tests {
         r.handle_key_down(&Key::Enter, false);
         assert!(!r.is_collapsed());
         assert_eq!(r.size(), 270.0);
+    }
+
+    #[test]
+    fn drag_past_bounds_and_outside_window_stays_synced_to_cursor() {
+        let mut r = ResizableBehavior::new(
+            NodeId(1),
+            Orientation::Horizontal,
+            160.0,
+            360.0,
+            220.0,
+            10.0,
+        );
+
+        r.pointer_down(PointerButton::Primary, Point { x: 220.0, y: 100.0 });
+
+        // Drag far past max_size (outside window right edge) -> clamps cleanly at 360.
+        r.pointer_move(Point { x: 600.0, y: 100.0 });
+        assert_eq!(r.size(), 360.0);
+
+        // Moving back slightly while still > 360 must NOT jump away from cursor!
+        r.pointer_move(Point { x: 520.0, y: 100.0 });
+        assert_eq!(r.size(), 360.0);
+
+        // Once cursor re-enters [160, 360], divider tracks 1:1 with cursor!
+        r.pointer_move(Point { x: 300.0, y: 100.0 });
+        assert_eq!(r.size(), 300.0);
+
+        // Drag far past min_size (outside window left edge: x < 0) -> clamps at 160.
+        r.pointer_move(Point { x: -80.0, y: 100.0 });
+        assert_eq!(r.size(), 160.0);
+
+        // Moving right while still < 160 must wait at 160 until cursor reaches 160!
+        r.pointer_move(Point { x: 40.0, y: 100.0 });
+        assert_eq!(r.size(), 160.0);
+
+        r.pointer_move(Point { x: 200.0, y: 100.0 });
+        assert_eq!(r.size(), 200.0);
     }
 }

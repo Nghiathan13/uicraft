@@ -79,6 +79,7 @@ pub fn sidebar_resize_handle_part(
             ..Default::default()
         })
         .interactive(true)
+        .cursor(CursorIcon::ColResize)
         .state(PartState::new().with_flag(PartStateFlags::PRESSED, dragging))
         .semantics(resizable.semantics_node("Resize sidebar", Rect::default()))
         .style(Style::new().when(

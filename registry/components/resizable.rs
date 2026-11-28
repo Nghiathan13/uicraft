@@ -31,6 +31,7 @@ pub fn resizable_handle_part(
     PartSpec::new(handle_id)
         .layout(layout)
         .interactive(true)
+        .cursor(CursorIcon::ColResize)
         .state(PartState::new().with_flag(PartStateFlags::PRESSED, dragging))
         .semantics(resizable.semantics_node(label, Rect::default()))
         .style(Style::new().when(
@@ -99,4 +100,5 @@ pub fn resizable_split_handle_part(
         },
         tokens,
     )
+    .cursor(resizable_cursor(orientation))
 }
