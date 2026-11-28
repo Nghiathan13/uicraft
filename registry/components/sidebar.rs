@@ -8,6 +8,7 @@ use super::tokens::GeistTokens;
 
 pub const SIDEBAR_EXPANDED_WIDTH: f32 = 220.0;
 pub const SIDEBAR_COLLAPSED_WIDTH: f32 = 56.0;
+pub const SIDEBAR_HANDLE_HIT_WIDTH: f32 = 6.0;
 
 pub fn sidebar_container_part(
     id: NodeId,
@@ -16,14 +17,34 @@ pub fn sidebar_container_part(
     aria_label: &'static str,
     tokens: &GeistTokens,
 ) -> PartSpec {
-    let width = if collapsed {
+    sidebar_container_part_with_width(
+        id,
+        SIDEBAR_EXPANDED_WIDTH,
+        height,
+        collapsed,
+        aria_label,
+        tokens,
+    )
+}
+
+/// Sidebar container accepting a dynamic `width` (e.g. `resizable.primary_size() as f32`).
+/// Automatically collapses to `SIDEBAR_COLLAPSED_WIDTH` (`56px`) when `collapsed == true`.
+pub fn sidebar_container_part_with_width(
+    id: NodeId,
+    width: f32,
+    height: f32,
+    collapsed: bool,
+    aria_label: &'static str,
+    tokens: &GeistTokens,
+) -> PartSpec {
+    let effective_width = if collapsed {
         SIDEBAR_COLLAPSED_WIDTH
     } else {
-        SIDEBAR_EXPANDED_WIDTH
+        width.max(SIDEBAR_COLLAPSED_WIDTH)
     };
     let mut layout = flex_col(tokens.gap * 0.5);
     layout.size = taffy::Size {
-        width: taffy::Dimension::length(width),
+        width: taffy::Dimension::length(effective_width),
         height: taffy::Dimension::length(height),
     };
     layout.padding = taffy::Rect::length(tokens.pad_x);
@@ -36,6 +57,55 @@ pub fn sidebar_container_part(
                 .bg(tokens.surface)
                 .border(1.0, tokens.border),
         ))
+}
+
+/// Vertical drag-resize separator between `Sidebar` and main content (6px hit zone, 1px hairline at rest,
+/// 2px highlighted line on Hover/Drag). Pair with `cx.set_cursor(CursorIcon::ColResize)` while hovered/dragging.
+pub fn sidebar_resize_handle_part(
+    resizable: &Resizable,
+    handle_id: NodeId,
+    height: f32,
+    tokens: &GeistTokens,
+) -> PartSpec {
+    let t = *tokens;
+    let dragging = resizable.is_dragging();
+
+    PartSpec::new(handle_id)
+        .layout(taffy::Style {
+            size: taffy::Size {
+                width: taffy::Dimension::length(SIDEBAR_HANDLE_HIT_WIDTH),
+                height: taffy::Dimension::length(height),
+            },
+            ..Default::default()
+        })
+        .interactive(true)
+        .state(PartState::new().with_flag(PartStateFlags::PRESSED, dragging))
+        .semantics(resizable.semantics_node("Resize sidebar", Rect::default()))
+        .style(Style::new().when(
+            PartStateFlags::FOCUS_VISIBLE,
+            BoxStyle::new().focus_ring(2.0, 1.0, tokens.ring),
+        ))
+        .render_slot(move |cx, rect, state| {
+            let active = dragging || state.flags.contains(PartStateFlags::PRESSED);
+            let hovered = state.flags.contains(PartStateFlags::HOVER);
+            let (thickness, color) = if active {
+                (2.0, t.ring)
+            } else if hovered {
+                (2.0, t.border_hover)
+            } else {
+                (1.0, t.border)
+            };
+            cx.fill_rounded_rect(
+                Rect {
+                    x: rect.x + ((rect.width - thickness) * 0.5).floor(),
+                    y: rect.y,
+                    width: thickness,
+                    height: rect.height,
+                },
+                0.0,
+                color,
+            );
+        })
 }
 
 pub fn sidebar_section_header_part(
