@@ -230,6 +230,9 @@ pub struct WindowConfig {
     pub transparent: bool,
     pub maximized: bool,
     pub always_on_top: bool,
+    /// Tùy chọn: danh sách byte font TTF/OTF nhúng sẵn để khởi tạo `TextEngine` tức thì (`< 1 ms`)
+    /// mà không cần quét hàng nghìn font hệ thống lúc mở cửa sổ. Để rỗng để tự động dùng font OS.
+    pub bundled_fonts: Vec<Vec<u8>>,
 }
 
 impl Default for WindowConfig {
@@ -245,6 +248,7 @@ impl Default for WindowConfig {
             transparent: false,
             maximized: false,
             always_on_top: false,
+            bundled_fonts: Vec::new(),
         }
     }
 }
@@ -291,6 +295,12 @@ impl WindowConfig {
 
     pub fn with_always_on_top(mut self, always_on_top: bool) -> Self {
         self.always_on_top = always_on_top;
+        self
+    }
+
+    /// Nạp sẵn một font TTF/OTF để khởi động tức thì (bỏ qua bước quét toàn bộ font OS).
+    pub fn with_bundled_font(mut self, bytes: impl Into<Vec<u8>>) -> Self {
+        self.bundled_fonts.push(bytes.into());
         self
     }
 }
@@ -825,6 +835,15 @@ impl<A: App> RuntimeHost<A> {
         proxy: EventLoopProxy<RuntimeEvent>,
         app: A,
     ) -> Self {
+        let text_engine = if config.bundled_fonts.is_empty() {
+            TextEngine::new()
+        } else {
+            let mut te = TextEngine::with_empty_font_db();
+            for bytes in &config.bundled_fonts {
+                te.load_font_data(bytes.clone());
+            }
+            te
+        };
         Self {
             primary_config: config,
             preference,
@@ -833,7 +852,7 @@ impl<A: App> RuntimeHost<A> {
             windows: HashMap::new(),
             winit_to_ui: HashMap::new(),
             clipboard: OsClipboard::new(),
-            text_engine: TextEngine::new(),
+            text_engine,
             started_at: Instant::now(),
             initialized: false,
         }
