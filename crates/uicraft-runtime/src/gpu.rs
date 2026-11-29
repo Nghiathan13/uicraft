@@ -2026,6 +2026,42 @@ fn compact_device_descriptor() -> wgpu::DeviceDescriptor<'static> {
     }
 }
 
+/// Chọn GPU mặc định ưu tiên **iGPU (`PowerPreference::LowPower`)** cho ứng dụng desktop UI
+/// (mở nhanh, không đánh thức card rời dGPU, không lag PRIME/Optimus trên laptop 2 card,
+/// và giữ trống VRAM card rời). Vẫn tôn trọng biến môi trường `WGPU_POWER_PREF=high|low|none`.
+/// Nếu adapter đầu tiên không tạo được `Device`, tự động thử tiếp adapter phần cứng còn lại
+/// trước khi fallback sang CPU.
+fn request_preferred_adapter_and_device(
+    instance: &wgpu::Instance,
+    compatible_surface: Option<&wgpu::Surface<'_>>,
+) -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue), String> {
+    let primary_pref = wgpu::PowerPreference::from_env().unwrap_or(wgpu::PowerPreference::LowPower);
+    let fallback_pref = match primary_pref {
+        wgpu::PowerPreference::HighPerformance => wgpu::PowerPreference::LowPower,
+        _ => wgpu::PowerPreference::HighPerformance,
+    };
+
+    let try_pref = |pref| -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue), String> {
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: pref,
+            compatible_surface,
+            force_fallback_adapter: false,
+            ..Default::default()
+        }))
+        .map_err(|e| format!("request_adapter({pref:?}): {e}"))?;
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&compact_device_descriptor()))
+                .map_err(|e| format!("request_device({}): {e}", adapter.get_info().name))?;
+        Ok((adapter, device, queue))
+    };
+
+    match try_pref(primary_pref) {
+        Ok(res) => Ok(res),
+        Err(primary_err) => try_pref(fallback_pref)
+            .map_err(|fallback_err| format!("{primary_err}; fallback: {fallback_err}")),
+    }
+}
+
 impl GpuWindowRenderer {
     pub(crate) fn try_new(window: Arc<Window>) -> Result<Self, String> {
         let size = window.inner_size();
@@ -2037,19 +2073,8 @@ impl GpuWindowRenderer {
             .create_surface(window)
             .map_err(|e| format!("create_surface: {e}"))?;
 
-        let power_preference =
-            wgpu::PowerPreference::from_env().unwrap_or(wgpu::PowerPreference::HighPerformance);
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference,
-            compatible_surface: Some(&surface),
-            force_fallback_adapter: false,
-            ..Default::default()
-        }))
-        .map_err(|e| format!("request_adapter: {e}"))?;
-
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&compact_device_descriptor()))
-                .map_err(|e| format!("request_device: {e}"))?;
+        let (adapter, device, queue) =
+            request_preferred_adapter_and_device(&instance, Some(&surface))?;
 
         let caps = surface.get_capabilities(&adapter);
         let format = caps
@@ -2200,39 +2225,21 @@ impl GpuOffscreenRenderer {
     pub fn try_new(width: u32, height: u32) -> Result<Self, String> {
         let w = width.max(1);
         let h = height.max(1);
-        let power_preference =
-            wgpu::PowerPreference::from_env().unwrap_or(wgpu::PowerPreference::HighPerformance);
         let instance = create_primary_instance();
-        let adapter =
-            match pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference,
-                compatible_surface: None,
-                force_fallback_adapter: false,
-                ..Default::default()
-            })) {
-                Ok(a) => a,
-                Err(_) => {
-                    let fallback =
-                        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-                    pollster::block_on(fallback.request_adapter(&wgpu::RequestAdapterOptions {
-                        power_preference,
-                        compatible_surface: None,
-                        force_fallback_adapter: false,
-                        ..Default::default()
-                    }))
-                    .map_err(|e| format!("request_adapter: {e}"))?
-                }
-            };
+        let (adapter, device, queue) = match request_preferred_adapter_and_device(&instance, None) {
+            Ok(res) => res,
+            Err(_) => {
+                let fallback =
+                    wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+                request_preferred_adapter_and_device(&fallback, None)?
+            }
+        };
 
         let adapter_name = format!(
             "{} ({:?})",
             adapter.get_info().name,
             adapter.get_info().backend
         );
-
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&compact_device_descriptor()))
-                .map_err(|e| format!("request_device: {e}"))?;
 
         let format = wgpu::TextureFormat::Rgba8Unorm;
         let (target, target_view) = create_backing_texture(&device, w, h, format);
