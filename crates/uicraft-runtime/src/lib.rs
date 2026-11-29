@@ -765,15 +765,6 @@ impl WindowRenderer {
         }
     }
 
-    fn resize(&mut self, width: u32, height: u32) {
-        match self {
-            #[cfg(feature = "gpu")]
-            Self::Gpu(gpu) => gpu.resize(width, height),
-            #[cfg(feature = "software")]
-            Self::Software(sw) => sw.renderer.resize(width, height),
-        }
-    }
-
     fn render_damaged(
         &mut self,
         width: u32,
@@ -1111,6 +1102,7 @@ impl<A: App> RuntimeHost<A> {
     }
 
     fn render(&mut self, id: WindowId) {
+        let mut painted = false;
         {
             let Some(host) = self.windows.get_mut(&id) else {
                 return;
@@ -1144,22 +1136,25 @@ impl<A: App> RuntimeHost<A> {
             let report =
                 host.damage
                     .diff_and_commit(&host.scene, physical.width, physical.height, scale);
-            if !report.is_none()
-                && !host.renderer.render_damaged(
+            if !report.is_none() {
+                painted = true;
+                if !host.renderer.render_damaged(
                     physical.width,
                     physical.height,
                     scale,
                     &host.scene,
                     &report,
                     &mut self.text_engine,
-                )
-            {
-                host.damage.invalidate_all();
+                ) {
+                    host.damage.invalidate_all();
+                }
             }
         }
 
         // Đồng bộ cây Accessibility với OS mỗi khi giao diện vừa cập nhật.
-        self.push_a11y_update(id);
+        if painted {
+            self.push_a11y_update(id);
+        }
     }
 }
 
@@ -1244,13 +1239,10 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
                     height: logical.height,
                 };
                 if let Some(host) = self.windows.get_mut(&ui_id) {
-                    host.renderer
-                        .resize(physical_size.width, physical_size.height);
                     host.damage.invalidate_all();
                     host.cx.viewport = size;
                     host.window.request_redraw();
                 }
-                self.app.layout_window(ui_id, size);
                 self.dispatch(ui_id, InputEvent::Resized(size), Some(event_loop));
             }
 
