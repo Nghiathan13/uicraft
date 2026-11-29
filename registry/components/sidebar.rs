@@ -1,5 +1,5 @@
-//! Neutral Desktop Sidebar / Navigation Rail recipe (`expanded = 220px`, `collapsed = 56px`).
-//! Spec: `item h=32 · font=12 · lh=16 · pad=8x12 · r=8 · icon=16 · gap=8`.
+//! Neutral Desktop Sidebar / Navigation Rail recipe (`expanded = 220px`, `collapsed = 48px`).
+//! Spec: `item h=32 · font=12 · lh=16 · pad=8x8 · r=8 · icon=16 · gap=8`.
 //! Installed via `uicraft add sidebar`. Override `.style(...)` freely whenever needed.
 
 use uicraft::prelude::*;
@@ -7,7 +7,7 @@ use uicraft::prelude::*;
 use super::tokens::GeistTokens;
 
 pub const SIDEBAR_EXPANDED_WIDTH: f32 = 220.0;
-pub const SIDEBAR_COLLAPSED_WIDTH: f32 = 56.0;
+pub const SIDEBAR_COLLAPSED_WIDTH: f32 = 48.0;
 pub const SIDEBAR_HANDLE_HIT_WIDTH: f32 = 6.0;
 
 pub fn sidebar_container_part(
@@ -183,6 +183,13 @@ pub fn sidebar_item_style(tokens: &GeistTokens) -> Style {
                 .text(tokens.font_size, false, GeistTokens::rgb(tokens.fg_muted)),
         )
         .when(
+            PartStateFlags::SELECTED,
+            BoxStyle::new()
+                .bg(tokens.surface_elevated)
+                .border(1.0, tokens.border)
+                .text(tokens.font_size, true, GeistTokens::rgb(tokens.fg)),
+        )
+        .when(
             PartStateFlags::HOVER,
             BoxStyle::new()
                 .bg(tokens.surface_hover)
@@ -192,14 +199,8 @@ pub fn sidebar_item_style(tokens: &GeistTokens) -> Style {
             PartStateFlags::PRESSED,
             BoxStyle::new()
                 .bg(tokens.surface_active)
+                .border(1.0, tokens.border_active)
                 .text(tokens.font_size, false, GeistTokens::rgb(tokens.fg)),
-        )
-        .when(
-            PartStateFlags::SELECTED,
-            BoxStyle::new()
-                .bg(tokens.surface_elevated)
-                .border(1.0, tokens.border)
-                .text(tokens.font_size, true, GeistTokens::rgb(tokens.fg)),
         )
         .when(
             PartStateFlags::DISABLED,
@@ -211,11 +212,47 @@ pub fn sidebar_item_style(tokens: &GeistTokens) -> Style {
         )
 }
 
+/// Sidebar navigation item wired to a headless [`Button`] so `PRESSED`, `DISABLED`, `HOVER`,
+/// `SELECTED`, and `FOCUS_VISIBLE` all stay 100% synchronized with `Button::handle_event`.
+pub fn sidebar_item_button_part(
+    button: &Button,
+    label: &'static str,
+    icon_svg: Option<&'static str>,
+    active: bool,
+    collapsed: bool,
+    tokens: &GeistTokens,
+) -> PartSpec {
+    sidebar_item_part_inner(
+        button.id(),
+        label,
+        icon_svg,
+        active,
+        button.is_pressed(),
+        collapsed,
+        button.is_disabled(),
+        tokens,
+    )
+}
+
 pub fn sidebar_item_part(
     id: NodeId,
     label: &'static str,
     icon_svg: Option<&'static str>,
     active: bool,
+    collapsed: bool,
+    disabled: bool,
+    tokens: &GeistTokens,
+) -> PartSpec {
+    sidebar_item_part_inner(id, label, icon_svg, active, false, collapsed, disabled, tokens)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sidebar_item_part_inner(
+    id: NodeId,
+    label: &'static str,
+    icon_svg: Option<&'static str>,
+    active: bool,
+    pressed: bool,
     collapsed: bool,
     disabled: bool,
     tokens: &GeistTokens,
@@ -240,6 +277,7 @@ pub fn sidebar_item_part(
         .state(
             PartState::new()
                 .with_flag(PartStateFlags::SELECTED, active)
+                .with_flag(PartStateFlags::PRESSED, pressed)
                 .with_flag(PartStateFlags::DISABLED, disabled),
         )
         .semantics(
@@ -251,7 +289,11 @@ pub fn sidebar_item_part(
         .render_slot(move |cx, rect, state| {
             let fg = if disabled || state.flags.contains(PartStateFlags::DISABLED) {
                 t.fg_disabled
-            } else if active || state.flags.contains(PartStateFlags::HOVER) {
+            } else if active
+                || pressed
+                || state.flags.contains(PartStateFlags::HOVER)
+                || state.flags.contains(PartStateFlags::PRESSED)
+            {
                 t.fg
             } else {
                 t.fg_muted
@@ -301,6 +343,35 @@ pub fn sidebar_item_part(
                 );
             }
         })
+}
+
+/// Sidebar collapse/expand toggle wired to a headless [`Button`] with full `PRESSED`/`DISABLED` states.
+pub fn sidebar_toggle_button_part(
+    button: &Button,
+    collapsed: bool,
+    tokens: &GeistTokens,
+) -> PartSpec {
+    let label = if collapsed {
+        "Expand sidebar"
+    } else {
+        "Collapse sidebar"
+    };
+    let symbol = if collapsed { ">" } else { "<" };
+    PartSpec::new(button.id())
+        .layout(tokens.icon_control_layout())
+        .interactive(!button.is_disabled())
+        .state(
+            PartState::new()
+                .with_flag(PartStateFlags::PRESSED, button.is_pressed())
+                .with_flag(PartStateFlags::DISABLED, button.is_disabled()),
+        )
+        .text(symbol)
+        .semantics(
+            SemanticsNode::new(button.id(), Role::Button, label)
+                .with_expanded(!collapsed)
+                .with_disabled(button.is_disabled()),
+        )
+        .style(tokens.interactive_style())
 }
 
 pub fn sidebar_toggle_part(id: NodeId, collapsed: bool, tokens: &GeistTokens) -> PartSpec {

@@ -1,5 +1,5 @@
 # UICraft Registry Theme — Geist Dark (Neutral Monochrome Desktop Standard)
-# Locked Control Spec: h=32 · font=12 · lh=16 · pad=8x12 · r=8 · icon=16 · gap=8
+# Locked Control Spec: h=32 · font=12 · lh=16 · pad=8x8 · r=8 · icon=16 · gap=8
 # Dark-mode state ramp: Default (#18181b) -> Hover (#27272a) -> Pressed (#323238)
 name = "Geist Dark"
 
@@ -30,7 +30,7 @@ ctrl_height = 32
 font_size = 12
 line_height = 16
 pad_y = 8
-pad_x = 12
+pad_x = 8
 icon_size = 16
 gap = 8
 radius_card = 12

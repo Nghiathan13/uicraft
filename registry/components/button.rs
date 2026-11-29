@@ -1,5 +1,5 @@
 //! Neutral Button recipe — single default style (`Default -> Hover -> Pressed -> Focus -> Disabled`).
-//! Spec: `h=32 · font=12 · lh=16 · pad=8x12 · r=8 · icon=16 · gap=8`.
+//! Spec: `h=32 · font=12 · lh=16 · pad=8x8 · r=8 · icon=16 · gap=8`.
 //! Installed via `uicraft add button`. Override `.style(...)` freely whenever needed.
 
 use uicraft::prelude::*;

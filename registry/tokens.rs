@@ -2,7 +2,7 @@
 //!
 //! Default control standard (4px spatial grid, `border-box`, neutral monochrome):
 //! - `ctrl_height = 32`, `font_size = 12`, `line_height = 16`
-//! - `pad_y = 8`, `pad_x = 12`, `radius_ctrl = 8`, `icon_size = 16`, `gap = 8`
+//! - `pad_y = 8`, `pad_x = 8`, `radius_ctrl = 8`, `icon_size = 16`, `gap = 8`
 //! - Interactive ramp: `Default` (`surface_elevated`) -> `Hover` (`surface_hover`)
 //!   -> `Pressed` (`surface_active`, slightly brighter on dark / darker on light).
 //!
@@ -80,7 +80,7 @@ impl GeistTokens {
             font_size: 12.0,
             line_height: 16.0,
             pad_y: 8.0,
-            pad_x: 12.0,
+            pad_x: 8.0,
             icon_size: 16.0,
             gap: 8.0,
             radius_card: 12.0,
@@ -130,7 +130,7 @@ impl GeistTokens {
         (c.r, c.g, c.b)
     }
 
-    /// Standard control `taffy::Style` (`height = 32px`, `padding = 8×12px`, `gap = 8px`).
+    /// Standard control `taffy::Style` (`height = 32px`, `padding = 8×8px`, `gap = 8px`).
     pub fn control_layout(&self, width: f32) -> taffy::Style {
         taffy::Style {
             size: taffy::Size {
