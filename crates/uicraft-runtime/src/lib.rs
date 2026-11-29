@@ -586,6 +586,17 @@ pub trait App {
         }
     }
 
+    /// Lay out a window with the same physical scale and text engine used for painting.
+    fn layout_window_with_text(
+        &mut self,
+        window_id: WindowId,
+        viewport: Size,
+        _scale: f32,
+        _text_engine: &mut TextEngine,
+    ) {
+        self.layout_window(window_id, viewport);
+    }
+
     /// Hit-testing cho cửa sổ `window_id` tại tọa độ chuột `point`.
     fn hit_test_window(&self, window_id: WindowId, point: Point) -> Option<NodeId> {
         if window_id.is_primary() {
@@ -900,7 +911,8 @@ impl<A: App> RuntimeHost<A> {
         let renderer = WindowRenderer::create(window.clone(), self.preference);
         let _active = renderer.active_kind();
 
-        let logical: LogicalSize<f64> = window.inner_size().to_logical(window.scale_factor());
+        let scale = window.scale_factor();
+        let logical: LogicalSize<f64> = window.inner_size().to_logical(scale);
         let viewport = Size {
             width: logical.width,
             height: logical.height,
@@ -922,7 +934,8 @@ impl<A: App> RuntimeHost<A> {
             self.initialized = true;
             self.app.on_init(&mut cx);
         }
-        self.app.layout_window(id, viewport);
+        self.app
+            .layout_window_with_text(id, viewport, scale as f32, &mut self.text_engine);
 
         let window_for_show = window.clone();
         self.winit_to_ui.insert(winit_id, id);
@@ -1121,7 +1134,8 @@ impl<A: App> RuntimeHost<A> {
             };
             host.cx.viewport = viewport;
 
-            self.app.layout_window(id, viewport);
+            self.app
+                .layout_window_with_text(id, viewport, scale as f32, &mut self.text_engine);
 
             host.scene.clear_commands();
             {

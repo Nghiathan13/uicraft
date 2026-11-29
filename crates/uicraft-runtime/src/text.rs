@@ -905,6 +905,15 @@ impl TextEngine {
         self.line_cache.evictions()
     }
 
+    #[inline]
+    fn snapped_physical_box(rect: Rect, scale: f32) -> (f32, f32) {
+        let x0 = (rect.x as f32 * scale).round();
+        let x1 = ((rect.x + rect.width) as f32 * scale).round();
+        let y0 = (rect.y as f32 * scale).round();
+        let y1 = ((rect.y + rect.height) as f32 * scale).round();
+        ((x1 - x0).max(1.0), (y1 - y0).max(1.0))
+    }
+
     fn ensure_single_layout(
         &mut self,
         rect: Rect,
@@ -913,11 +922,10 @@ impl TextEngine {
         align: TextAlign,
         scale: f32,
     ) -> (u64, usize) {
-        let max_w = (rect.width as f32 * scale).max(1.0);
-        let max_h = (rect.height as f32 * scale).max(1.0);
+        let (max_w, max_h) = Self::snapped_physical_box(rect, scale);
         let meta = LayoutKeyMeta {
-            width_px: max_w.round() as u32,
-            height_px: max_h.round() as u32,
+            width_px: max_w as u32,
+            height_px: max_h as u32,
             align,
             overflow: style.overflow,
             scale_hundredths: (scale * 100.0).round().max(1.0) as u32,
@@ -952,11 +960,10 @@ impl TextEngine {
         overflow: TextOverflow,
         scale: f32,
     ) -> (u64, usize) {
-        let max_w = (rect.width as f32 * scale).max(1.0);
-        let max_h = (rect.height as f32 * scale).max(1.0);
+        let (max_w, max_h) = Self::snapped_physical_box(rect, scale);
         let meta = LayoutKeyMeta {
-            width_px: max_w.round() as u32,
-            height_px: max_h.round() as u32,
+            width_px: max_w as u32,
+            height_px: max_h as u32,
             align,
             overflow,
             scale_hundredths: (scale * 100.0).round().max(1.0) as u32,
@@ -1000,8 +1007,21 @@ impl TextEngine {
         max_width: Option<f32>,
         scale: f32,
     ) -> TextMetrics {
+        self.measure_text_aligned(text, style, TextAlign::Left, max_width, scale)
+    }
+
+    /// Đo kích thước nội tại của văn bản kèm `TextAlign` khớp lúc vẽ để đạt **100% Per-Line Cache Hit**
+    /// (không cần định hình lại HarfBuzz cho các cột căn phải / căn giữa khi vẽ bảng).
+    pub fn measure_text_aligned(
+        &mut self,
+        text: &str,
+        style: TextStyle,
+        align: TextAlign,
+        max_width: Option<f32>,
+        scale: f32,
+    ) -> TextMetrics {
         let scale = scale.max(0.01);
-        let max_w_px = max_width.map(|w| (w * scale).max(1.0));
+        let max_w_px = max_width.map(|w| (w * scale).round().max(1.0));
         let font_system = self.font_system.get_or_insert_with(FontSystem::new);
         let layout = shape_runs_cached(
             font_system,
@@ -1009,7 +1029,7 @@ impl TextEngine {
             &mut self.fast_glyphs,
             &mut self.scratch_buffer,
             &[(text, style, None)],
-            TextAlign::Left,
+            align,
             TextOverflow::Clip,
             max_w_px,
             None,

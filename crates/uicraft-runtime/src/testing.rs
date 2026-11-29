@@ -14,8 +14,8 @@ use uicraft_behaviors::{
 };
 
 use crate::{
-    App, EventProxy, PaintCx, RuntimeCx, Scene, TestWakeupQueue, WindowCommand, WindowConfig,
-    WindowId, WindowInfo, WindowManager,
+    App, EventProxy, PaintCx, RuntimeCx, Scene, TestWakeupQueue, TextEngine, WindowCommand,
+    WindowConfig, WindowId, WindowInfo, WindowManager,
 };
 
 struct TestWindowState {
@@ -29,6 +29,7 @@ pub struct TestHarness<A: App> {
     secondary: HashMap<WindowId, TestWindowState>,
     window_manager: WindowManager,
     wakeup_queue: Arc<TestWakeupQueue>,
+    text_engine: TextEngine,
 }
 
 impl<A: App> TestHarness<A> {
@@ -37,7 +38,8 @@ impl<A: App> TestHarness<A> {
         let mut cx = RuntimeCx::new_for_window(WindowId::PRIMARY, viewport);
         cx.event_proxy = Some(EventProxy::for_testing(wakeup_queue.clone()));
         app.on_init(&mut cx);
-        app.layout_window(WindowId::PRIMARY, viewport);
+        let mut text_engine = TextEngine::new();
+        app.layout_window_with_text(WindowId::PRIMARY, viewport, 1.0, &mut text_engine);
 
         let mut window_manager = WindowManager::new();
         let mut primary_info = WindowInfo::new(
@@ -61,6 +63,7 @@ impl<A: App> TestHarness<A> {
             secondary: HashMap::new(),
             window_manager,
             wakeup_queue,
+            text_engine,
         };
         harness.process_multi_window_commands(WindowId::PRIMARY);
         harness
@@ -150,7 +153,7 @@ impl<A: App> TestHarness<A> {
             return None;
         }
         let viewport = self.window_cx(id)?.viewport;
-        self.app.layout_window(id, viewport);
+        self.layout_window(id, viewport);
         let mut scene = Scene::new();
         {
             let mut paint_cx = PaintCx::new(viewport, &mut scene);
@@ -187,7 +190,7 @@ impl<A: App> TestHarness<A> {
         if let Some(info) = self.window_manager.get_mut(id) {
             info.viewport = viewport;
         }
-        self.app.layout_window(id, viewport);
+        self.layout_window(id, viewport);
         self.dispatch_to(id, InputEvent::Resized(viewport));
     }
 
@@ -436,7 +439,7 @@ impl<A: App> TestHarness<A> {
         {
             for win_id in self.window_ids() {
                 if let Some(vp) = self.window_cx(win_id).map(|cx| cx.viewport) {
-                    self.app.layout_window(win_id, vp);
+                    self.layout_window(win_id, vp);
                 }
             }
         }
@@ -526,7 +529,7 @@ impl<A: App> TestHarness<A> {
                 cursor: Point::default(),
             },
         );
-        self.app.layout_window(id, viewport);
+        self.layout_window(id, viewport);
     }
 
     fn process_multi_window_commands(&mut self, source_id: WindowId) {
@@ -586,8 +589,13 @@ impl<A: App> TestHarness<A> {
         if let Some(viewport) = needs_layout
             && self.has_window(id)
         {
-            self.app.layout_window(id, viewport);
+            self.layout_window(id, viewport);
         }
+    }
+
+    fn layout_window(&mut self, id: WindowId, viewport: Size) {
+        self.app
+            .layout_window_with_text(id, viewport, 1.0, &mut self.text_engine);
     }
 }
 

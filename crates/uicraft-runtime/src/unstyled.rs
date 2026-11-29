@@ -244,6 +244,14 @@ impl UnstyledTree {
         }
     }
 
+    /// Keep fractional logical coordinates so the renderer can snap to physical pixels.
+    pub fn without_layout_rounding(mut self) -> Self {
+        self.taffy.disable_rounding();
+        self.layout_cache_valid = false;
+        self.layout_dirty = true;
+        self
+    }
+
     /// Tổng số khung hình đã bỏ qua hoàn toàn Taffy nhờ **Layout Cache** hoặc **Retained In-Place Mutation**.
     pub fn layout_cache_hits(&self) -> u64 {
         self.layout_cache_hits
