@@ -18,10 +18,12 @@ pub enum TabsActivationMode {
 
 #[derive(Debug, Clone)]
 pub struct Tabs {
+    tab_ids: Vec<NodeId>,
     focus: RovingFocus,
     press: PressBehavior,
     selection: SelectionModel,
     activation: TabsActivationMode,
+    orientation: Orientation,
 }
 
 impl Tabs {
@@ -29,22 +31,57 @@ impl Tabs {
         tab_ids: impl IntoIterator<Item = NodeId>,
         activation: TabsActivationMode,
     ) -> Self {
+        Self::new(tab_ids, Orientation::Horizontal, activation)
+    }
+
+    /// Vertical WAI-ARIA APG Tabs (`Orientation::Vertical`, navigated via `ArrowUp`/`ArrowDown`/`Home`/`End`).
+    /// Ideal for desktop navigation sidebars switching views/panels.
+    pub fn vertical(
+        tab_ids: impl IntoIterator<Item = NodeId>,
+        activation: TabsActivationMode,
+    ) -> Self {
+        Self::new(tab_ids, Orientation::Vertical, activation)
+    }
+
+    pub fn new(
+        tab_ids: impl IntoIterator<Item = NodeId>,
+        orientation: Orientation,
+        activation: TabsActivationMode,
+    ) -> Self {
         let ids: Vec<NodeId> = tab_ids.into_iter().collect();
         let initial = ids.first().copied();
-        let items = ids.into_iter().map(FocusItem::enabled).collect();
+        let items = ids.iter().copied().map(FocusItem::enabled).collect();
 
         Self {
+            tab_ids: ids,
             focus: RovingFocus::new(
                 items,
                 RovingFocusOptions {
-                    orientation: Orientation::Horizontal,
+                    orientation,
                     loop_navigation: true,
                 },
             ),
             press: PressBehavior::new(),
             selection: SelectionModel::new(SelectionMode::Single, false).with_initial(initial),
             activation,
+            orientation,
         }
+    }
+
+    pub fn contains(&self, id: NodeId) -> bool {
+        self.tab_ids.contains(&id)
+    }
+
+    pub fn orientation(&self) -> Orientation {
+        self.orientation
+    }
+
+    pub fn set_focused(&mut self, id: Option<NodeId>) -> Vec<Effect> {
+        self.focus.set_focused(id)
+    }
+
+    pub fn select(&mut self, id: NodeId) -> Vec<Effect> {
+        self.selection.select(id)
     }
 
     pub fn focused(&self) -> Option<NodeId> {
@@ -72,18 +109,36 @@ impl Tabs {
             InputEvent::PointerDown { button, target, .. } => {
                 let mut effects = Vec::new();
                 if *button == PointerButton::Primary {
-                    effects.extend(self.focus.set_focused(*target));
-                    effects.extend(self.press.pointer_down(*button, *target));
+                    let owned_target = target.filter(|id| self.contains(*id));
+                    if let Some(id) = owned_target {
+                        effects.extend(self.focus.set_focused(Some(id)));
+                        effects.extend(self.press.pointer_down(*button, Some(id)));
+                    } else if self.focus.focused().is_some() {
+                        effects.extend(self.press.cancel());
+                        effects.extend(self.focus.set_focused(None));
+                    }
                 }
                 effects
             }
             InputEvent::PointerUp { button, target, .. } => {
-                let mut effects = self.press.pointer_up(*button, *target);
+                let owned_target = target.filter(|id| self.contains(*id));
+                let mut effects = self.press.pointer_up(*button, owned_target);
                 self.select_if_activated(&mut effects);
                 effects
             }
-            InputEvent::KeyDown { key, repeat, .. } => match key {
-                Key::ArrowLeft | Key::ArrowRight | Key::Home | Key::End => {
+            InputEvent::KeyDown { key, repeat, .. } => {
+                let is_nav_key = match self.orientation {
+                    Orientation::Horizontal => {
+                        matches!(key, Key::ArrowLeft | Key::ArrowRight | Key::Home | Key::End)
+                    }
+                    Orientation::Vertical => {
+                        matches!(key, Key::ArrowUp | Key::ArrowDown | Key::Home | Key::End)
+                    }
+                };
+                if is_nav_key
+                    && (self.orientation == Orientation::Horizontal
+                        || self.focus.focused().is_some())
+                {
                     let mut effects = self.press.cancel();
                     effects.extend(self.focus.handle_key_down(key));
                     if self.activation == TabsActivationMode::Automatic
@@ -91,24 +146,32 @@ impl Tabs {
                     {
                         effects.extend(self.selection.select(focused));
                     }
-                    effects
+                    return effects;
                 }
-                Key::Tab => {
-                    // Khi chưa focus tab nào, nhấn Tab sẽ đưa focus vào đúng tab đang được chọn.
-                    if self.focus.focused().is_none() {
-                        self.focus.set_focused(self.selection.first_selected())
-                    } else {
-                        self.focus.handle_key_down(&Key::ArrowRight)
+                match key {
+                    Key::Tab => {
+                        // Khi chưa focus tab nào, nhấn Tab sẽ đưa focus vào đúng tab đang được chọn.
+                        if self.focus.focused().is_none() {
+                            self.focus.set_focused(self.selection.first_selected())
+                        } else {
+                            let step = match self.orientation {
+                                Orientation::Horizontal => Key::ArrowRight,
+                                Orientation::Vertical => Key::ArrowDown,
+                            };
+                            self.focus.handle_key_down(&step)
+                        }
                     }
+                    Key::Escape => {
+                        let mut effects = self.press.cancel();
+                        effects.extend(self.focus.set_focused(None));
+                        effects
+                    }
+                    Key::Space | Key::Enter => {
+                        self.press.key_down(key, *repeat, self.focus.focused())
+                    }
+                    _ => Vec::new(),
                 }
-                Key::Escape => {
-                    let mut effects = self.press.cancel();
-                    effects.extend(self.focus.set_focused(None));
-                    effects
-                }
-                Key::Space | Key::Enter => self.press.key_down(key, *repeat, self.focus.focused()),
-                _ => Vec::new(),
-            },
+            }
             InputEvent::KeyUp { key } => {
                 let mut effects = self.press.key_up(key);
                 self.select_if_activated(&mut effects);
@@ -193,5 +256,37 @@ mod tests {
         });
         assert!(effects.contains(&Effect::SelectionChanged(vec![NodeId(2)])));
         assert_eq!(tabs.selected(), Some(NodeId(2)));
+    }
+
+    #[test]
+    fn vertical_tabs_navigate_with_up_down_home_end_for_sidebar() {
+        let mut tabs = Tabs::vertical(
+            [NodeId(10), NodeId(11), NodeId(12)],
+            TabsActivationMode::Automatic,
+        );
+        assert_eq!(tabs.orientation(), Orientation::Vertical);
+        tabs.set_focused(Some(NodeId(10)));
+
+        let eff = tabs.handle_event(&InputEvent::KeyDown {
+            key: Key::ArrowDown,
+            repeat: false,
+            modifiers: uicraft_behaviors::Modifiers::default(),
+        });
+        assert!(eff.contains(&Effect::SelectionChanged(vec![NodeId(11)])));
+        assert_eq!(tabs.selected(), Some(NodeId(11)));
+
+        tabs.handle_event(&InputEvent::KeyDown {
+            key: Key::End,
+            repeat: false,
+            modifiers: uicraft_behaviors::Modifiers::default(),
+        });
+        assert_eq!(tabs.selected(), Some(NodeId(12)));
+
+        tabs.handle_event(&InputEvent::KeyDown {
+            key: Key::ArrowUp,
+            repeat: false,
+            modifiers: uicraft_behaviors::Modifiers::default(),
+        });
+        assert_eq!(tabs.selected(), Some(NodeId(11)));
     }
 }

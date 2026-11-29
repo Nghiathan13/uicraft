@@ -318,7 +318,7 @@ impl Tabs {
         nodes.push(
             SemanticsNode::new(tablist_id, Role::TabList, tablist_label)
                 .with_bounds(bounds_for(tablist_id))
-                .with_orientation(Orientation::Horizontal)
+                .with_orientation(self.orientation())
                 .with_children(tabs.iter().map(|(id, _, _)| *id)),
         );
         let len = tabs.len();

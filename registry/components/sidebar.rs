@@ -282,7 +282,11 @@ fn sidebar_item_part_inner(
         )
         .semantics(
             SemanticsNode::new(id, Role::Button, label)
-                .with_selected(active)
+                .with_pressed(if active {
+                    CheckedState::Checked
+                } else {
+                    CheckedState::Unchecked
+                })
                 .with_disabled(disabled),
         )
         .style(sidebar_item_style(tokens))
@@ -345,9 +349,59 @@ fn sidebar_item_part_inner(
         })
 }
 
-/// Sidebar collapse/expand toggle wired to a headless [`Button`] with full `PRESSED`/`DISABLED` states.
+/// WAI-ARIA APG Vertical `TabList` container for sidebar navigation views (`↑`/`↓`/`Home`/`End`).
+pub fn sidebar_nav_tablist_part(
+    id: NodeId,
+    aria_label: &'static str,
+    tokens: &GeistTokens,
+) -> PartSpec {
+    let mut layout = flex_col(tokens.gap * 0.5);
+    layout.size.width = taffy::Dimension::percent(1.0);
+
+    PartSpec::new(id)
+        .layout(layout)
+        .semantics(
+            SemanticsNode::new(id, Role::TabList, aria_label)
+                .with_orientation(Orientation::Vertical),
+        )
+}
+
+/// WAI-ARIA APG Vertical `Tab` item wired to `Tabs::vertical(...)`:
+/// emits `Role::Tab` with `aria-selected`, `aria-controls(panel_id)`, `aria-posinset`/`setsize`,
+/// plus full `SELECTED` / `HOVER` / `PRESSED` / `DISABLED` / `FOCUS_VISIBLE` states.
+#[allow(clippy::too_many_arguments)]
+pub fn sidebar_tab_item_part(
+    tabs: &Tabs,
+    id: NodeId,
+    label: &'static str,
+    icon_svg: Option<&'static str>,
+    panel_id: NodeId,
+    collapsed: bool,
+    disabled: bool,
+    pos_in_set: usize,
+    set_size: usize,
+    tokens: &GeistTokens,
+) -> PartSpec {
+    let active = tabs.is_selected(id);
+    let pressed = tabs.is_pressed(id);
+    sidebar_item_part_inner(
+        id, label, icon_svg, active, pressed, collapsed, disabled, tokens,
+    )
+    .semantics(
+        SemanticsNode::new(id, Role::Tab, label)
+            .with_selected(active)
+            .with_controls([panel_id])
+            .with_pos_in_set(pos_in_set)
+            .with_set_size(set_size)
+            .with_disabled(disabled),
+    )
+}
+
+/// Sidebar collapse/expand toggle wired to a headless [`Button`] with full `PRESSED`/`DISABLED`
+/// states, `aria-expanded`, and `aria-controls(sidebar_id)`.
 pub fn sidebar_toggle_button_part(
     button: &Button,
+    sidebar_id: NodeId,
     collapsed: bool,
     tokens: &GeistTokens,
 ) -> PartSpec {
@@ -369,6 +423,7 @@ pub fn sidebar_toggle_button_part(
         .semantics(
             SemanticsNode::new(button.id(), Role::Button, label)
                 .with_expanded(!collapsed)
+                .with_controls([sidebar_id])
                 .with_disabled(button.is_disabled()),
         )
         .style(tokens.interactive_style())
