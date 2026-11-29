@@ -24,11 +24,13 @@ use crate::stylesheet::StyleSheet;
 /// Hàm vẽ tùy biến (Render Slot Escape Hatch) nhận `PaintCx`, `Rect` sau layout và `PartState` đã giải.
 pub type CustomRenderFn = Box<dyn FnMut(&mut PaintCx, Rect, &PartState)>;
 
-/// Cách vẽ của một Unstyled Part: khai báo bằng [`Style`] hoặc Escape Hatch tự vẽ hoàn toàn.
+/// Cách vẽ của một Unstyled Part: khai báo bằng [`Style`], Escape Hatch tự vẽ hoàn toàn,
+/// hoặc kết hợp cả hai (vẽ nền/viền/focus-ring từ [`Style`] trước rồi chạy `CustomRenderFn` lên trên).
 pub enum PartRenderer {
     None,
     Styled(Style),
     Custom(CustomRenderFn),
+    StyledWithCustom(Style, CustomRenderFn),
 }
 
 impl PartRenderer {
@@ -121,16 +123,28 @@ impl PartSpec {
     }
 
     pub fn style(mut self, style: Style) -> Self {
-        self.renderer = PartRenderer::Styled(style);
+        self.renderer = match self.renderer {
+            PartRenderer::Custom(slot_fn) | PartRenderer::StyledWithCustom(_, slot_fn) => {
+                PartRenderer::StyledWithCustom(style, slot_fn)
+            }
+            PartRenderer::None | PartRenderer::Styled(_) => PartRenderer::Styled(style),
+        };
         self
     }
 
-    /// Escape Hatch toàn phần: user toàn quyền vẽ tự do lên `PaintCx` với `Rect` & `PartState`!
+    /// Escape Hatch toàn phần: vẽ nội dung tùy biến lên `PaintCx` với `Rect` & `PartState`.
+    /// Nếu part đã gắn `.style(...)`, nền/viền/trạng thái của `Style` vẫn được vẽ trước rồi mới gọi `render_slot` lên trên!
     pub fn render_slot<F>(mut self, f: F) -> Self
     where
         F: FnMut(&mut PaintCx, Rect, &PartState) + 'static,
     {
-        self.renderer = PartRenderer::custom(f);
+        let slot_fn = Box::new(f);
+        self.renderer = match self.renderer {
+            PartRenderer::Styled(style) | PartRenderer::StyledWithCustom(style, _) => {
+                PartRenderer::StyledWithCustom(style, slot_fn)
+            }
+            PartRenderer::None | PartRenderer::Custom(_) => PartRenderer::Custom(slot_fn),
+        };
         self
     }
 }
@@ -284,7 +298,13 @@ impl UnstyledTree {
         let Some(&idx) = self.index_by_id.get(&id) else {
             return false;
         };
-        self.parts[idx].spec.renderer = PartRenderer::Styled(style);
+        let prev = std::mem::replace(&mut self.parts[idx].spec.renderer, PartRenderer::None);
+        self.parts[idx].spec.renderer = match prev {
+            PartRenderer::Custom(slot_fn) | PartRenderer::StyledWithCustom(_, slot_fn) => {
+                PartRenderer::StyledWithCustom(style, slot_fn)
+            }
+            PartRenderer::None | PartRenderer::Styled(_) => PartRenderer::Styled(style),
+        };
         true
     }
 
@@ -730,6 +750,11 @@ impl UnstyledTree {
                     resolved.paint(cx, rect, rec.spec.text.clone());
                 }
                 PartRenderer::Custom(slot_fn) => {
+                    slot_fn(cx, rect, &resolved_state);
+                }
+                PartRenderer::StyledWithCustom(style, slot_fn) => {
+                    let resolved = style.resolve(&resolved_state);
+                    resolved.paint(cx, rect, rec.spec.text.clone());
                     slot_fn(cx, rect, &resolved_state);
                 }
             }

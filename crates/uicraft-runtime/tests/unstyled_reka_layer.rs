@@ -858,3 +858,77 @@ fn unstyled_tree_retained_in_place_mutation_and_layout_cache_invalidation() {
         "NodeId(2) phải dịch sang x=200 sau khi NodeId(1) mở rộng, thực tế={r2_moved:?}"
     );
 }
+
+#[test]
+fn style_and_render_slot_compose_without_clobbering_background() {
+    let vp = Size {
+        width: 240.0,
+        height: 80.0,
+    };
+    let mut tree = UnstyledTree::new(NodeId(0), "Compose Style + RenderSlot");
+    tree.begin_frame(
+        TaffyStyle {
+            size: TaffySize {
+                width: Dimension::length(240.0),
+                height: Dimension::length(80.0),
+            },
+            ..Default::default()
+        },
+        None,
+    );
+
+    let bg_default = Color::from_rgb8(24, 24, 27);
+    let bg_hover = Color::from_rgb8(39, 39, 42);
+    let accent_dot = Color::from_rgb8(56, 189, 248);
+
+    tree.add_part(
+        None,
+        PartSpec::new(NodeId(1))
+            .layout(TaffyStyle {
+                size: TaffySize {
+                    width: Dimension::length(200.0),
+                    height: Dimension::length(32.0),
+                },
+                ..Default::default()
+            })
+            .interactive(true)
+            .style(
+                Style::new()
+                    .base(BoxStyle::new().bg(bg_default).radius(8.0))
+                    .when(PartStateFlags::HOVER, BoxStyle::new().bg(bg_hover)),
+            )
+            .render_slot(move |cx, rect, _| {
+                cx.fill_rounded_rect(
+                    Rect {
+                        x: rect.x + 12.0,
+                        y: rect.y + 8.0,
+                        width: 16.0,
+                        height: 16.0,
+                    },
+                    4.0,
+                    accent_dot,
+                );
+            }),
+    );
+    tree.compute_layout(vp);
+
+    let mut scene = Scene::new();
+    {
+        let mut cx = PaintCx::new(vp, &mut scene);
+        tree.paint(&mut cx, Some(NodeId(1)));
+    }
+    let has_hover_bg = scene.commands().iter().any(
+        |cmd| matches!(cmd, uicraft_runtime::DrawCmd::FillRoundedRect { color, .. } if *color == bg_hover),
+    );
+    let has_slot_dot = scene.commands().iter().any(
+        |cmd| matches!(cmd, uicraft_runtime::DrawCmd::FillRoundedRect { color, .. } if *color == accent_dot),
+    );
+    assert!(
+        has_hover_bg,
+        "Styled hover background must still be painted when render_slot is attached"
+    );
+    assert!(
+        has_slot_dot,
+        "Custom render_slot content must paint on top of the styled background"
+    );
+}
