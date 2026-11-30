@@ -10,7 +10,7 @@ use bytemuck::{Pod, Zeroable};
 use cosmic_text::CacheKey;
 use winit::window::Window;
 
-use crate::damage::{DamageRect, DamageReport, cmd_visual_bounds};
+use crate::damage::{DamageRect, DamageReport, cmd_visual_bounds, text_visual_bounds};
 use crate::gpu_blur::{BlurOp, GpuBlurState};
 use crate::gpu_path::GpuVectorCache;
 use crate::gpu_shader::{CustomShaderOp, GpuCustomShaderState};
@@ -1264,7 +1264,9 @@ impl GpuCore {
                     };
                     // Luôn cắt bỏ các node ngoài viewport/clip TRƯỚC khi shape text & upload glyph
                     // (cả Full Frame lẫn Partial Frame -> tăng tốc ~6× trên scene 2,000+ node!).
-                    if cmd_visual_bounds(cmd, scale_f, cull_clip).is_none() {
+                    if cmd_visual_bounds(cmd, scale_f, cull_clip).is_none()
+                        && text_visual_bounds(cmd, scale_f, cull_clip, text_engine).is_none()
+                    {
                         continue;
                     }
 
@@ -1708,8 +1710,14 @@ impl GpuCore {
         }
 
         let scale_f = scale as f32;
-        let pw = width.max(1) as f32;
-        let ph = height.max(1) as f32;
+        // Keep the pixel-to-clip transform stable while reusing the backing
+        // texture. A different floating-point viewport can change AA coverage
+        // even for draw commands at identical pixel coordinates.
+        let (render_width, render_height) = target_tex
+            .map(|tex| (tex.width(), tex.height()))
+            .unwrap_or((width, height));
+        let pw = render_width.max(1) as f32;
+        let ph = render_height.max(1) as f32;
 
         let mut clear_color = wgpu::Color {
             r: 9.0 / 255.0,
@@ -1997,9 +2005,39 @@ fn create_backing_texture(
     (tex, view)
 }
 
+fn resize_backing_texture(
+    core: &GpuCore,
+    texture: &mut wgpu::Texture,
+    view: &mut wgpu::TextureView,
+    next: (u32, u32),
+) -> bool {
+    let limit = core.device.limits().max_texture_dimension_2d;
+    let capacity = |allocated: u32, required: u32| {
+        if allocated < required {
+            (allocated + allocated / 8).max(required).min(limit)
+        } else if allocated > required.saturating_mul(2) {
+            required
+        } else {
+            allocated
+        }
+    };
+    let width = capacity(texture.width(), next.0);
+    let height = capacity(texture.height(), next.1);
+    if (width, height) == (texture.width(), texture.height()) {
+        return false;
+    }
+
+    let (new_texture, new_view) =
+        create_backing_texture(&core.device, width, height, core.target_format);
+    *texture = new_texture;
+    *view = new_view;
+    true
+}
+
 /// GPU Renderer gắn trực tiếp vào cửa sổ `winit` kèm **Persistent Backing Texture**
 /// để chạy Partial Rendering (`LoadOp::Load` + scissor) an toàn 100% trên mọi swapchain!
 pub(crate) struct GpuWindowRenderer {
+    window: Arc<Window>,
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     supports_copy_dst: bool,
@@ -2070,7 +2108,7 @@ impl GpuWindowRenderer {
 
         let instance = create_primary_instance();
         let surface = instance
-            .create_surface(window)
+            .create_surface(window.clone())
             .map_err(|e| format!("create_surface: {e}"))?;
 
         let (adapter, device, queue) =
@@ -2115,6 +2153,7 @@ impl GpuWindowRenderer {
         let core = GpuCore::new(device, queue, format);
 
         Ok(Self {
+            window,
             surface,
             config,
             supports_copy_dst,
@@ -2124,17 +2163,27 @@ impl GpuWindowRenderer {
         })
     }
 
-    pub(crate) fn resize(&mut self, width: u32, height: u32) {
+    pub(crate) fn preserves_pixels_on_resize(&self) -> bool {
+        self.supports_copy_dst
+    }
+
+    pub(crate) fn resize(&mut self, width: u32, height: u32) -> bool {
         let w = width.max(1);
         let h = height.max(1);
         if self.config.width != w || self.config.height != h {
             self.config.width = w;
             self.config.height = h;
             self.surface.configure(&self.core.device, &self.config);
-            let (tex, view) = create_backing_texture(&self.core.device, w, h, self.config.format);
-            self.backing_tex = tex;
-            self.backing_view = view;
+            if self.supports_copy_dst {
+                return resize_backing_texture(
+                    &self.core,
+                    &mut self.backing_tex,
+                    &mut self.backing_view,
+                    (w, h),
+                );
+            }
         }
+        false
     }
 
     pub(crate) fn render_scene_damaged(
@@ -2143,11 +2192,7 @@ impl GpuWindowRenderer {
         scene: &Scene,
         damage: &DamageReport,
         text_engine: &mut TextEngine,
-    ) -> Result<usize, &'static str> {
-        if damage.is_none() {
-            return Ok(0);
-        }
-
+    ) -> Result<bool, &'static str> {
         let output = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(tex)
             | wgpu::CurrentSurfaceTexture::Suboptimal(tex) => tex,
@@ -2156,7 +2201,7 @@ impl GpuWindowRenderer {
                 return Err("surface outdated/lost (reconfigured)");
             }
             wgpu::CurrentSurfaceTexture::Timeout => return Err("surface timeout"),
-            wgpu::CurrentSurfaceTexture::Occluded => return Ok(0),
+            wgpu::CurrentSurfaceTexture::Occluded => return Ok(false),
             wgpu::CurrentSurfaceTexture::Validation => {
                 return Err("surface validation error");
             }
@@ -2169,10 +2214,10 @@ impl GpuWindowRenderer {
                     label: Some("uicraft-runtime-window-encoder"),
                 });
 
-        let quads = if self.supports_copy_dst {
+        if self.supports_copy_dst {
             // Vẽ vào Persistent Backing Texture với Exact Damage (`LoadOp::Load` + scissor),
             // rồi DMA copy 1 phát sang swapchain -> không bao giờ lỗi triple-buffering!
-            let q = self.core.encode_scene(
+            self.core.encode_scene(
                 &mut encoder,
                 Some(&self.backing_tex),
                 &self.backing_view,
@@ -2192,7 +2237,6 @@ impl GpuWindowRenderer {
                     depth_or_array_layers: 1,
                 },
             );
-            q
         } else {
             // Fallback an toàn nếu surface hiếm không hỗ trợ COPY_DST: vẽ Full trực tiếp lên swapchain.
             let view = output
@@ -2208,12 +2252,13 @@ impl GpuWindowRenderer {
                 scene,
                 &DamageReport::Full,
                 text_engine,
-            )
-        };
+            );
+        }
 
         self.core.queue.submit(Some(encoder.finish()));
+        self.window.pre_present_notify();
         self.core.queue.present(output);
-        Ok(quads)
+        Ok(true)
     }
 }
 
@@ -2224,6 +2269,7 @@ pub struct GpuOffscreenRenderer {
     target: wgpu::Texture,
     target_view: wgpu::TextureView,
     adapter_name: String,
+    backing_replaced: bool,
     core: GpuCore,
 }
 
@@ -2257,12 +2303,28 @@ impl GpuOffscreenRenderer {
             target,
             target_view,
             adapter_name,
+            backing_replaced: false,
             core,
         })
     }
 
     pub fn adapter_name(&self) -> &str {
         &self.adapter_name
+    }
+
+    /// Resize the viewport, retaining overlapping pixels when the backing fits.
+    /// The next render repaints the whole viewport if the backing was replaced.
+    /// Returns false if either dimension exceeds the device limit.
+    pub fn resize_preserving_pixels(&mut self, width: u32, height: u32) -> bool {
+        let size = (width.max(1), height.max(1));
+        let limit = self.core.device.limits().max_texture_dimension_2d;
+        if size.0 > limit || size.1 > limit {
+            return false;
+        }
+        self.backing_replaced |=
+            resize_backing_texture(&self.core, &mut self.target, &mut self.target_view, size);
+        (self.width, self.height) = size;
+        true
     }
 
     /// Vẽ toàn bộ [`Scene`] lên offscreen GPU texture và đồng bộ chờ GPU xong.
@@ -2284,6 +2346,11 @@ impl GpuOffscreenRenderer {
         text_engine: &mut TextEngine,
         scale: f64,
     ) -> usize {
+        let damage = if std::mem::take(&mut self.backing_replaced) {
+            &DamageReport::Full
+        } else {
+            damage
+        };
         if damage.is_none() {
             return 0;
         }

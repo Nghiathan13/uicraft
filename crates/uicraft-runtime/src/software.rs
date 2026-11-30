@@ -1,5 +1,5 @@
 //! Software Backend (`tiny-skia` + `softbuffer`) với **Exact Pixel Damage & Scroll Blit**:
-//! - Tái sử dụng `Pixmap` liên tục giữa các frame (chỉ cấp phát lại khi đổi kích thước cửa sổ).
+//! - Reuse the pixel allocation between frames and preserve overlapping pixels on resize.
 //! - `render_scene_damaged`: chỉ xóa & vẽ lại các lệnh giao với [`DamageRect`] (đúng thứ tự Z-order),
 //!   đảm bảo khớp **100% từng pixel** với Full Redraw nhưng tránh vẽ thừa phần đứng yên.
 //! - `scroll_blit_vertical`: dịch trực tiếp khối pixel cũ khi cuộn và trả về dải mép mới lộ ra.
@@ -11,7 +11,7 @@ use tiny_skia::{
 };
 use uicraft_behaviors::Rect;
 
-use crate::damage::{DamageRect, DamageReport, cmd_visual_bounds};
+use crate::damage::{DamageRect, DamageReport, cmd_visual_bounds, text_visual_bounds};
 use crate::image::ImageData;
 use crate::scene::{Color, DrawCmd, Scene, intersect_clip};
 use crate::text::TextEngine;
@@ -37,13 +37,71 @@ impl SoftwareRenderer {
     }
 
     pub fn resize(&mut self, physical_width: u32, physical_height: u32) {
-        let w = physical_width.max(1);
-        let h = physical_height.max(1);
-        if (self.pixmap.width() != w || self.pixmap.height() != h)
-            && let Some(next) = Pixmap::new(w, h)
-        {
-            self.pixmap = next;
+        self.resize_pixels(physical_width, physical_height, false);
+    }
+
+    /// Resize while retaining pixels in the overlap with the previous viewport.
+    /// Newly exposed pixels are transparent until the caller draws them.
+    pub fn resize_preserving_pixels(&mut self, width: u32, height: u32) -> bool {
+        self.resize_pixels(width, height, true)
+    }
+
+    pub(crate) fn resize_pixels(&mut self, width: u32, height: u32, preserve: bool) -> bool {
+        let width = width.max(1);
+        let height = height.max(1);
+        let old_size = IntSize::from_wh(self.pixmap.width(), self.pixmap.height())
+            .expect("current pixmap dimensions");
+        if (width, height) == (old_size.width(), old_size.height()) {
+            return true;
         }
+        let Some(size) = IntSize::from_wh(width, height) else {
+            return false;
+        };
+        // tiny-skia pixmaps require a tightly packed stride that fits in i32.
+        let Some(stride) = i32::try_from(width).ok().and_then(|w| w.checked_mul(4)) else {
+            return false;
+        };
+        let stride = stride as usize;
+        let Some(len) = stride.checked_mul(height as usize) else {
+            return false;
+        };
+        let previous = std::mem::replace(&mut self.pixmap, Pixmap::new(1, 1).expect("valid size"));
+        let mut pixels = previous.take();
+        if pixels
+            .try_reserve(len.saturating_sub(pixels.len()))
+            .is_err()
+        {
+            self.pixmap = Pixmap::from_vec(pixels, old_size).expect("original pixmap");
+            return false;
+        }
+
+        if preserve {
+            pixels.resize(pixels.len().max(len), 0);
+            let old_stride = old_size.width() as usize * 4;
+            let shared_rows = old_size.height().min(height) as usize;
+            let shared_bytes = stride.min(old_stride);
+            if stride > old_stride {
+                for row in (0..shared_rows).rev() {
+                    let src = row * old_stride;
+                    let dst = row * stride;
+                    pixels.copy_within(src..src + shared_bytes, dst);
+                    pixels[dst + shared_bytes..dst + stride].fill(0);
+                }
+            } else if stride < old_stride {
+                for row in 1..shared_rows {
+                    let src = row * old_stride;
+                    pixels.copy_within(src..src + shared_bytes, row * stride);
+                }
+            }
+            pixels[shared_rows * stride..len].fill(0);
+            pixels.truncate(len);
+        } else {
+            pixels.clear();
+            pixels.resize(len, 0);
+        }
+
+        self.pixmap = Pixmap::from_vec(pixels, size).expect("validated pixmap dimensions");
+        true
     }
 
     pub fn pixmap(&self) -> &Pixmap {
@@ -358,7 +416,9 @@ fn render_into_pixmap(
                 } else {
                     intersect_clip(active_clip, region_clip)
                 };
-                if cmd_visual_bounds(cmd, scale_f, eff_clip).is_none() {
+                if cmd_visual_bounds(cmd, scale_f, eff_clip).is_none()
+                    && text_visual_bounds(cmd, scale_f, eff_clip, text_engine).is_none()
+                {
                     continue;
                 }
 
@@ -376,7 +436,11 @@ fn render_into_pixmap(
                     eff_clip[2] + ox as f32,
                     eff_clip[3] + oy as f32,
                 ];
-                if active_clip != full_clip || active_radius > 0.0 {
+                // Text already clips each glyph against local_text_clip. A
+                // pixmap-sized tiny-skia mask for each grid cell is unused.
+                if !matches!(cmd, DrawCmd::DrawText { .. } | DrawCmd::DrawRichText { .. })
+                    && (active_clip != full_clip || active_radius > 0.0)
+                {
                     let key = (local_mask_clip, active_radius.to_bits());
                     if current_mask_key != Some(key) {
                         active_mask =

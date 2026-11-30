@@ -2,7 +2,6 @@
 name = "uicraft-runtime"
 description = "Dual GPU (wgpu) + CPU (tiny-skia) native UI runtime with 100% exact pixel damage, Rich Text & Subpixel LCD AA, Reka-style unstyled wiring layer, image atlas, and live style hot-reload."
 readme = "README.md"
-# Closed-source while finalizing the core base; remove or flip to `true` when open-sourcing to crates.io.
 publish = false
 edition.workspace = true
 version.workspace = true

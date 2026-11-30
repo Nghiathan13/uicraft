@@ -4,11 +4,12 @@
 
 use accesskit::{
     Action as AkAction, ActionData, ActionRequest, Invalid as AkInvalid, Live as AkLive,
-    NodeId as AkNodeId, Orientation as AkOrientation, Role as AkRole, Toggled, TreeId,
+    NodeId as AkNodeId, Orientation as AkOrientation, Role as AkRole,
+    SortDirection as AkSortDirection, Toggled, TreeId,
 };
 use uicraft_behaviors::{
-    CheckedState, InputEvent, InvalidState, LiveRegion, NodeId, Orientation, Rect, Role,
-    SemanticAction, SemanticsNode, SemanticsTree,
+    CheckedState, ColumnSortDirection, InputEvent, InvalidState, LiveRegion, NodeId, Orientation,
+    Rect, Role, SemanticAction, SemanticsNode, SemanticsTree,
 };
 use uicraft_runtime::a11y::{from_action_request, to_tree_update};
 
@@ -26,6 +27,7 @@ fn maps_all_aria_1_2_attributes_and_relationships_losslessly_to_accesskit() {
             NodeId(30),
             NodeId(40),
             NodeId(50),
+            NodeId(60),
         ]),
     );
     tree.push(SemanticsNode::new(NodeId(1), Role::Label, "Email Address"));
@@ -79,6 +81,14 @@ fn maps_all_aria_1_2_attributes_and_relationships_losslessly_to_accesskit() {
     tree.push(SemanticsNode::new(NodeId(40), Role::Heading, "Details").with_level(2));
     // Status live polite
     tree.push(SemanticsNode::new(NodeId(50), Role::Status, "Đã lưu").with_live(LiveRegion::Polite));
+    tree.push(SemanticsNode::new(NodeId(60), Role::Grid, "Models").with_children([NodeId(61)]));
+    tree.push(SemanticsNode::new(NodeId(61), Role::GridRow, "Header").with_children([NodeId(62)]));
+    tree.push(
+        SemanticsNode::new(NodeId(62), Role::ColumnHeader, "Model")
+            .with_sort_direction(ColumnSortDirection::Descending)
+            .with_children([NodeId(63)]),
+    );
+    tree.push(SemanticsNode::new(NodeId(63), Role::Button, "Model"));
 
     assert!(
         tree.audit().is_empty(),
@@ -139,6 +149,12 @@ fn maps_all_aria_1_2_attributes_and_relationships_losslessly_to_accesskit() {
     let status = find_ak(50);
     assert_eq!(status.role(), AkRole::Status);
     assert_eq!(status.live(), Some(AkLive::Polite));
+
+    let header = find_ak(62);
+    assert_eq!(header.sort_direction(), Some(AkSortDirection::Descending));
+    assert_eq!(header.description(), Some("Sorted descending"));
+    assert!(!header.supports_action(AkAction::Click));
+    assert!(find_ak(63).supports_action(AkAction::Click));
 }
 
 #[test]

@@ -66,6 +66,16 @@ impl SelectionModel {
         self.emit_changed()
     }
 
+    /// Explicitly reset selection when the owner leaves the selectable view.
+    pub fn clear(&mut self) -> Vec<Effect> {
+        self.anchor = None;
+        if self.selected.is_empty() {
+            return Vec::new();
+        }
+        self.selected.clear();
+        self.emit_changed()
+    }
+
     /// Đảo trạng thái chọn của mục `id` (tôn trọng `mode` và `allow_empty`).
     pub fn toggle(&mut self, id: NodeId) -> Vec<Effect> {
         if let Some(pos) = self.selected.iter().position(|&item| item == id) {

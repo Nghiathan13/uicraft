@@ -1,15 +1,15 @@
 //! Exact Pixel Damage Calculator (`DamageTracker`) — Pha 5.1 của Wave 5.
 //!
-//! Tính chính xác tuyệt đối tập các vùng pixel vật lý ([`DamageRect`]) thay đổi giữa frame `N-1`
-//! và frame `N` từ [`Scene`]:
+//! Conservatively track physical regions that must be replayed for a partial
+//! frame to match a full redraw.
 //! - Không sót viền (`stroke_width/2 + AA`), bóng đổ (`blur + offset`), hay glyph tràn biên.
 //! - Không bao giờ bỏ sót `old_bounds` khi phần tử di chuyển/biến mất (chống ghosting 100%).
 //! - Nhận diện đúng đổi thứ tự Z-order (`[A, B]` -> `[B, A]`) và vùng cắt (`PushClip`/`PopClip`).
 //! - Tự động hợp nhất các rect chồng/kề nhau và chuyển sang [`DamageReport::Full`] khi diện tích
-//!   thay đổi vượt ngưỡng (`>= 65%` màn hình) hoặc đổi kích thước/màu nền.
+//!   thay đổi vượt ngưỡng (`>= 65%` màn hình), đổi nền hoặc mất backing buffer.
 
-use crate::scene::{DrawCmd, Scene, TextAlign, intersect_clip};
-use crate::text::{SubpixelMode, TextOverflow, TextStyle};
+use crate::scene::{Color, DrawCmd, Scene, TextAlign, intersect_clip};
+use crate::text::{SubpixelMode, TextEngine, TextOverflow, TextStyle};
 
 const MAX_DAMAGE_RECTS: usize = 16;
 const MERGE_ADJACENT_PX: u32 = 4;
@@ -100,6 +100,41 @@ impl DamageRect {
         }
     }
 
+    fn intersection(self, other: Self) -> Option<Self> {
+        let x = self.x.max(other.x);
+        let y = self.y.max(other.y);
+        let right = self.right().min(other.right());
+        let bottom = self.bottom().min(other.bottom());
+        (right > x && bottom > y).then(|| Self::new(x, y, right - x, bottom - y))
+    }
+
+    fn append_difference(self, other: Self, out: &mut Vec<Self>) {
+        let Some(shared) = self.intersection(other) else {
+            out.push(self);
+            return;
+        };
+        out.extend(
+            [
+                Self::new(self.x, self.y, self.width, shared.y - self.y),
+                Self::new(
+                    self.x,
+                    shared.bottom(),
+                    self.width,
+                    self.bottom() - shared.bottom(),
+                ),
+                Self::new(self.x, shared.y, shared.x - self.x, shared.height),
+                Self::new(
+                    shared.right(),
+                    shared.y,
+                    self.right() - shared.right(),
+                    shared.height,
+                ),
+            ]
+            .into_iter()
+            .filter(|rect| rect.area() != 0),
+        );
+    }
+
     #[inline]
     pub fn to_f32_clip(self) -> [f32; 4] {
         [
@@ -114,11 +149,11 @@ impl DamageRect {
 /// Kết quả phân tích thay đổi giữa 2 khung hình liên tiếp.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DamageReport {
-    /// 0 pixel thay đổi — có thể bỏ qua hoàn toàn cả render lẫn present!
+    /// No rasterization is needed. A resized surface can still require a present.
     None,
-    /// Danh sách tối giản các vùng pixel vật lý cần vẽ lại.
+    /// Physical regions that cover the changed pixels.
     Partial(Vec<DamageRect>),
-    /// Cần vẽ lại toàn bộ khung hình (frame đầu, resize, đổi màu `Clear`, hoặc vùng bẩn quá lớn).
+    /// The frame needs a full repaint.
     Full,
 }
 
@@ -144,6 +179,90 @@ impl DamageReport {
 struct StampedCmd {
     hash: u64,
     bounds: DamageRect,
+    opaque_fill: Option<(Color, DamageRect)>,
+    stroke_interior: Option<DamageRect>,
+}
+
+impl StampedCmd {
+    fn append_bounds(self, narrow: bool, out: &mut Vec<DamageRect>) {
+        if narrow && let Some(interior) = self.stroke_interior {
+            self.bounds.append_difference(interior, out);
+        } else {
+            out.push(self.bounds);
+        }
+    }
+
+    fn append_change(self, next: Self, narrow: bool, out: &mut Vec<DamageRect>) {
+        if narrow
+            && let (Some((color, old)), Some((next_color, new))) =
+                (self.opaque_fill, next.opaque_fill)
+            && color == next_color
+        {
+            old.append_difference(new, out);
+            new.append_difference(old, out);
+        } else {
+            self.append_bounds(narrow, out);
+            if narrow || self.bounds != next.bounds {
+                next.append_bounds(narrow, out);
+            }
+        }
+    }
+}
+
+fn opaque_fill_bounds(
+    cmd: &DrawCmd,
+    scale: f32,
+    clip: [f32; 4],
+    clip_radius: f32,
+    width: u32,
+    height: u32,
+) -> Option<(Color, DamageRect)> {
+    let DrawCmd::FillRoundedRect {
+        rect,
+        radius,
+        color,
+    } = cmd
+    else {
+        return None;
+    };
+    if *radius != 0.0 || clip_radius != 0.0 || color.a != 255 {
+        return None;
+    }
+    let x = rect.x as f32;
+    let y = rect.y as f32;
+    let w = rect.width as f32;
+    let h = rect.height as f32;
+    let rect_px = [x * scale, y * scale, (x + w) * scale, (y + h) * scale];
+    // Require integer edges and the same edges in tiny-skia's transformed
+    // path and the GPU's scaled origin + extent. Fractional edges can blend.
+    if rect_px[2] != rect_px[0] + w * scale || rect_px[3] != rect_px[1] + h * scale {
+        return None;
+    }
+    let visible = intersect_clip(rect_px, clip);
+    if visible.iter().any(|edge| edge.fract() != 0.0) {
+        return None;
+    }
+    DamageRect::from_f32_bounds(visible, width, height).map(|bounds| (*color, bounds))
+}
+
+fn stroke_interior(cmd: &DrawCmd, scale: f32, width: u32, height: u32) -> Option<DamageRect> {
+    let DrawCmd::StrokeRoundedRect {
+        rect,
+        radius,
+        width: stroke_width,
+        ..
+    } = cmd
+    else {
+        return None;
+    };
+    // Keep both backends' strokes, rounded corners and antialiasing in the
+    // dirty bands. The center of a sufficiently large stroke contains no ink.
+    let inset = (radius.max(0.0) + stroke_width.max(0.0)) * scale + 2.0;
+    let inner_x = (rect.x as f32 * scale + inset).ceil();
+    let inner_y = (rect.y as f32 * scale + inset).ceil();
+    let inner_right = ((rect.x + rect.width) as f32 * scale - inset).floor();
+    let inner_bottom = ((rect.y + rect.height) as f32 * scale - inset).floor();
+    DamageRect::from_f32_bounds([inner_x, inner_y, inner_right, inner_bottom], width, height)
 }
 
 /// Tính bounds vật lý chính xác `[x0, y0, x1, y1]` (đã cộng lề AA / stroke / shadow và cắt theo clip).
@@ -250,6 +369,19 @@ pub fn cmd_visual_bounds(cmd: &DrawCmd, scale: f32, active_clip: [f32; 4]) -> Op
     } else {
         Some(clipped)
     }
+}
+
+pub(crate) fn text_visual_bounds(
+    cmd: &DrawCmd,
+    scale: f32,
+    clip: [f32; 4],
+    text_engine: &mut TextEngine,
+) -> Option<[f32; 4]> {
+    if clip[2] <= clip[0] || clip[3] <= clip[1] {
+        return None;
+    }
+    let bounds = intersect_clip(text_engine.command_ink_bounds(cmd, scale)?, clip);
+    (bounds[2] > bounds[0] && bounds[3] > bounds[1]).then_some(bounds)
 }
 
 /// Hash FNV-1a 64-bit siêu nhanh, hoàn toàn xác định (không phụ thuộc random seed).
@@ -577,6 +709,7 @@ pub struct DamageTracker {
     prev_height: u32,
     prev_scale_bits: u64,
     prev_clear: Option<(u8, u8, u8)>,
+    prev_resize_safe: bool,
     prev_items: Vec<StampedCmd>,
     scratch_items: Vec<StampedCmd>,
     scratch_raw_rects: Vec<DamageRect>,
@@ -590,13 +723,14 @@ impl DamageTracker {
             prev_height: 0,
             prev_scale_bits: 0,
             prev_clear: None,
+            prev_resize_safe: false,
             prev_items: Vec::with_capacity(256),
             scratch_items: Vec::with_capacity(256),
             scratch_raw_rects: Vec::with_capacity(32),
         }
     }
 
-    /// Đánh dấu toàn màn hình bẩn (gọi khi resize cửa sổ, đổi DPI, hoặc mất GPU surface).
+    /// Discard damage history when the backing content is invalidated.
     pub fn invalidate_all(&mut self) {
         self.has_prev = false;
         self.prev_items.clear();
@@ -610,28 +744,72 @@ impl DamageTracker {
         physical_height: u32,
         scale: f64,
     ) -> DamageReport {
-        let (curr_clear, _) = stamp_scene(
+        self.diff(scene, physical_width, physical_height, scale, None)
+    }
+
+    /// Compute damage when the renderer preserves the top-left overlap on resize.
+    /// Use the same text engine for this diff and for painting.
+    /// A size change still requires presenting the new viewport with a `None` report.
+    pub fn diff_and_commit_preserving_resize(
+        &mut self,
+        scene: &Scene,
+        physical_width: u32,
+        physical_height: u32,
+        scale: f64,
+        text_engine: &mut TextEngine,
+    ) -> DamageReport {
+        self.diff(
             scene,
             physical_width,
             physical_height,
             scale,
+            Some(text_engine),
+        )
+    }
+
+    fn diff(
+        &mut self,
+        scene: &Scene,
+        physical_width: u32,
+        physical_height: u32,
+        scale: f64,
+        text_engine: Option<&mut TextEngine>,
+    ) -> DamageReport {
+        let preserve_resize = text_engine.is_some();
+        let (curr_clear, resize_safe) = stamp_scene(
+            scene,
+            physical_width,
+            physical_height,
+            scale,
+            text_engine,
             &mut self.scratch_items,
         );
 
         let scale_bits = scale.to_bits();
-        let geometry_changed = !self.has_prev
-            || self.prev_width != physical_width
-            || self.prev_height != physical_height
+        let resized = self.prev_width != physical_width || self.prev_height != physical_height;
+        let previous_size = (self.prev_width, self.prev_height);
+        let needs_full = !self.has_prev
+            || (resized
+                && !(preserve_resize
+                    && self.prev_resize_safe
+                    && resize_safe
+                    && curr_clear.is_some()))
             || self.prev_scale_bits != scale_bits
             || self.prev_clear != curr_clear;
 
-        if geometry_changed {
-            self.commit_state(physical_width, physical_height, scale_bits, curr_clear);
+        if needs_full {
+            self.commit_state(
+                physical_width,
+                physical_height,
+                scale_bits,
+                curr_clear,
+                resize_safe,
+            );
             return DamageReport::Full;
         }
 
         // Fast-path: khớp 100% từng lệnh -> 0 pixel thay đổi!
-        if self.prev_items == self.scratch_items {
+        if !resized && self.prev_items == self.scratch_items {
             return DamageReport::None;
         }
 
@@ -639,8 +817,27 @@ impl DamageTracker {
         collect_diff_rects(
             &self.prev_items,
             &self.scratch_items,
+            resized,
             &mut self.scratch_raw_rects,
         );
+
+        if resized {
+            let viewport = DamageRect::new(0, 0, physical_width, physical_height);
+            self.scratch_raw_rects.retain_mut(|rect| {
+                if let Some(visible) = rect.intersection(viewport) {
+                    *rect = visible;
+                    true
+                } else {
+                    false
+                }
+            });
+            let shared_width = previous_size.0.min(physical_width);
+            let shared_height = previous_size.1.min(physical_height);
+            viewport.append_difference(
+                DamageRect::new(0, 0, shared_width, shared_height),
+                &mut self.scratch_raw_rects,
+            );
+        }
 
         // Nếu scene có BackdropBlur và vùng bẩn chạm vào phạm vi lấy mẫu blur của nó,
         // mở rộng damage ra toàn vùng kính mờ để đảm bảo nền mờ phía sau luôn khớp 100% pixel-exact!
@@ -668,17 +865,36 @@ impl DamageTracker {
             }
         }
 
-        self.commit_state(physical_width, physical_height, scale_bits, curr_clear);
+        self.commit_state(
+            physical_width,
+            physical_height,
+            scale_bits,
+            curr_clear,
+            resize_safe,
+        );
 
         if self.scratch_raw_rects.is_empty() {
             return DamageReport::None;
         }
 
-        let merged = merge_damage_rects(&self.scratch_raw_rects, MAX_DAMAGE_RECTS);
         let screen_area = physical_width as u64 * physical_height as u64;
+        // Each partial rectangle incurs clipping and display-list traversal.
+        // Charge a small per-rectangle cost as well as the covered pixels.
+        let region_cost = if resized {
+            (screen_area / 128).max(1)
+        } else {
+            0
+        };
+        let merged = if resized {
+            merge_damage_with_budget(&self.scratch_raw_rects, MAX_DAMAGE_RECTS, region_cost)
+        } else {
+            merge_damage_rects(&self.scratch_raw_rects, MAX_DAMAGE_RECTS)
+        };
         if screen_area > 0 {
             let damaged_area: u64 = merged.iter().map(|r| r.area()).sum();
-            if (damaged_area as f64 / screen_area as f64) >= FULL_REDRAW_AREA_RATIO {
+            let work =
+                damaged_area.saturating_add(region_cost * merged.len().saturating_sub(1) as u64);
+            if (work as f64 / screen_area as f64) >= FULL_REDRAW_AREA_RATIO {
                 return DamageReport::Full;
             }
         }
@@ -692,12 +908,14 @@ impl DamageTracker {
         height: u32,
         scale_bits: u64,
         clear: Option<(u8, u8, u8)>,
+        resize_safe: bool,
     ) {
         self.has_prev = true;
         self.prev_width = width;
         self.prev_height = height;
         self.prev_scale_bits = scale_bits;
         self.prev_clear = clear;
+        self.prev_resize_safe = resize_safe;
         std::mem::swap(&mut self.prev_items, &mut self.scratch_items);
     }
 }
@@ -707,13 +925,18 @@ fn stamp_scene(
     physical_width: u32,
     physical_height: u32,
     scale: f64,
+    mut text_engine: Option<&mut TextEngine>,
     out: &mut Vec<StampedCmd>,
-) -> (Option<(u8, u8, u8)>, usize) {
+) -> (Option<(u8, u8, u8)>, bool) {
     out.clear();
     let scale_f = scale as f32;
-    let full_clip = [0.0, 0.0, physical_width as f32, physical_height as f32];
-    let mut clip_stack: Vec<([f32; 4], f32)> = vec![(full_clip, 0.0)];
+    // Apply the implicit viewport clip to bounds below. Leave it out of the
+    // command hash so unchanged commands can survive a viewport resize.
+    let root_clip = [0.0, 0.0, f32::INFINITY, f32::INFINITY];
+    let mut clip_stack: Vec<([f32; 4], f32)> = vec![(root_clip, 0.0)];
     let mut clear_color = None;
+    let mut resize_safe = true;
+    let track_resize = text_engine.is_some();
 
     for cmd in scene.commands() {
         match cmd {
@@ -727,17 +950,19 @@ fn stamp_scene(
                     (rect.x + rect.width) as f32 * scale_f,
                     (rect.y + rect.height) as f32 * scale_f,
                 ];
-                let (cur, _) = *clip_stack.last().unwrap_or(&(full_clip, 0.0));
+                let (cur, _) = *clip_stack.last().unwrap_or(&(root_clip, 0.0));
                 clip_stack.push((intersect_clip(cur, next), 0.0));
             }
             DrawCmd::PushRoundedClip { rect, radius } => {
+                // Clipping a rounded rectangle to the viewport can move its corners.
+                resize_safe = false;
                 let next = [
                     rect.x as f32 * scale_f,
                     rect.y as f32 * scale_f,
                     (rect.x + rect.width) as f32 * scale_f,
                     (rect.y + rect.height) as f32 * scale_f,
                 ];
-                let (cur, _) = *clip_stack.last().unwrap_or(&(full_clip, 0.0));
+                let (cur, _) = *clip_stack.last().unwrap_or(&(root_clip, 0.0));
                 clip_stack.push((intersect_clip(cur, next), radius.max(0.0) * scale_f));
             }
             DrawCmd::PopClip => {
@@ -746,25 +971,65 @@ fn stamp_scene(
                 }
             }
             _ => {
-                let (active_clip, active_radius) = *clip_stack.last().unwrap_or(&(full_clip, 0.0));
-                if let Some(fbounds) = cmd_visual_bounds(cmd, scale_f, active_clip)
+                if matches!(
+                    cmd,
+                    DrawCmd::BackdropBlur { .. } | DrawCmd::CustomShader { .. }
+                ) {
+                    resize_safe = false;
+                }
+                let (active_clip, active_radius) = *clip_stack.last().unwrap_or(&(root_clip, 0.0));
+                let visual_bounds = match (cmd, text_engine.as_deref_mut()) {
+                    (DrawCmd::DrawText { .. } | DrawCmd::DrawRichText { .. }, Some(_))
+                        if active_clip[2].is_finite() && active_clip[3].is_finite() =>
+                    {
+                        // The clip is already a safe bound for all ink, including
+                        // overflow. Cell text need only be shaped on the paint path.
+                        (active_clip[2] > active_clip[0] && active_clip[3] > active_clip[1])
+                            .then_some(active_clip)
+                    }
+                    (DrawCmd::DrawText { .. } | DrawCmd::DrawRichText { .. }, Some(engine)) => {
+                        text_visual_bounds(cmd, scale_f, active_clip, engine)
+                    }
+                    _ => cmd_visual_bounds(cmd, scale_f, active_clip),
+                };
+                if let Some(fbounds) = visual_bounds
                     && let Some(bounds) =
                         DamageRect::from_f32_bounds(fbounds, physical_width, physical_height)
                 {
                     out.push(StampedCmd {
                         hash: hash_cmd(cmd, active_clip, active_radius),
                         bounds,
+                        opaque_fill: track_resize
+                            .then(|| {
+                                opaque_fill_bounds(
+                                    cmd,
+                                    scale_f,
+                                    active_clip,
+                                    active_radius,
+                                    physical_width,
+                                    physical_height,
+                                )
+                            })
+                            .flatten(),
+                        stroke_interior: track_resize
+                            .then(|| stroke_interior(cmd, scale_f, physical_width, physical_height))
+                            .flatten(),
                     });
                 }
             }
         }
     }
 
-    (clear_color, out.len())
+    (clear_color, resize_safe)
 }
 
 /// So sánh 2 danh sách `StampedCmd` đảm bảo 100% đúng Z-order (không bao giờ sót old/new bounds).
-fn collect_diff_rects(prev: &[StampedCmd], curr: &[StampedCmd], out: &mut Vec<DamageRect>) {
+fn collect_diff_rects(
+    prev: &[StampedCmd],
+    curr: &[StampedCmd],
+    narrow: bool,
+    out: &mut Vec<DamageRect>,
+) {
     // 1. Bỏ qua đoạn đầu giống hệt nhau.
     let mut prefix = 0usize;
     let min_len = prev.len().min(curr.len());
@@ -788,10 +1053,7 @@ fn collect_diff_rects(prev: &[StampedCmd], curr: &[StampedCmd], out: &mut Vec<Da
         // Chỉ thu thập đúng các chỉ số khác nhau, bỏ qua toàn bộ widget đứng im ở giữa!
         for (a, b) in prev_mid.iter().zip(curr_mid) {
             if a != b {
-                out.push(a.bounds);
-                if b.bounds != a.bounds {
-                    out.push(b.bounds);
-                }
+                a.append_change(*b, narrow, out);
             }
         }
     } else {
@@ -819,41 +1081,48 @@ fn collect_diff_rects(prev: &[StampedCmd], curr: &[StampedCmd], out: &mut Vec<Da
             match (look_curr, look_prev) {
                 (Some(dc), Some(dp)) if dc <= dp => {
                     for item in &curr_mid[j..=j + dc] {
-                        out.push(item.bounds);
+                        item.append_bounds(narrow, out);
                     }
                     j += dc + 1;
                 }
                 (_, Some(dp)) => {
                     for item in &prev_mid[i..=i + dp] {
-                        out.push(item.bounds);
+                        item.append_bounds(narrow, out);
                     }
                     i += dp + 1;
                 }
                 (Some(dc), None) => {
                     for item in &curr_mid[j..=j + dc] {
-                        out.push(item.bounds);
+                        item.append_bounds(narrow, out);
                     }
                     j += dc + 1;
                 }
                 (None, None) => {
-                    out.push(prev_mid[i].bounds);
-                    out.push(curr_mid[j].bounds);
+                    prev_mid[i].append_change(curr_mid[j], narrow, out);
                     i += 1;
                     j += 1;
                 }
             }
         }
         for item in &prev_mid[i..] {
-            out.push(item.bounds);
+            item.append_bounds(narrow, out);
         }
         for item in &curr_mid[j..] {
-            out.push(item.bounds);
+            item.append_bounds(narrow, out);
         }
     }
 }
 
 /// Hợp nhất các vùng damage chồng lấn hoặc kề sát nhau (`MERGE_ADJACENT_PX`) và giới hạn <= `max_rects`.
 pub fn merge_damage_rects(raw: &[DamageRect], max_rects: usize) -> Vec<DamageRect> {
+    merge_damage_with_budget(raw, max_rects, u64::MAX)
+}
+
+fn merge_damage_with_budget(
+    raw: &[DamageRect],
+    max_rects: usize,
+    max_extra_area: u64,
+) -> Vec<DamageRect> {
     let mut rects: Vec<DamageRect> = Vec::with_capacity(raw.len().min(max_rects * 2));
     for &r in raw {
         if r.width == 0 || r.height == 0 {
@@ -865,7 +1134,11 @@ pub fn merge_damage_rects(raw: &[DamageRect], max_rects: usize) -> Vec<DamageRec
             changed = false;
             let mut idx = 0;
             while idx < rects.len() {
-                if merged.intersects_or_near(rects[idx], MERGE_ADJACENT_PX) {
+                if merged.intersects(rects[idx])
+                    || (merged.intersects_or_near(rects[idx], MERGE_ADJACENT_PX)
+                        && (max_extra_area == u64::MAX
+                            || merge_extra_area(merged, rects[idx]) <= max_extra_area))
+                {
                     merged = merged.union(rects.swap_remove(idx));
                     changed = true;
                 } else {
@@ -874,27 +1147,49 @@ pub fn merge_damage_rects(raw: &[DamageRect], max_rects: usize) -> Vec<DamageRec
             }
         }
         rects.push(merged);
+        // Bound the pairing work when a resize leaves many disjoint stroke bands.
+        if max_extra_area != u64::MAX && max_rects > 0 && rects.len() > max_rects {
+            merge_closest_pair(&mut rects);
+        }
     }
 
     // Nếu số rect vượt quá `max_rects`, gộp cặp có phần diện tích phình thêm nhỏ nhất.
     while rects.len() > max_rects && max_rects > 0 {
-        let mut best_pair = (0usize, 1usize);
-        let mut best_waste = u64::MAX;
-        for i in 0..rects.len() {
-            for j in (i + 1)..rects.len() {
-                let u = rects[i].union(rects[j]);
-                let waste = u.area().saturating_sub(rects[i].area() + rects[j].area());
-                if waste < best_waste {
-                    best_waste = waste;
-                    best_pair = (i, j);
-                }
-            }
-        }
-        let (a, b) = best_pair;
-        let combined = rects[a].union(rects[b]);
-        rects.swap_remove(b);
-        rects[a] = combined;
+        merge_closest_pair(&mut rects);
     }
 
     rects
+}
+
+fn merge_extra_area(a: DamageRect, b: DamageRect) -> u64 {
+    let extra = a.intersection(b).map_or(0, DamageRect::area);
+    a.union(b).area() - (a.area().saturating_add(b.area()) - extra)
+}
+
+fn merge_closest_pair(rects: &mut Vec<DamageRect>) {
+    let mut best_pair = (0usize, 1usize);
+    let mut best_waste = u64::MAX;
+    for i in 0..rects.len() {
+        for j in (i + 1)..rects.len() {
+            let waste = merge_extra_area(rects[i], rects[j]);
+            if waste < best_waste {
+                best_waste = waste;
+                best_pair = (i, j);
+            }
+        }
+    }
+    let (a, b) = best_pair;
+    let mut combined = rects[a].union(rects[b]);
+    rects.swap_remove(b);
+    rects.swap_remove(a);
+    let mut index = 0;
+    while index < rects.len() {
+        if combined.intersects(rects[index]) {
+            combined = combined.union(rects.swap_remove(index));
+            index = 0;
+        } else {
+            index += 1;
+        }
+    }
+    rects.push(combined);
 }

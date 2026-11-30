@@ -68,8 +68,8 @@ pub use safe_polygon::{SafePolygon, SafePolygonHit};
 pub use scroll::{ScrollModel, virtual_visible_range};
 pub use selection::{SelectionMode, SelectionModel};
 pub use semantics::{
-    AgentMark, AriaViolation, AriaViolationKind, InvalidState, LiveRegion, NumericRange, Role,
-    SemanticAction, SemanticsNode, SemanticsTree, audit_semantics_tree,
+    AgentMark, AriaViolation, AriaViolationKind, ColumnSortDirection, InvalidState, LiveRegion,
+    NumericRange, Role, SemanticAction, SemanticsNode, SemanticsTree, audit_semantics_tree,
 };
 pub use shortcuts::{KeyChord, PlatformProfile, ShortcutBinding, ShortcutId, ShortcutRegistry};
 pub use storage::{MemoryStorage, StorageValue, UiStorage};

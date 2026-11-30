@@ -2,7 +2,6 @@
 name = "uicraft"
 description = "UICraft — Unstyled headless, AI-native, GPU/CPU exact-damage UI framework for native Rust desktop apps."
 readme = "README.md"
-# Closed-source while finalizing the core base; remove or flip to `true` when open-sourcing to crates.io.
 publish = false
 edition.workspace = true
 version.workspace = true

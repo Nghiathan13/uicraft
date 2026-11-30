@@ -114,7 +114,9 @@ impl PressBehavior {
     }
 
     pub fn cancel_into(&mut self, out: &mut Vec<Effect>) {
-        if self.pressed_by_pointer.take().is_some() || self.pressed_by_key.take().is_some() {
+        let pointer_was_pressed = self.pressed_by_pointer.take().is_some();
+        let key_was_pressed = self.pressed_by_key.take().is_some();
+        if pointer_was_pressed || key_was_pressed {
             out.push(Effect::RequestRedraw);
         }
     }

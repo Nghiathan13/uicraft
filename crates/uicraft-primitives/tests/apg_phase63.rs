@@ -162,6 +162,17 @@ fn apg_data_grid_100k_rows_virtual_sort_resize_selection_and_aria_audit() {
         },
         300.0,
     );
+    assert!(grid.is_header_pressed(NodeId(103)));
+    assert!(grid.sort_state().is_none());
+    let _ = grid.handle_event(
+        &InputEvent::PointerUp {
+            position: Point { x: 350.0, y: 10.0 },
+            button: PointerButton::Primary,
+            target: Some(NodeId(103)),
+        },
+        300.0,
+    );
+    assert!(!grid.is_header_pressed(NodeId(103)));
     assert_eq!(grid.sort_state().unwrap().column_index, 2);
     assert_eq!(
         grid.sort_state().unwrap().direction,
@@ -200,6 +211,7 @@ fn apg_data_grid_100k_rows_virtual_sort_resize_selection_and_aria_audit() {
     assert_eq!(grid.columns()[0].width, 200.0);
 
     // 4. Chọn dải dòng (Shift-range: row 2..=5) & nhảy Ctrl+End tới dòng 99.999!
+    grid.set_focused_header(None);
     let _ = grid.select_row(2, false, false);
     let _ = grid.select_row(5, true, false);
     assert_eq!(grid.selected_rows().len(), 4);

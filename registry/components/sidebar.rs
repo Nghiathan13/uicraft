@@ -52,15 +52,11 @@ pub fn sidebar_container_part_with_width(
     PartSpec::new(id)
         .layout(layout)
         .semantics(SemanticsNode::new(id, Role::Navigation, aria_label))
-        .style(Style::new().base(
-            BoxStyle::new()
-                .bg(tokens.surface)
-                .border(1.0, tokens.border),
-        ))
+        .style(Style::new().base(BoxStyle::new().bg(tokens.surface)))
 }
 
-/// Vertical drag-resize separator between `Sidebar` and main content (6px hit zone, 1px hairline at rest,
-/// 2px highlighted line on Hover/Drag). Pair with `cx.set_cursor(CursorIcon::ColResize)` while hovered/dragging.
+/// Vertical drag-resize separator between `Sidebar` and main content (6px hit zone,
+/// 2px line on hover or drag).
 pub fn sidebar_resize_handle_part(
     resizable: &Resizable,
     handle_id: NodeId,
@@ -89,13 +85,14 @@ pub fn sidebar_resize_handle_part(
         .render_slot(move |cx, rect, state| {
             let active = dragging || state.flags.contains(PartStateFlags::PRESSED);
             let hovered = state.flags.contains(PartStateFlags::HOVER);
-            let (thickness, color) = if active {
-                (2.0, t.ring)
+            let color = if active {
+                t.ring
             } else if hovered {
-                (2.0, t.border_hover)
+                t.border_hover
             } else {
-                (1.0, t.border)
+                return;
             };
+            let thickness = 2.0;
             cx.fill_rounded_rect(
                 Rect {
                     x: rect.x + ((rect.width - thickness) * 0.5).floor(),
@@ -186,7 +183,6 @@ pub fn sidebar_item_style(tokens: &GeistTokens) -> Style {
             PartStateFlags::SELECTED,
             BoxStyle::new()
                 .bg(tokens.surface_elevated)
-                .border(1.0, tokens.border)
                 .text(tokens.font_size, true, GeistTokens::rgb(tokens.fg)),
         )
         .when(
@@ -199,7 +195,6 @@ pub fn sidebar_item_style(tokens: &GeistTokens) -> Style {
             PartStateFlags::PRESSED,
             BoxStyle::new()
                 .bg(tokens.surface_active)
-                .border(1.0, tokens.border_active)
                 .text(tokens.font_size, false, GeistTokens::rgb(tokens.fg)),
         )
         .when(
@@ -397,6 +392,13 @@ pub fn sidebar_tab_item_part(
     )
 }
 
+fn sidebar_toggle_style(tokens: &GeistTokens) -> Style {
+    tokens.interactive_style().when(
+        PartStateFlags::NONE,
+        BoxStyle::new().border(0.0, Color::TRANSPARENT),
+    )
+}
+
 /// Sidebar collapse/expand toggle wired to a headless [`Button`] with full `PRESSED`/`DISABLED`
 /// states, `aria-expanded`, and `aria-controls(sidebar_id)`.
 pub fn sidebar_toggle_button_part(
@@ -426,7 +428,7 @@ pub fn sidebar_toggle_button_part(
                 .with_controls([sidebar_id])
                 .with_disabled(button.is_disabled()),
         )
-        .style(tokens.interactive_style())
+        .style(sidebar_toggle_style(tokens))
 }
 
 pub fn sidebar_toggle_part(id: NodeId, collapsed: bool, tokens: &GeistTokens) -> PartSpec {
@@ -441,5 +443,5 @@ pub fn sidebar_toggle_part(id: NodeId, collapsed: bool, tokens: &GeistTokens) ->
         .interactive(true)
         .text(symbol)
         .semantics(SemanticsNode::new(id, Role::Button, label).with_expanded(!collapsed))
-        .style(tokens.interactive_style())
+        .style(sidebar_toggle_style(tokens))
 }

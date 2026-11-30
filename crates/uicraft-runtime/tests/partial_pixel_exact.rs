@@ -16,6 +16,231 @@ use uicraft_runtime::{Color, DamageTracker, PaintCx, Scene, TextStyle};
 const W: u32 = 480;
 const H: u32 = 320;
 
+fn resize_scene(width: u32, height: u32, scale: f64) -> Scene {
+    let mut scene = Scene::new();
+    let mut cx = PaintCx::new(
+        Size {
+            width: f64::from(width) / scale,
+            height: f64::from(height) / scale,
+        },
+        &mut scene,
+    );
+    cx.clear(15, 23, 42);
+    let canvas = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: f64::from(width) / scale,
+        height: f64::from(height) / scale,
+    };
+    cx.fill_rounded_rect(canvas, 0.0, Color::from_rgb8(20, 31, 47));
+    cx.stroke_rounded_rect(
+        Rect {
+            x: canvas.width - 42.4,
+            y: 59.4,
+            width: 22.0,
+            height: 16.0,
+        },
+        3.0,
+        1.0,
+        Color::from_rgba8(106, 154, 246, 120),
+    );
+    let rect = Rect {
+        x: 31.5,
+        y: 19.5,
+        width: 77.0,
+        height: 30.0,
+    };
+    cx.fill_rounded_rect(rect, 4.0, Color::from_rgba8(37, 99, 235, 200));
+    cx.draw_text_right(rect, "128 GiB", TextStyle::new(12.0, (255, 255, 255)));
+    cx.fill_rounded_rect(
+        // One item tracks the right edge. Its old pixels must be erased.
+        Rect {
+            x: f64::from(width) / scale - 25.0,
+            width: 9.0,
+            ..rect
+        },
+        0.0,
+        Color::from_rgb8(106, 154, 246),
+    );
+    scene
+}
+
+const RESIZE_FRAMES: [(u32, u32, f64); 8] = [
+    (180, 130, 1.25),
+    (181, 130, 1.25),
+    (183, 130, 1.25),
+    (177, 135, 1.25),
+    (169, 113, 1.25),
+    (199, 166, 1.25),
+    (172, 118, 1.25),
+    (181, 131, 1.5),
+];
+
+#[test]
+fn resize_damage_keeps_an_unchanged_opaque_canvas_and_only_adds_exposed_strips() {
+    let scene = |width: u32, height: u32| {
+        let mut scene = Scene::new();
+        let mut cx = PaintCx::new(
+            Size {
+                width: width.into(),
+                height: height.into(),
+            },
+            &mut scene,
+        );
+        cx.clear(9, 9, 11);
+        cx.fill_rounded_rect(
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                width: width.into(),
+                height: height.into(),
+            },
+            0.0,
+            Color::from_rgb8(40, 60, 80),
+        );
+        scene
+    };
+    let mut tracker = DamageTracker::new();
+    let mut engine = uicraft_runtime::TextEngine::new();
+    let initial =
+        tracker.diff_and_commit_preserving_resize(&scene(100, 64), 100, 64, 1.0, &mut engine);
+    assert!(initial.is_full());
+    let grown =
+        tracker.diff_and_commit_preserving_resize(&scene(101, 65), 101, 65, 1.0, &mut engine);
+    let strips = grown
+        .partial_rects()
+        .expect("only the new edges need repainting");
+    assert_eq!(
+        strips.iter().map(|rect| rect.area()).sum::<u64>(),
+        101 * 65 - 100 * 64
+    );
+    let shrunk =
+        tracker.diff_and_commit_preserving_resize(&scene(100, 64), 100, 64, 1.0, &mut engine);
+    assert!(shrunk.is_none());
+}
+
+#[cfg(feature = "software")]
+#[test]
+fn resize_damage_includes_glyphs_painted_below_the_layout_box() {
+    let scene = |rgb| {
+        let mut scene = Scene::new();
+        let mut cx = PaintCx::new(
+            Size {
+                width: 480.0,
+                height: 320.0,
+            },
+            &mut scene,
+        );
+        cx.clear(9, 9, 11);
+        cx.draw_text_left(
+            Rect {
+                x: 20.0,
+                y: 20.0,
+                width: 170.0,
+                height: 14.0,
+            },
+            "Header\nSecond line outside the box",
+            TextStyle::new(14.0, rgb),
+        );
+        scene
+    };
+    let mut renderer = uicraft_runtime::SoftwareRenderer::new(480, 320).unwrap();
+    let mut reference = uicraft_runtime::SoftwareRenderer::new(481, 320).unwrap();
+    let mut tracker = DamageTracker::new();
+    let mut engine = uicraft_runtime::TextEngine::new();
+    let old = scene((255, 255, 255));
+    let initial = tracker.diff_and_commit_preserving_resize(&old, 480, 320, 1.0, &mut engine);
+    renderer.render_scene_damaged(&old, &initial, &mut engine, 1.0);
+    let new = scene((0, 255, 90));
+    let damage = tracker.diff_and_commit_preserving_resize(&new, 481, 320, 1.0, &mut engine);
+    let rects = damage
+        .partial_rects()
+        .expect("small text change and new edge");
+    assert!(
+        rects
+            .iter()
+            .any(|rect| rect.x < 20 + 170 && rect.bottom() > 40)
+    );
+    assert!(renderer.resize_preserving_pixels(481, 320));
+    renderer.render_scene_damaged(&new, &damage, &mut engine, 1.0);
+    reference.render_scene(&new, &mut engine, 1.0);
+    assert!(renderer.pixmap().data() == reference.pixmap().data());
+}
+
+#[cfg(feature = "software")]
+#[test]
+fn cpu_retained_resize_matches_full_through_growth_shrink_and_scale_change() {
+    let mut renderer = uicraft_runtime::SoftwareRenderer::new(180, 130).unwrap();
+    let mut full = uicraft_runtime::SoftwareRenderer::new(180, 130).unwrap();
+    let mut tracker = DamageTracker::new();
+    let mut text = uicraft_runtime::TextEngine::new();
+    for (frame, (width, height, scale)) in RESIZE_FRAMES.into_iter().enumerate() {
+        let scene = resize_scene(width, height, scale);
+        let damage =
+            tracker.diff_and_commit_preserving_resize(&scene, width, height, scale, &mut text);
+        if frame == 0 || frame == RESIZE_FRAMES.len() - 1 {
+            assert!(damage.is_full(), "frame {frame}: {damage:?}");
+        } else if frame == 1 {
+            assert!(damage.partial_rects().is_some(), "{damage:?}");
+        }
+        assert!(renderer.resize_preserving_pixels(width, height));
+        renderer.render_scene_damaged(&scene, &damage, &mut text, scale);
+        full.resize(width, height);
+        full.render_scene(&scene, &mut text, scale);
+        let wrong_pixels = renderer
+            .pixmap()
+            .data()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(full.pixmap().data().as_chunks::<4>().0)
+            .filter(|(a, b)| a != b)
+            .count();
+        assert_eq!(wrong_pixels, 0, "frame {frame}: {damage:?}");
+    }
+}
+
+#[cfg(feature = "gpu")]
+#[test]
+fn gpu_retained_resize_matches_full_through_growth_shrink_and_scale_change() {
+    let Ok(mut renderer) = uicraft_runtime::GpuOffscreenRenderer::try_new(180, 130) else {
+        return;
+    };
+    let mut full = uicraft_runtime::GpuOffscreenRenderer::try_new(180, 130).unwrap();
+    let mut tracker = DamageTracker::new();
+    let mut text = uicraft_runtime::TextEngine::new();
+    for (frame, (width, height, scale)) in RESIZE_FRAMES.into_iter().enumerate() {
+        let scene = resize_scene(width, height, scale);
+        let damage =
+            tracker.diff_and_commit_preserving_resize(&scene, width, height, scale, &mut text);
+        if frame == 0 || frame == RESIZE_FRAMES.len() - 1 {
+            assert!(damage.is_full(), "frame {frame}: {damage:?}");
+        } else if frame == 1 {
+            assert!(damage.partial_rects().is_some(), "{damage:?}");
+        }
+        assert!(renderer.resize_preserving_pixels(width, height));
+        renderer.render_scene_damaged(&scene, &damage, &mut text, scale);
+        assert!(full.resize_preserving_pixels(width, height));
+        full.render_scene(&scene, &mut text, scale);
+        let actual = renderer.readback_rgba();
+        let expected = full.readback_rgba();
+        assert_eq!(actual.len(), expected.len());
+        let wrong_pixels = actual
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(expected.as_chunks::<4>().0)
+            .filter(|(a, b)| a != b)
+            .count();
+        assert_eq!(
+            wrong_pixels,
+            0,
+            "frame {frame} on {}",
+            renderer.adapter_name()
+        );
+    }
+}
+
 fn build_complex_scene(
     hovered: Option<usize>,
     popup_open: bool,

@@ -85,33 +85,11 @@ impl FocusVisible {
         let before = self.is_focus_visible();
 
         match event {
-            InputEvent::KeyDown { key, modifiers, .. } => {
-                let is_nav_key = matches!(
-                    key,
-                    Key::Tab
-                        | Key::ArrowLeft
-                        | Key::ArrowRight
-                        | Key::ArrowUp
-                        | Key::ArrowDown
-                        | Key::Home
-                        | Key::End
-                        | Key::PageUp
-                        | Key::PageDown
-                        | Key::Enter
-                        | Key::Space
-                        | Key::Escape
-                        | Key::Backspace
-                        | Key::Delete
-                );
-                let is_plain_typing = matches!(key, Key::Character(_))
-                    && !modifiers.ctrl
-                    && !modifiers.alt
-                    && !modifiers.meta;
-
-                if is_nav_key || is_plain_typing {
-                    self.modality = InteractionModality::Keyboard;
-                    self.had_keyboard_event_recently = true;
-                }
+            // Recognized shortcut keys also establish keyboard modality.
+            // The runtime maps standalone modifiers and unknown keys to Other.
+            InputEvent::KeyDown { key, .. } if !matches!(key, Key::Other) => {
+                self.modality = InteractionModality::Keyboard;
+                self.had_keyboard_event_recently = true;
             }
             InputEvent::PointerDown { .. } => {
                 self.modality = InteractionModality::Pointer;
@@ -198,6 +176,29 @@ mod tests {
         // Quay lại cửa sổ -> khôi phục đúng Keyboard focus ring!
         let eff = fv.handle_event(&InputEvent::WindowFocused(true));
         assert_eq!(eff, vec![Effect::RequestRedraw]);
+        assert!(fv.is_focus_visible());
+    }
+
+    #[test]
+    fn shortcut_chords_restore_keyboard_focus_visible_after_pointer_input() {
+        let mut fv = FocusVisible::new();
+        let modifiers = Modifiers {
+            ctrl: true,
+            ..Modifiers::default()
+        };
+        let input = |key| InputEvent::KeyDown {
+            key,
+            repeat: false,
+            modifiers,
+        };
+        assert!(fv.handle_event(&input(Key::Other)).is_empty());
+        assert!(!fv.is_focus_visible());
+        assert_eq!(
+            fv.handle_event(&input(Key::Character("2".into()))),
+            vec![Effect::RequestRedraw]
+        );
+        assert!(fv.is_focus_visible());
+        assert!(fv.on_programmatic_focus().is_empty());
         assert!(fv.is_focus_visible());
     }
 }

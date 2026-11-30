@@ -78,6 +78,13 @@ pub enum InvalidState {
     Spelling,
 }
 
+/// Direction announced for the currently sorted header (`aria-sort`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColumnSortDirection {
+    Ascending,
+    Descending,
+}
+
 /// Dải giá trị số (dùng cho `Slider`, `SpinButton`, `ScrollBar`, `ProgressIndicator`, `Meter`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NumericRange {
@@ -133,6 +140,7 @@ pub struct SemanticsNode {
     pub orientation: Option<Orientation>,
     pub multiselectable: bool,
     pub invalid: Option<InvalidState>,
+    pub sort_direction: Option<ColumnSortDirection>,
     pub required: bool,
     pub read_only: bool,
     pub placeholder: Option<String>,
@@ -179,6 +187,7 @@ impl SemanticsNode {
             orientation: None,
             multiselectable: false,
             invalid: None,
+            sort_direction: None,
             required: false,
             read_only: false,
             placeholder: None,
@@ -264,6 +273,11 @@ impl SemanticsNode {
 
     pub fn with_invalid(mut self, invalid: InvalidState) -> Self {
         self.invalid = Some(invalid);
+        self
+    }
+
+    pub fn with_sort_direction(mut self, direction: ColumnSortDirection) -> Self {
+        self.sort_direction = Some(direction);
         self
     }
 

@@ -392,6 +392,7 @@ impl GpuBlurState {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+            pass.set_viewport(0.0, 0.0, wf, hf, 0.0, 1.0);
             pass.set_scissor_rect(op.region.x, op.region.y, op.region.width, op.region.height);
             pass.set_pipeline(&self.composite_pipeline);
             pass.set_bind_group(0, bg_a_comp, &[]);

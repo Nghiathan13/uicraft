@@ -6,11 +6,11 @@
 use accesskit::{
     Action as AkAction, ActionData, ActionRequest, Invalid as AkInvalid, Live as AkLive,
     Node as AkNode, NodeId as AkNodeId, Orientation as AkOrientation, Rect as AkRect,
-    Role as AkRole, Toggled, TreeId, TreeInfo, TreeUpdate,
+    Role as AkRole, SortDirection as AkSortDirection, Toggled, TreeId, TreeInfo, TreeUpdate,
 };
 use uicraft_behaviors::{
-    CheckedState, InputEvent, InvalidState, LiveRegion, NodeId, Orientation, Role, SemanticAction,
-    SemanticsNode, SemanticsTree,
+    CheckedState, ColumnSortDirection, InputEvent, InvalidState, LiveRegion, NodeId, Orientation,
+    Role, SemanticAction, SemanticsNode, SemanticsTree,
 };
 
 fn to_ak_id(id: NodeId) -> AkNodeId {
@@ -154,6 +154,15 @@ fn build_ak_node(node: &SemanticsNode, scale: f64) -> AkNode {
         });
     }
 
+    if let Some(direction) = node.sort_direction {
+        let (native, description) = match direction {
+            ColumnSortDirection::Ascending => (AkSortDirection::Ascending, "Sorted ascending"),
+            ColumnSortDirection::Descending => (AkSortDirection::Descending, "Sorted descending"),
+        };
+        ak.set_sort_direction(native);
+        ak.set_description(description);
+    }
+
     if node.required {
         ak.set_required();
     }
@@ -214,6 +223,7 @@ fn build_ak_node(node: &SemanticsNode, scale: f64) -> AkNode {
     // === 4. Actions OS có thể gọi ngược lại vào phần tử ===
     if !node.disabled {
         match node.role {
+            Role::ColumnHeader | Role::RowHeader if !node.children.is_empty() => {}
             Role::Button
             | Role::Link
             | Role::CheckBox
@@ -230,7 +240,7 @@ fn build_ak_node(node: &SemanticsNode, scale: f64) -> AkNode {
                 ak.add_action(AkAction::Focus);
                 ak.add_action(AkAction::Click);
             }
-            Role::Slider | Role::SpinButton | Role::Splitter => {
+            Role::Slider | Role::SpinButton | Role::Splitter | Role::ScrollBar => {
                 ak.add_action(AkAction::Focus);
                 ak.add_action(AkAction::Increment);
                 ak.add_action(AkAction::Decrement);

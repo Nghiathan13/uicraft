@@ -15,8 +15,9 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 
 use uicraft_behaviors::{
-    DragBehavior, Effect, InputEvent, Key, NodeId, Point, PointerButton, Rect, Role, ScrollModel,
-    SelectionMode, SemanticsNode, Size, virtual_visible_range,
+    ColumnSortDirection, DragBehavior, Effect, InputEvent, Key, NodeId, Point, PointerButton,
+    PressBehavior, Rect, Role, ScrollModel, SelectionMode, SemanticAction, SemanticsNode, Size,
+    virtual_visible_range,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -114,6 +115,8 @@ pub struct DataGrid {
     total_rows: usize,
     row_height: f64,
     sort: Option<SortState>,
+    header_press: PressBehavior,
+    focused_header: Option<NodeId>,
     focused_cell: Option<DataGridCellCoord>,
     selection_mode: SelectionMode,
     selected_rows: BTreeSet<usize>,
@@ -148,6 +151,8 @@ impl DataGrid {
             total_rows,
             row_height,
             sort: None,
+            header_press: PressBehavior::new(),
+            focused_header: None,
             focused_cell,
             selection_mode,
             selected_rows: BTreeSet::new(),
@@ -177,6 +182,27 @@ impl DataGrid {
         &self.columns
     }
 
+    pub fn is_header_pressed(&self, id: NodeId) -> bool {
+        self.header_press.is_pressed(id)
+    }
+
+    pub fn cancel_header_press(&mut self) -> bool {
+        !self.header_press.cancel().is_empty()
+    }
+
+    pub const fn focused_header(&self) -> Option<NodeId> {
+        self.focused_header
+    }
+
+    /// Synchronize the focused sort control when focus moves within the host UI.
+    pub fn set_focused_header(&mut self, target: Option<NodeId>) {
+        let target = target.filter(|id| self.sortable_column(*id).is_some());
+        if self.focused_header != target {
+            self.focused_header = target;
+            self.cancel_header_press();
+        }
+    }
+
     pub const fn sort_state(&self) -> Option<SortState> {
         self.sort
     }
@@ -200,6 +226,33 @@ impl DataGrid {
         }
     }
 
+    pub fn max_scroll_y(&self) -> f64 {
+        self.scroll.max_scroll_y()
+    }
+
+    pub fn scroll_to_y(&mut self, offset: f64) -> Vec<Effect> {
+        if !offset.is_finite() {
+            return Vec::new();
+        }
+        self.scroll.scroll_to(self.scroll.offset_x(), offset)
+    }
+
+    /// Compute the scrollbar thumb from the grid's current body viewport and scroll offset.
+    pub fn vertical_thumb(&self, track_length: f64, min_thumb: f64) -> Option<(f64, f64)> {
+        self.scroll.vertical_thumb(track_length, min_thumb)
+    }
+
+    /// Apply a pointer delta governed by the same track and thumb dimensions used for painting.
+    pub fn drag_vertical_thumb(
+        &mut self,
+        delta: f64,
+        track_length: f64,
+        min_thumb: f64,
+    ) -> Vec<Effect> {
+        self.scroll
+            .drag_vertical_thumb(delta, track_length, min_thumb)
+    }
+
     /// Dải dòng đang hiển thị trong viewport tính bằng $O(1)$ — dùng cho ảo hóa 100k+ dòng!
     pub fn visible_row_range(&self, viewport_height: f64, overscan: usize) -> Range<usize> {
         virtual_visible_range(
@@ -215,21 +268,26 @@ impl DataGrid {
     pub fn set_total_rows(&mut self, total_rows: usize) {
         self.total_rows = total_rows;
         self.selected_rows.retain(|&r| r < total_rows);
-        if let Some(cell) = self.focused_cell.as_mut() {
-            if total_rows == 0 {
-                self.focused_cell = None;
-            } else {
-                cell.row = cell.row.min(total_rows - 1);
-            }
-        }
-        self.sync_scroll_content_size();
+        self.focused_cell = if total_rows == 0 || self.columns.is_empty() {
+            None
+        } else {
+            let cell = self
+                .focused_cell
+                .unwrap_or(DataGridCellCoord { row: 0, col: 0 });
+            Some(DataGridCellCoord {
+                row: cell.row.min(total_rows - 1),
+                ..cell
+            })
+        };
+        self.set_viewport(self.scroll.viewport());
     }
 
-    fn sync_scroll_content_size(&mut self) {
+    /// Update the body viewport after layout and clamp the scroll offset to fit it.
+    pub fn set_viewport(&mut self, viewport: Size) {
         let content_w: f64 = self.columns.iter().map(|c| c.width).sum();
         let content_h = self.total_rows as f64 * self.row_height;
         let _ = self.scroll.set_sizes(
-            self.scroll.viewport(),
+            viewport,
             Size {
                 width: content_w,
                 height: content_h,
@@ -260,6 +318,24 @@ impl DataGrid {
         vec![Effect::Activated(col.id), Effect::RequestRedraw]
     }
 
+    fn sortable_column(&self, id: NodeId) -> Option<usize> {
+        self.columns
+            .iter()
+            .position(|column| column.id == id && column.sortable)
+    }
+
+    fn finish_header_press(&mut self, effects: Vec<Effect>) -> Vec<Effect> {
+        let column = effects.iter().find_map(|effect| match effect {
+            Effect::Activated(id) => self.sortable_column(*id),
+            _ => None,
+        });
+        if let Some(index) = column {
+            self.toggle_sort(index)
+        } else {
+            effects
+        }
+    }
+
     /// Đổi độ rộng cột `col_idx` (tự kẹp trong `[min_width, max_width]`).
     pub fn resize_column(&mut self, col_idx: usize, new_width: f64) -> Vec<Effect> {
         let Some(col) = self.columns.get_mut(col_idx) else {
@@ -274,7 +350,7 @@ impl DataGrid {
         }
         let col_id = col.id;
         col.width = clamped;
-        self.sync_scroll_content_size();
+        self.set_viewport(self.scroll.viewport());
         vec![
             Effect::ValueChanged {
                 target: col_id,
@@ -355,6 +431,7 @@ impl DataGrid {
                 button: PointerButton::Primary,
                 target,
             } => {
+                let mut effects = Vec::new();
                 if let Some(tid) = *target {
                     // 1. Bắt đầu kéo resize cột?
                     if let Some((cidx, col)) = self
@@ -370,12 +447,18 @@ impl DataGrid {
                             *position,
                         );
                     }
-                    // 2. Bấm vào tiêu đề cột -> sort!
-                    if let Some(cidx) = self.columns.iter().position(|c| c.id == tid) {
-                        return self.toggle_sort(cidx);
+                    if self.sortable_column(tid).is_some() {
+                        self.set_focused_header(Some(tid));
+                        effects.push(Effect::SetFocus(tid));
+                        self.header_press.pointer_down_into(
+                            PointerButton::Primary,
+                            Some(tid),
+                            &mut effects,
+                        );
+                        return effects;
                     }
                 }
-                Vec::new()
+                self.header_press.pointer_down(PointerButton::Primary, None)
             }
             InputEvent::PointerMoved { position, .. } => {
                 if let Some((cidx, start_x, start_w)) = self.resizing_col
@@ -385,13 +468,43 @@ impl DataGrid {
                 }
                 Vec::new()
             }
-            InputEvent::PointerUp { button, .. } => {
+            InputEvent::PointerUp {
+                button: PointerButton::Primary,
+                target,
+                ..
+            } => {
                 if self.resizing_col.take().is_some() {
-                    return self.resize_drag.pointer_up(*button);
+                    return self.resize_drag.pointer_up(PointerButton::Primary);
                 }
-                Vec::new()
+                let effects = self
+                    .header_press
+                    .pointer_up(PointerButton::Primary, *target);
+                self.finish_header_press(effects)
             }
-            InputEvent::KeyDown { key, modifiers, .. } => {
+            InputEvent::KeyDown {
+                key: Key::Escape, ..
+            } => self.header_press.cancel(),
+            InputEvent::KeyDown {
+                key: Key::Enter,
+                repeat: false,
+                ..
+            } => self
+                .focused_header
+                .and_then(|id| self.sortable_column(id))
+                .map_or_else(Vec::new, |index| self.toggle_sort(index)),
+            InputEvent::KeyDown {
+                key: Key::Space,
+                repeat,
+                ..
+            } if self.focused_header.is_some() => {
+                self.header_press
+                    .key_down(&Key::Space, *repeat, self.focused_header)
+            }
+            InputEvent::KeyUp { key: Key::Space } => {
+                let effects = self.header_press.key_up(&Key::Space);
+                self.finish_header_press(effects)
+            }
+            InputEvent::KeyDown { key, modifiers, .. } if self.focused_header.is_none() => {
                 let Some(cur) = self.focused_cell else {
                     return Vec::new();
                 };
@@ -427,12 +540,50 @@ impl DataGrid {
                     _ => Vec::new(),
                 }
             }
+            InputEvent::SemanticAction { target, action } => {
+                let Some(index) = self.sortable_column(*target) else {
+                    return Vec::new();
+                };
+                match action {
+                    SemanticAction::Click => self.toggle_sort(index),
+                    SemanticAction::Focus => {
+                        self.set_focused_header(Some(*target));
+                        vec![Effect::SetFocus(*target), Effect::RequestRedraw]
+                    }
+                    _ => Vec::new(),
+                }
+            }
             InputEvent::WindowFocused(false) => {
                 self.resizing_col = None;
-                self.resize_drag.cancel()
+                let mut effects = self.resize_drag.cancel();
+                if self.cancel_header_press() {
+                    effects.push(Effect::RequestRedraw);
+                }
+                effects
             }
             _ => Vec::new(),
         }
+    }
+
+    /// Semantics for a column header, including the current sort direction.
+    pub fn column_header_semantics(&self, index: usize) -> Option<SemanticsNode> {
+        let column = self.columns.get(index)?;
+        let header = SemanticsNode::new(column.id, Role::ColumnHeader, column.label.clone())
+            .with_pos_in_set(index + 1)
+            .with_set_size(self.columns.len());
+        let direction = self
+            .sort
+            .filter(|state| state.column_index == index)
+            .map(|state| state.direction);
+        Some(match direction {
+            Some(SortDirection::Ascending) => header
+                .with_sort_direction(ColumnSortDirection::Ascending)
+                .with_value_text("ascending"),
+            Some(SortDirection::Descending) => header
+                .with_sort_direction(ColumnSortDirection::Descending)
+                .with_value_text("descending"),
+            _ => header,
+        })
     }
 
     /// Xuất `SemanticsNode` chuẩn WAI-ARIA 1.2 chỉ cho **Header + dải dòng đang hiển thị** (ảo hóa $O(1)$!).
@@ -470,18 +621,7 @@ impl DataGrid {
             SemanticsNode::new(self.header_row_id, Role::GridRow, "Header")
                 .with_children(self.columns.iter().map(|c| c.id)),
         );
-        for (cidx, col) in self.columns.iter().enumerate() {
-            let mut hdr = SemanticsNode::new(col.id, Role::ColumnHeader, col.label.clone())
-                .with_pos_in_set(cidx + 1)
-                .with_set_size(col_count);
-            if let Some(s) = self.sort
-                && s.column_index == cidx
-                && let Some(dir_txt) = s.direction.aria_label()
-            {
-                hdr = hdr.with_value_text(dir_txt);
-            }
-            nodes.push(hdr);
-        }
+        nodes.extend((0..col_count).filter_map(|index| self.column_header_semantics(index)));
 
         // Các dòng đang hiển thị (1-based `aria-posinset` trên tổng `total_rows`!)
         for r in visible {

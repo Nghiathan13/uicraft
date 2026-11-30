@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.1.0] - 2026-11-29
 
+### Fixed
+- Stabilized table text and wrapping during native window resize.
+- Improved CPU and GPU damage tracking for resized clip regions, opaque layers, and subpixel text.
+- Added sortable table headers, clearer drag and focus states, and keyboard traversal fixes for tabs and sidebars.
+
 ### Added
 - **Wave 10 — Standardized Layer 4 Component Registry (75 Components, Phases 10.1–10.4 + Daily-Driver Expansion):**
   - Standardized `registry/tokens.rs` and all 3 TOML themes (`geist-dark`, `geist-light`, `high-contrast`) to the unified neutral desktop control standard (`h=32`, `font=12`, `lh=16`, `pad=8x12`, `r=8`, `icon=16`, `gap=8`, `border-box`) with progressive `Default -> Hover -> Pressed (surface_active) -> FocusVisible -> Disabled` states and zero forced variant enums or hardcoded RGB colors.

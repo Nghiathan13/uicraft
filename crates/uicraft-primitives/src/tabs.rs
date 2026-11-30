@@ -72,16 +72,33 @@ impl Tabs {
         self.tab_ids.contains(&id)
     }
 
+    /// Tab IDs in declaration order for owners that manage sequential focus.
+    pub fn tab_ids(&self) -> &[NodeId] {
+        &self.tab_ids
+    }
+
     pub fn orientation(&self) -> Orientation {
         self.orientation
     }
 
     pub fn set_focused(&mut self, id: Option<NodeId>) -> Vec<Effect> {
-        self.focus.set_focused(id)
+        let mut effects = self.focus.set_focused(id);
+        if !effects.is_empty() {
+            self.press.cancel_into(&mut effects);
+        }
+        effects
     }
 
     pub fn select(&mut self, id: NodeId) -> Vec<Effect> {
+        if !self.contains(id) {
+            return Vec::new();
+        }
         self.selection.select(id)
+    }
+
+    /// Clear selection while a view outside this tab list is active.
+    pub fn clear_selection(&mut self) -> Vec<Effect> {
+        self.selection.clear()
     }
 
     pub fn focused(&self) -> Option<NodeId> {
@@ -126,7 +143,11 @@ impl Tabs {
                 self.select_if_activated(&mut effects);
                 effects
             }
-            InputEvent::KeyDown { key, repeat, .. } => {
+            InputEvent::KeyDown {
+                key,
+                repeat,
+                modifiers,
+            } => {
                 let is_nav_key = match self.orientation {
                     Orientation::Horizontal => {
                         matches!(key, Key::ArrowLeft | Key::ArrowRight | Key::Home | Key::End)
@@ -150,15 +171,25 @@ impl Tabs {
                 }
                 match key {
                     Key::Tab => {
-                        // Khi chưa focus tab nào, nhấn Tab sẽ đưa focus vào đúng tab đang được chọn.
                         if self.focus.focused().is_none() {
-                            self.focus.set_focused(self.selection.first_selected())
+                            let entry = self.selected().or_else(|| {
+                                if modifiers.shift {
+                                    self.tab_ids.last().copied()
+                                } else {
+                                    self.tab_ids.first().copied()
+                                }
+                            });
+                            self.set_focused(entry)
                         } else {
-                            let step = match self.orientation {
-                                Orientation::Horizontal => Key::ArrowRight,
-                                Orientation::Vertical => Key::ArrowDown,
+                            let step = match (self.orientation, modifiers.shift) {
+                                (Orientation::Horizontal, false) => Key::ArrowRight,
+                                (Orientation::Horizontal, true) => Key::ArrowLeft,
+                                (Orientation::Vertical, false) => Key::ArrowDown,
+                                (Orientation::Vertical, true) => Key::ArrowUp,
                             };
-                            self.focus.handle_key_down(&step)
+                            let mut effects = self.press.cancel();
+                            self.focus.handle_key_down_into(&step, &mut effects);
+                            effects
                         }
                     }
                     Key::Escape => {
@@ -200,6 +231,72 @@ impl Tabs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn external_view_can_clear_selection_and_keep_the_tab_list_keyboard_accessible() {
+        let first = NodeId(10);
+        let second = NodeId(11);
+        let mut tabs = Tabs::vertical([first, second], TabsActivationMode::Automatic);
+        assert!(
+            tabs.clear_selection()
+                .contains(&Effect::SelectionChanged(Vec::new()))
+        );
+        assert!(tabs.select(NodeId(99)).is_empty());
+        assert_eq!(tabs.selected(), None);
+        let key = |key| InputEvent::KeyDown {
+            key,
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        assert!(
+            tabs.handle_event(&key(Key::Tab))
+                .contains(&Effect::SetFocus(first))
+        );
+        assert_eq!(tabs.selected(), None);
+        assert!(
+            tabs.handle_event(&key(Key::ArrowDown))
+                .contains(&Effect::SelectionChanged(vec![second]))
+        );
+    }
+
+    #[test]
+    fn reverse_tab_traversal_and_external_focus_move_keep_selection_separate() {
+        let [first, middle, last] = [NodeId(1), NodeId(2), NodeId(3)];
+        let mut tabs = Tabs::horizontal([first, middle, last], TabsActivationMode::Automatic);
+        assert_eq!(tabs.tab_ids(), &[first, middle, last]);
+        tabs.clear_selection();
+        let shift_tab = InputEvent::KeyDown {
+            key: Key::Tab,
+            repeat: false,
+            modifiers: uicraft_behaviors::Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+        };
+        assert!(
+            tabs.handle_event(&shift_tab)
+                .contains(&Effect::SetFocus(last))
+        );
+        assert!(
+            tabs.handle_event(&shift_tab)
+                .contains(&Effect::SetFocus(middle))
+        );
+        assert_eq!(tabs.selected(), None);
+
+        tabs.handle_event(&InputEvent::KeyDown {
+            key: Key::Space,
+            repeat: false,
+            modifiers: Default::default(),
+        });
+        assert!(tabs.is_pressed(middle));
+        tabs.set_focused(Some(first));
+        assert!(!tabs.is_pressed(middle));
+        assert!(
+            tabs.handle_event(&InputEvent::KeyUp { key: Key::Space })
+                .is_empty()
+        );
+        assert_eq!(tabs.selected(), None);
+    }
 
     #[test]
     fn manual_tabs_separates_focus_from_selection() {

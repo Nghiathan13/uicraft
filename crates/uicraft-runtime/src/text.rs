@@ -272,6 +272,7 @@ pub struct ShapedLayout {
     pub(crate) default_line_height: f32,
     pub(crate) lines: Vec<VisualLineLayout>,
     pub(crate) clusters: Vec<GlyphCluster>,
+    ink_bounds: std::sync::OnceLock<Option<[f32; 4]>>,
 }
 
 /// Phân loại nội dung bitmap của 1 glyph đã rasterize.
@@ -1209,6 +1210,89 @@ impl TextEngine {
     ) -> &ShapedLayout {
         let (hash, idx) = self.ensure_rich_layout(rect, runs, align, overflow, scale);
         self.layout_cache.get_layout(hash, idx)
+    }
+
+    /// Physical bounds of the painted glyphs and decorations. A layout's
+    /// logical box can be shorter than the text that is actually painted.
+    pub(crate) fn command_ink_bounds(
+        &mut self,
+        cmd: &crate::DrawCmd,
+        scale: f32,
+    ) -> Option<[f32; 4]> {
+        let (rect, (hash, index)) = match cmd {
+            crate::DrawCmd::DrawText {
+                rect,
+                text,
+                style,
+                align,
+            } if rect.width > 0.0 && rect.height > 0.0 && !text.is_empty() => (
+                *rect,
+                self.ensure_single_layout(*rect, text, *style, *align, scale),
+            ),
+            crate::DrawCmd::DrawRichText {
+                rect,
+                runs,
+                align,
+                overflow,
+            } if rect.width > 0.0 && rect.height > 0.0 && !runs.is_empty() => (
+                *rect,
+                self.ensure_rich_layout(*rect, runs, *align, *overflow, scale),
+            ),
+            _ => return None,
+        };
+        let layout = self.layout_cache.get_layout(hash, index);
+        let bounds = (*layout.ink_bounds.get_or_init(|| {
+            let mut bounds: Option<[f32; 4]> = None;
+            let mut include = |x: f32, y: f32, w: f32, h: f32| {
+                let ink = [x, y, x + w, y + h];
+                bounds = Some(match bounds {
+                    Some([x0, y0, x1, y1]) => [
+                        x0.min(ink[0]),
+                        y0.min(ink[1]),
+                        x1.max(ink[2]),
+                        y1.max(ink[3]),
+                    ],
+                    None => ink,
+                });
+            };
+            for rect in layout.backgrounds.iter().chain(&layout.decorations) {
+                include(rect.rel_x, rect.rel_y, rect.width, rect.height);
+            }
+            let font_system = self.font_system.get_or_insert_with(FontSystem::new);
+            for glyph in &layout.glyphs {
+                let Some(image) = self
+                    .swash_cache
+                    .get_image(font_system, glyph.cache_key)
+                    .as_ref()
+                else {
+                    continue;
+                };
+                let mut placement = image.placement;
+                if placement.width == 0 || placement.height == 0 {
+                    continue;
+                }
+                if glyph.subpixel != SubpixelMode::None && image.content == SwashContent::Mask {
+                    let mut key = glyph.cache_key;
+                    key.x_bin = SubpixelBin::Zero;
+                    if let Some(center) = self.swash_cache.get_image(font_system, key).as_ref() {
+                        placement = center.placement;
+                    }
+                    // Same one-pixel expansion as rasterize_subpixel_lcd.
+                    placement.left -= 1;
+                    placement.width += 2;
+                }
+                include(
+                    (glyph.rel_x + placement.left) as f32,
+                    (glyph.rel_y - placement.top) as f32,
+                    placement.width as f32,
+                    placement.height as f32,
+                );
+            }
+            bounds
+        }))?;
+        let x = (rect.x as f32 * scale).round();
+        let y = (rect.y as f32 * scale).round();
+        Some([bounds[0] + x, bounds[1] + y, bounds[2] + x, bounds[3] + y])
     }
 
     /// Trích xuất bitmap của 1 glyph theo chế độ khử răng cưa chuẩn (`SubpixelMode::None`).

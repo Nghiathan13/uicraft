@@ -2,7 +2,6 @@
 name = "uicraft-primitives"
 description = "57 unstyled headless UI primitives implementing 29/29 WAI-ARIA APG patterns plus Reka/Ark/React Aria/Zag.js/Vaul/Sonner controls and CodeEditor with 100% auto-semantics."
 readme = "README.md"
-# Closed-source while finalizing the core base; remove or flip to `true` when open-sourcing to crates.io.
 publish = false
 edition.workspace = true
 version.workspace = true

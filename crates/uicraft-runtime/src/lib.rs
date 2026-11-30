@@ -46,7 +46,7 @@ use uicraft_behaviors::{
     PointerButton, Rect, SemanticsTree, Size, TimerId, Timestamp, UserPreferences,
 };
 use winit::application::ApplicationHandler;
-use winit::dpi::{LogicalPosition, LogicalSize};
+use winit::dpi::{LogicalPosition, LogicalSize, PhysicalSize};
 use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key as WinitKey, NamedKey};
@@ -648,6 +648,7 @@ pub trait App {
 
 #[cfg(feature = "software")]
 struct SoftwareWindowBackend {
+    window: Arc<Window>,
     _context: softbuffer::Context<Arc<Window>>,
     surface: softbuffer::Surface<Arc<Window>, Arc<Window>>,
     renderer: SoftwareRenderer,
@@ -659,11 +660,12 @@ impl SoftwareWindowBackend {
         let size = window.inner_size();
         let context = softbuffer::Context::new(window.clone())
             .map_err(|e| format!("softbuffer Context: {e}"))?;
-        let surface = softbuffer::Surface::new(&context, window)
+        let surface = softbuffer::Surface::new(&context, window.clone())
             .map_err(|e| format!("softbuffer Surface: {e}"))?;
         let renderer = SoftwareRenderer::new(size.width.max(1), size.height.max(1))
             .ok_or_else(|| "Pixmap::new thất bại".to_string())?;
         Ok(Self {
+            window,
             _context: context,
             surface,
             renderer,
@@ -678,29 +680,40 @@ impl SoftwareWindowBackend {
         scene: &Scene,
         damage: &DamageReport,
         text_engine: &mut TextEngine,
-    ) {
-        if damage.is_none() {
-            return;
-        }
+    ) -> bool {
         let (Some(nw), Some(nh)) = (
             std::num::NonZeroU32::new(width),
             std::num::NonZeroU32::new(height),
         ) else {
-            return;
+            return false;
         };
-        self.renderer.resize(width, height);
+        let resized =
+            self.renderer.pixmap().width() != width || self.renderer.pixmap().height() != height;
+        if !self
+            .renderer
+            .resize_pixels(width, height, !damage.is_full())
+        {
+            return false;
+        }
         self.renderer
             .render_scene_damaged(scene, damage, text_engine, scale);
 
         if let Err(err) = self.surface.resize(nw, nh) {
             eprintln!("Không thể resize softbuffer surface: {err}");
-            return;
+            return false;
         }
         let Ok(mut buffer) = self.surface.buffer_mut() else {
-            return;
+            return false;
         };
-        self.renderer.copy_damage_to_softbuffer(&mut buffer, damage);
-        let present_res = match damage {
+        let copy_damage = if resized || buffer.age() != 1 {
+            &DamageReport::Full
+        } else {
+            damage
+        };
+        self.renderer
+            .copy_damage_to_softbuffer(&mut buffer, copy_damage);
+        self.window.pre_present_notify();
+        let present_res = match copy_damage {
             DamageReport::Partial(rects) => {
                 let sb_rects: Vec<softbuffer::Rect> = rects
                     .iter()
@@ -723,7 +736,9 @@ impl SoftwareWindowBackend {
         };
         if let Err(err) = present_res {
             eprintln!("Không thể present softbuffer frame: {err}");
+            return false;
         }
+        true
     }
 }
 
@@ -776,6 +791,15 @@ impl WindowRenderer {
         }
     }
 
+    fn preserves_pixels_on_resize(&self) -> bool {
+        match self {
+            #[cfg(feature = "gpu")]
+            Self::Gpu(renderer) => renderer.preserves_pixels_on_resize(),
+            #[cfg(feature = "software")]
+            Self::Software(_) => true,
+        }
+    }
+
     fn render_damaged(
         &mut self,
         width: u32,
@@ -788,17 +812,22 @@ impl WindowRenderer {
         match self {
             #[cfg(feature = "gpu")]
             Self::Gpu(gpu) => {
-                gpu.resize(width, height);
-                if let Err(err) = gpu.render_scene_damaged(scale, scene, damage, text_engine) {
-                    eprintln!("[uicraft-runtime] GPU render frame warning: {err}");
-                    return false;
+                let damage = if gpu.resize(width, height) {
+                    &DamageReport::Full
+                } else {
+                    damage
+                };
+                match gpu.render_scene_damaged(scale, scene, damage, text_engine) {
+                    Ok(presented) => presented,
+                    Err(err) => {
+                        eprintln!("[uicraft-runtime] GPU render frame warning: {err}");
+                        false
+                    }
                 }
-                true
             }
             #[cfg(feature = "software")]
             Self::Software(sw) => {
-                sw.render_scene_damaged(width, height, scale, scene, damage, text_engine);
-                true
+                sw.render_scene_damaged(width, height, scale, scene, damage, text_engine)
             }
         }
     }
@@ -812,6 +841,7 @@ struct WindowHost {
     a11y: AccessKitAdapter,
     scene: Scene,
     damage: DamageTracker,
+    presented_size: Option<PhysicalSize<u32>>,
     cx: RuntimeCx,
     modifiers: Modifiers,
     cursor: Point,
@@ -949,6 +979,7 @@ impl<A: App> RuntimeHost<A> {
                 a11y,
                 scene: Scene::new(),
                 damage: DamageTracker::new(),
+                presented_size: None,
                 cx,
                 modifiers: Modifiers::default(),
                 cursor: Point::default(),
@@ -1091,14 +1122,29 @@ impl<A: App> RuntimeHost<A> {
         event_loop: Option<&ActiveEventLoop>,
     ) -> bool {
         let now = Timestamp(self.started_at.elapsed().as_millis() as u64);
-        {
+        let released_at = {
             let Some(host) = self.windows.get_mut(&id) else {
                 return false;
             };
+            let was_captured = host.cx.is_pointer_captured();
+            if matches!(event, InputEvent::WindowFocused(false)) {
+                host.cx.captured_pointer = None;
+            }
             host.cx.now = now;
             self.app.on_window_event(id, event, &mut host.cx);
+            (was_captured && !host.cx.is_pointer_captured()).then_some(host.cursor)
+        };
+        if let Some(position) = released_at {
+            let hovered = self.app.hit_test_window(id, position);
+            if let Some(host) = self.windows.get_mut(&id) {
+                host.cx.hovered = hovered;
+            }
         }
-        self.flush_host_commands(id, event_loop)
+        let cursor_overridden = self.flush_host_commands(id, event_loop);
+        if released_at.is_some() && !cursor_overridden {
+            self.update_cursor_icon(id);
+        }
+        cursor_overridden
     }
 
     fn update_cursor_icon(&mut self, id: WindowId) {
@@ -1147,19 +1193,30 @@ impl<A: App> RuntimeHost<A> {
                 self.app.paint_window(id, &mut paint_cx);
             }
 
-            let report =
+            let report = if host.renderer.preserves_pixels_on_resize() {
+                host.damage.diff_and_commit_preserving_resize(
+                    &host.scene,
+                    physical.width,
+                    physical.height,
+                    scale,
+                    &mut self.text_engine,
+                )
+            } else {
                 host.damage
-                    .diff_and_commit(&host.scene, physical.width, physical.height, scale);
-            if !report.is_none() {
-                painted = true;
-                if !host.renderer.render_damaged(
+                    .diff_and_commit(&host.scene, physical.width, physical.height, scale)
+            };
+            if !report.is_none() || host.presented_size != Some(physical) {
+                painted = host.renderer.render_damaged(
                     physical.width,
                     physical.height,
                     scale,
                     &host.scene,
                     &report,
                     &mut self.text_engine,
-                ) {
+                );
+                if painted {
+                    host.presented_size = Some(physical);
+                } else {
                     host.damage.invalidate_all();
                 }
             }
@@ -1253,7 +1310,6 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
                     height: logical.height,
                 };
                 if let Some(host) = self.windows.get_mut(&ui_id) {
-                    host.damage.invalidate_all();
                     host.cx.viewport = size;
                     host.window.request_redraw();
                 }
@@ -1301,9 +1357,6 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
             WindowEvent::Focused(focused) => {
                 if let Some(host) = self.windows.get_mut(&ui_id) {
                     host.cx.window_focused = focused;
-                    if !focused {
-                        host.cx.captured_pointer = None;
-                    }
                     host.window.request_redraw();
                 }
                 self.dispatch(ui_id, InputEvent::WindowFocused(focused), Some(event_loop));
