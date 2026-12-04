@@ -23,4 +23,4 @@ doc = false
 [dependencies]
 
 [dev-dependencies]
-uicraft-runtime = { workspace = true, default-features = false, features = ["software"] }
+uicraft-runtime = { path = "../uicraft-runtime", default-features = false, features = ["software"] }

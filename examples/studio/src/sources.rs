@@ -84,7 +84,12 @@ pub fn recipe(component: RegistryComponent) -> &'static str {
     }
 
     let body = if source.starts_with("//!") {
-        source.split_once("\n\n").map_or(source, |(_, body)| body)
+        let header_len = source
+            .split_inclusive('\n')
+            .take_while(|line| line.starts_with("//!"))
+            .map(str::len)
+            .sum();
+        source[header_len..].trim_start_matches(['\r', '\n'])
     } else {
         source
     };

@@ -22581,6 +22581,7 @@ mod tests {
             },
         );
         harness.click_node(NodeId(ID_TAB_BASE + 2));
+        let usage = sources::usage(RegistryComponent::Button).replace("\r\n", "\n");
         assert_eq!(
             harness
                 .app()
@@ -22589,7 +22590,7 @@ mod tests {
                 .unwrap()
                 .text_full()
                 .trim_end(),
-            sources::usage(RegistryComponent::Button).trim_end(),
+            usage.trim_end(),
         );
         assert!(painted_code_contains(
             &mut harness,
@@ -24738,8 +24739,23 @@ mod tests {
 
     #[test]
     fn textarea_autoscrolls_when_content_exceeds_the_visible_height() {
+        use uicraft_behaviors::PlatformProfile;
+
+        for platform in [PlatformProfile::MacOs, PlatformProfile::WindowsLinux] {
+            assert_textarea_autoscrolls(platform);
+        }
+    }
+
+    fn assert_textarea_autoscrolls(platform: uicraft_behaviors::PlatformProfile) {
+        let mut app = StudioApp::new();
+        [app.preview.text_area, app.preview.disabled_text_area] = textarea_usage::create_text_areas(
+            ID_TEXT_AREA,
+            ID_TEXT_AREA_DISABLED,
+            platform,
+            TIMER_TEXTAREA_CARET,
+        );
         let mut harness = TestHarness::new(
-            StudioApp::new(),
+            app,
             Size {
                 width: 1180.0,
                 height: 760.0,
@@ -24758,13 +24774,22 @@ mod tests {
             .collect::<String>();
         harness.semantic_action(ID_TEXT_AREA, SemanticAction::SetText(long));
         harness.click_node(ID_TEXT_AREA);
+        let is_macos = platform == uicraft_behaviors::PlatformProfile::MacOs;
         harness.press_key_with(
             Key::End,
             uicraft_behaviors::Modifiers {
-                ctrl: true,
+                ctrl: !is_macos,
+                meta: is_macos,
                 ..Default::default()
             },
         );
+        let area = &harness.app().preview.text_area;
+        assert_eq!(
+            area.cursor(),
+            area.text().len(),
+            "{platform:?}: document end"
+        );
+
         // Prepare text parts (layout_window_with_text) mới cập nhật scroll offset.
         let viewport = Size {
             width: 1180.0,
@@ -24833,6 +24858,7 @@ mod tests {
             thumb_before.y,
             thumb_after.y
         );
+        assert!(audit_semantics_tree(&harness.semantics().unwrap()).is_empty());
     }
 
     #[test]
