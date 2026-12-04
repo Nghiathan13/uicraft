@@ -51,7 +51,7 @@ use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalSize};
 use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
-use winit::keyboard::{Key as WinitKey, NamedKey};
+use winit::keyboard::{Key as WinitKey, NamedKey, NativeKey};
 use winit::window::{
     CursorIcon as WinitCursorIcon, Theme, Window, WindowId as WinitWindowId, WindowLevel,
 };
@@ -1541,6 +1541,12 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
             },
 
             WindowEvent::KeyboardInput { event, .. } => {
+                if let Some(commit) =
+                    unicode_packet_commit(&event.logical_key, event.state, event.text.as_deref())
+                {
+                    self.dispatch(ui_id, commit, Some(event_loop));
+                    return;
+                }
                 let key = translate_key(&event.logical_key);
                 let modifiers = match self.windows.get(&ui_id) {
                     Some(host) => host.cx.modifiers,
@@ -1668,6 +1674,23 @@ fn to_winit_cursor(icon: UiCursorIcon) -> WinitCursorIcon {
     }
 }
 
+fn unicode_packet_commit(
+    key: &WinitKey,
+    state: ElementState,
+    text: Option<&str>,
+) -> Option<InputEvent> {
+    const VK_PACKET: u16 = 0xe7;
+    // On Windows, injected Unicode arrives as text on an unidentified VK_PACKET key.
+    match (key, state, text) {
+        (
+            WinitKey::Unidentified(NativeKey::Windows(VK_PACKET)),
+            ElementState::Pressed,
+            Some(text),
+        ) if !text.is_empty() => Some(InputEvent::ImeCommit(text.to_owned())),
+        _ => None,
+    }
+}
+
 fn translate_key(key: &WinitKey) -> Key {
     match key {
         WinitKey::Named(NamedKey::ArrowLeft) => Key::ArrowLeft,
@@ -1718,6 +1741,20 @@ pub fn run_with_renderer<A: App + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unicode_packets_commit_text_on_key_down() {
+        let packet = WinitKey::Unidentified(NativeKey::Windows(0xe7));
+        assert!(matches!(
+            unicode_packet_commit(&packet, ElementState::Pressed, Some("â")),
+            Some(InputEvent::ImeCommit(text)) if text == "â"
+        ));
+        assert!(unicode_packet_commit(&packet, ElementState::Released, Some("â")).is_none());
+        assert!(unicode_packet_commit(&packet, ElementState::Pressed, None).is_none());
+        assert!(unicode_packet_commit(&packet, ElementState::Pressed, Some("")).is_none());
+        let ordinary_key = WinitKey::Character("a".into());
+        assert!(unicode_packet_commit(&ordinary_key, ElementState::Pressed, Some("a")).is_none());
+    }
 
     #[test]
     fn runtime_cx_applies_pointer_timer_and_redraw_effects() {
