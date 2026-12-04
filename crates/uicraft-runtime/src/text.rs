@@ -11,6 +11,8 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ops::Range;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use cosmic_text::{
     Align as CosmicAlign, Attrs, Buffer, CacheKey, Ellipsize, EllipsizeHeightLimit, Family,
@@ -20,6 +22,8 @@ use cosmic_text::{
 use uicraft_behaviors::{Point, Rect};
 
 use crate::scene::{Color, TextAlign};
+#[cfg(feature = "software")]
+use crate::software::TextClip;
 use crate::text_metrics::{
     CachedLine, DEFAULT_MAX_CACHED_LINES, GlyphCluster, LineKeyMeta, LineLayoutCache, LineMetrics,
     TextMetrics, VisualLineLayout, split_runs_by_newline,
@@ -27,6 +31,59 @@ use crate::text_metrics::{
 
 const DEFAULT_MAX_CACHED_LAYOUTS: usize = 1024;
 const MAX_SUBPIXEL_CACHE_ENTRIES: usize = 2048;
+static NEXT_FONT_GENERATION: AtomicU64 = AtomicU64::new(1);
+
+fn default_font_system() -> FontSystem {
+    const DEFAULT_SANS: &str = "UICraft Default Sans";
+    // Inter 4.1 ships with the SIL Open Font License in assets/inter/LICENSE.txt.
+    const DEFAULT_FACES: &[&[u8]] = &[
+        include_bytes!("../assets/inter/InterVariable.ttf"),
+        include_bytes!("../assets/inter/InterVariable-Italic.ttf"),
+    ];
+
+    let mut fonts = FontSystem::new();
+    let db = fonts.db_mut();
+    for &bytes in DEFAULT_FACES {
+        for id in db.load_font_source(fontdb::Source::Binary(Arc::new(bytes))) {
+            // Use a private alias so another installed face cannot shadow the
+            // embedded variable faces when resolving the generic SansSerif.
+            let Some(mut face) = db.face(id).cloned() else {
+                continue;
+            };
+            face.families
+                .push((DEFAULT_SANS.into(), fontdb::Language::English_UnitedStates));
+            db.remove_face(id);
+            db.push_face_info(face);
+        }
+    }
+    db.set_sans_serif_family(DEFAULT_SANS);
+    fonts
+}
+
+/// Measure the available physical space independently of the box's position.
+pub(crate) fn text_extent_px(length: f64, scale: f32) -> f32 {
+    (length as f32 * scale.max(0.01)).round().max(1.0)
+}
+
+/// Keep the horizontal alignment anchor on Swash's quarter-pixel grid and
+/// the vertical baseline on the device-pixel grid.
+pub(crate) fn text_origin_px(rect: Rect, align: TextAlign, scale: f32) -> [f32; 2] {
+    let pixels = f64::from(scale.max(0.01));
+    let x = match align {
+        TextAlign::Left | TextAlign::Justify => rect.x * pixels,
+        TextAlign::Center => {
+            let center = (rect.x + rect.width * 0.5) * pixels;
+            center - f64::from(text_extent_px(rect.width, scale)) * 0.5
+        }
+        TextAlign::Right => {
+            (rect.x + rect.width) * pixels - f64::from(text_extent_px(rect.width, scale))
+        }
+    };
+    [
+        (x * 4.0).round() as f32 * 0.25,
+        (rect.y * pixels).round() as f32,
+    ]
+}
 
 /// Họ phông chữ (nhẹ, `Copy`, không cấp phát heap).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -167,6 +224,13 @@ impl TextStyle {
         self
     }
 
+    pub(crate) fn line_height_multiplier(self, align: TextAlign) -> f32 {
+        self.line_height.unwrap_or(match align {
+            TextAlign::Center => 1.25,
+            TextAlign::Left | TextAlign::Right | TextAlign::Justify => 1.45,
+        })
+    }
+
     pub const fn overflow(mut self, overflow: TextOverflow) -> Self {
         self.overflow = overflow;
         self
@@ -259,6 +323,20 @@ pub struct PositionedGlyph {
     pub subpixel: SubpixelMode,
 }
 
+impl PositionedGlyph {
+    /// Add the fractional phase of the box origin to the phase from shaping.
+    /// The bitmap itself is still placed at an integer device-pixel address.
+    pub(crate) fn with_x_phase(mut self, phase: SubpixelBin) -> Self {
+        if phase != SubpixelBin::Zero {
+            let (carry, x_bin) =
+                SubpixelBin::new(self.cache_key.x_bin.as_float() + phase.as_float());
+            self.rel_x += carry;
+            self.cache_key.x_bin = x_bin;
+        }
+        self
+    }
+}
+
 /// Kết quả định hình trọn vẹn của 1 đoạn văn (Single-style hoặc Rich Text), lưu trong LRU Cache.
 /// Chứa cả dữ liệu vẽ (`backgrounds`, `glyphs`, `decorations`) lẫn hình học chính xác cho
 /// `measure_text`, `line_metrics`, `index_for_point`, `caret_rect_for_index` và `selection_rects`.
@@ -270,9 +348,10 @@ pub struct ShapedLayout {
     pub(crate) width: f32,
     pub(crate) height: f32,
     pub(crate) default_line_height: f32,
+    pub(crate) align: TextAlign,
     pub(crate) lines: Vec<VisualLineLayout>,
     pub(crate) clusters: Vec<GlyphCluster>,
-    ink_bounds: std::sync::OnceLock<Option<[f32; 4]>>,
+    ink_bounds: [std::sync::OnceLock<Option<[f32; 4]>>; 4],
 }
 
 /// Phân loại nội dung bitmap của 1 glyph đã rasterize.
@@ -301,15 +380,15 @@ pub struct GlyphBitmap {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RunKeyMeta {
     text: String,
-    size_tenths: u32,
+    size_bits: u32,
     weight: u16,
     rgb: (u8, u8, u8),
     family: FontFamily,
     italic: bool,
     underline: bool,
     strikethrough: bool,
-    letter_spacing_thousandths: i32,
-    line_height_hundredths: u32,
+    letter_spacing_bits: u32,
+    line_height_bits: Option<u32>,
     subpixel: SubpixelMode,
     background: Option<Color>,
 }
@@ -318,17 +397,15 @@ impl RunKeyMeta {
     pub(crate) fn from_parts(text: &str, style: TextStyle, background: Option<Color>) -> Self {
         Self {
             text: text.to_string(),
-            size_tenths: (style.size * 10.0).round().max(1.0) as u32,
+            size_bits: style.size.to_bits(),
             weight: style.effective_weight(),
             rgb: style.rgb,
             family: style.family,
             italic: style.italic,
             underline: style.underline,
             strikethrough: style.strikethrough,
-            letter_spacing_thousandths: (style.letter_spacing * 1000.0).round() as i32,
-            line_height_hundredths: style
-                .line_height
-                .map_or(0, |lh| (lh * 100.0).round().max(1.0) as u32),
+            letter_spacing_bits: style.letter_spacing.to_bits(),
+            line_height_bits: style.line_height.map(f32::to_bits),
             subpixel: style.subpixel,
             background,
         }
@@ -340,18 +417,15 @@ impl RunKeyMeta {
         style: TextStyle,
         background: Option<Color>,
     ) -> bool {
-        self.size_tenths == (style.size * 10.0).round().max(1.0) as u32
+        self.size_bits == style.size.to_bits()
             && self.weight == style.effective_weight()
             && self.rgb == style.rgb
             && self.family == style.family
             && self.italic == style.italic
             && self.underline == style.underline
             && self.strikethrough == style.strikethrough
-            && self.letter_spacing_thousandths == (style.letter_spacing * 1000.0).round() as i32
-            && self.line_height_hundredths
-                == style
-                    .line_height
-                    .map_or(0, |lh| (lh * 100.0).round().max(1.0) as u32)
+            && self.letter_spacing_bits == style.letter_spacing.to_bits()
+            && self.line_height_bits == style.line_height.map(f32::to_bits)
             && self.subpixel == style.subpixel
             && self.background == background
             && self.text == text
@@ -364,7 +438,7 @@ struct LayoutKeyMeta {
     height_px: u32,
     align: TextAlign,
     overflow: TextOverflow,
-    scale_hundredths: u32,
+    scale_bits: u32,
 }
 
 struct LayoutEntry {
@@ -382,8 +456,7 @@ pub(crate) fn mix_fnv(h: &mut u64, bytes: &[u8]) {
 }
 
 pub(crate) fn hash_style_into(h: &mut u64, style: TextStyle, bg: Option<Color>) {
-    let size_tenths = (style.size * 10.0).round().max(1.0) as u32;
-    mix_fnv(h, &size_tenths.to_le_bytes());
+    mix_fnv(h, &style.size.to_bits().to_le_bytes());
     mix_fnv(h, &style.effective_weight().to_le_bytes());
     mix_fnv(h, &[style.rgb.0, style.rgb.1, style.rgb.2]);
     style.family.hash_into(&mut |b| mix_fnv(h, b));
@@ -396,12 +469,13 @@ pub(crate) fn hash_style_into(h: &mut u64, style: TextStyle, bg: Option<Color>) 
             SubpixelMode::Bgr => 2,
         }) << 3);
     mix_fnv(h, &[flags]);
-    let ls = (style.letter_spacing * 1000.0).round() as i32;
-    mix_fnv(h, &ls.to_le_bytes());
-    let lh = style
-        .line_height
-        .map_or(0u32, |v| (v * 100.0).round().max(1.0) as u32);
-    mix_fnv(h, &lh.to_le_bytes());
+    mix_fnv(h, &style.letter_spacing.to_bits().to_le_bytes());
+    if let Some(line_height) = style.line_height {
+        mix_fnv(h, &[1]);
+        mix_fnv(h, &line_height.to_bits().to_le_bytes());
+    } else {
+        mix_fnv(h, &[0]);
+    }
     match bg {
         Some(c) => mix_fnv(h, &[1, c.r, c.g, c.b, c.a]),
         None => mix_fnv(h, &[0]),
@@ -427,7 +501,7 @@ fn hash_layout_meta(h: &mut u64, meta: LayoutKeyMeta) {
             TextOverflow::Ellipsis => 1,
         }],
     );
-    mix_fnv(h, &meta.scale_hundredths.to_le_bytes());
+    mix_fnv(h, &meta.scale_bits.to_le_bytes());
 }
 
 fn hash_single_key(text: &str, style: TextStyle, meta: LayoutKeyMeta) -> u64 {
@@ -582,78 +656,6 @@ impl LayoutLruCache {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct FastFontKey {
-    family: FontFamily,
-    weight: u16,
-    italic: bool,
-    px_size_tenths: u32,
-    line_height_tenths: u32,
-}
-
-const MAX_FAST_GLYPH_PARTS: usize = 4;
-
-#[derive(Debug, Clone, Copy)]
-struct FastGlyphPart {
-    cache_key: CacheKey,
-    x_offset: i32,
-    y_offset: i32,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct FastGlyphMetric {
-    /// 0 phần cho khoảng trắng, 1 phần cho ASCII/Latin dựng sẵn, 2–4 phần cho chữ có dấu
-    /// ghép động (vd tiếng Việt `'ế'`/`'ệ'` trên macOS Menlo/SF Mono).
-    parts: [Option<FastGlyphPart>; MAX_FAST_GLYPH_PARTS],
-    part_count: u8,
-    advance: f32,
-}
-
-#[derive(Debug, Clone, Copy)]
-enum FastGlyphProbe {
-    Supported(FastGlyphMetric),
-    Complex,
-}
-
-struct FastFontEntry {
-    baseline: f32,
-    ascii: [Option<FastGlyphProbe>; 96],
-    latin_extra: HashMap<char, FastGlyphProbe>,
-}
-
-impl FastFontEntry {
-    fn new(default_baseline: f32) -> Self {
-        Self {
-            baseline: default_baseline,
-            ascii: [None; 96],
-            latin_extra: HashMap::new(),
-        }
-    }
-}
-
-/// Bảng cache glyph O(1) cho chuỗi ASCII & tiếng Việt/Latin dựng sẵn (không ligature/BiDi):
-/// giúp định hình 1 dòng mới trong ~1–3 µs thay vì gọi HarfBuzz + `Buffer::new` (~67 µs).
-#[derive(Default)]
-struct FastGlyphTable {
-    entries: HashMap<FastFontKey, FastFontEntry>,
-    fast_path_hits: u64,
-}
-
-impl FastGlyphTable {
-    fn clear(&mut self) {
-        self.entries.clear();
-    }
-}
-
-#[inline]
-fn is_fast_glyph_char(ch: char) -> bool {
-    let cp = ch as u32;
-    (0x20..=0x7E).contains(&cp)
-        || (0x00A0..=0x024F).contains(&cp)
-        || (0x1E00..=0x1EFF).contains(&cp)
-        || matches!(ch, '·' | '–' | '—' | '…' | '‘' | '’' | '“' | '”')
-}
-
 fn ensure_scratch_buffer<'a>(
     scratch_buffer: &'a mut Option<Buffer>,
     font_system: &mut FontSystem,
@@ -668,92 +670,15 @@ fn ensure_scratch_buffer<'a>(
     }
 }
 
-fn probe_fast_glyph(
-    font_system: &mut FontSystem,
-    scratch_buffer: &mut Option<Buffer>,
-    style: TextStyle,
-    ch: char,
-    px_size: f32,
-    line_height: f32,
-) -> (FastGlyphProbe, Option<f32>) {
-    let metrics = Metrics::new(px_size, line_height);
-    let attrs = style.to_cosmic_attrs(0);
-    let buffer = ensure_scratch_buffer(scratch_buffer, font_system, metrics);
-    buffer.set_wrap(Wrap::None);
-    buffer.set_size(None, None);
-    buffer.set_ellipsize(Ellipsize::None);
-
-    if ch == ' ' {
-        buffer.set_text("a a", &attrs, Shaping::Advanced, Some(CosmicAlign::Left));
-        buffer.shape_until_scroll(font_system, false);
-        let (w_spaced, baseline) = buffer
-            .layout_runs()
-            .next()
-            .map(|r| (r.line_w, Some(r.line_y)))
-            .unwrap_or((0.0, None));
-
-        buffer.set_text("aa", &attrs, Shaping::Advanced, Some(CosmicAlign::Left));
-        buffer.shape_until_scroll(font_system, false);
-        let w_joined = buffer.layout_runs().next().map_or(0.0, |r| r.line_w);
-        let advance = (w_spaced - w_joined).max(px_size * 0.25);
-        return (
-            FastGlyphProbe::Supported(FastGlyphMetric {
-                parts: [None; MAX_FAST_GLYPH_PARTS],
-                part_count: 0,
-                advance,
-            }),
-            baseline,
-        );
-    }
-
-    let mut utf8 = [0u8; 4];
-    let s = ch.encode_utf8(&mut utf8);
-    buffer.set_text(s, &attrs, Shaping::Advanced, Some(CosmicAlign::Left));
-    buffer.shape_until_scroll(font_system, false);
-
-    let Some(run) = buffer.layout_runs().next() else {
-        return (FastGlyphProbe::Complex, None);
-    };
-    if run.rtl || run.glyphs.is_empty() || run.glyphs.len() > MAX_FAST_GLYPH_PARTS {
-        return (FastGlyphProbe::Complex, Some(run.line_y));
-    }
-    let advance = if run.line_w > 0.0 {
-        run.line_w
-    } else {
-        run.glyphs.iter().map(|g| g.w).sum()
-    };
-    if advance <= 0.0 || run.glyphs.iter().any(|g| g.level.is_rtl()) {
-        return (FastGlyphProbe::Complex, Some(run.line_y));
-    }
-    let mut parts = [None; MAX_FAST_GLYPH_PARTS];
-    for (idx, g) in run.glyphs.iter().enumerate() {
-        let phys = g.physical((0.0, 0.0), 1.0);
-        parts[idx] = Some(FastGlyphPart {
-            cache_key: phys.cache_key,
-            x_offset: phys.x,
-            y_offset: phys.y,
-        });
-    }
-    (
-        FastGlyphProbe::Supported(FastGlyphMetric {
-            parts,
-            part_count: run.glyphs.len() as u8,
-            advance,
-        }),
-        Some(run.line_y),
-    )
-}
-
 pub struct TextEngine {
-    /// Khởi tạo lười (Lazy): chỉ quét font hệ thống khi lần đầu có chữ cần định hình.
+    /// Lazily load the default variable sans-serif and system fallback fonts.
     font_system: Option<FontSystem>,
+    font_generation: u64,
     swash_cache: SwashCache,
     layout_cache: LayoutLruCache,
     /// Per-Line Shaped Layout Cache (tương đương `LineLayoutCache` của GPUI):
     /// sửa 1 dòng trong tài liệu trăm dòng chỉ shape lại đúng 1 dòng thay đổi!
     line_cache: LineLayoutCache,
-    /// Bảng cache glyph O(1) cho chuỗi ASCII / Latin đơn dòng (không gọi lại HarfBuzz).
-    fast_glyphs: FastGlyphTable,
     /// `cosmic_text::Buffer` tái sử dụng giữa các lần shape cold line (tránh `Buffer::new` mỗi dòng).
     scratch_buffer: Option<Buffer>,
     /// Cache mặt nạ Subpixel LCD đã lọc 5-tap để CPU & GPU tái sử dụng không tính lại mỗi frame.
@@ -780,10 +705,10 @@ impl TextEngine {
     pub fn with_cache_limits(max_layouts: usize, max_lines: usize) -> Self {
         Self {
             font_system: None,
+            font_generation: NEXT_FONT_GENERATION.fetch_add(1, Ordering::Relaxed),
             swash_cache: SwashCache::new(),
             layout_cache: LayoutLruCache::new(max_layouts),
             line_cache: LineLayoutCache::new(max_lines),
-            fast_glyphs: FastGlyphTable::default(),
             scratch_buffer: None,
             subpixel_cache: HashMap::new(),
         }
@@ -832,7 +757,7 @@ impl TextEngine {
 
     /// Nạp thêm một tệp font TTF/OTF vào `FontSystem` hiện có và tự động xóa cache glyph cũ.
     pub fn load_font_data(&mut self, data: Vec<u8>) {
-        let fs = self.font_system.get_or_insert_with(FontSystem::new);
+        let fs = self.font_system.get_or_insert_with(default_font_system);
         let was_empty = fs.db().faces().next().is_none();
         fs.db_mut().load_font_data(data);
         let first_fam = if was_empty {
@@ -850,15 +775,22 @@ impl TextEngine {
             db.set_serif_family(fam.clone());
             db.set_monospace_family(fam);
         }
-        self.fast_glyphs.clear();
         self.layout_cache = LayoutLruCache::new(self.layout_cache.max_entries);
         self.line_cache = LineLayoutCache::new(self.line_cache.max_entries());
+        self.swash_cache = SwashCache::new();
         self.subpixel_cache.clear();
+        self.font_generation = NEXT_FONT_GENERATION.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// Tổng số dòng cold được định hình qua đường cao tốc `FastGlyphTable` (không gọi HarfBuzz).
-    pub fn fast_path_hits(&self) -> u64 {
-        self.fast_glyphs.fast_path_hits
+    pub(crate) fn font_generation(&self) -> u64 {
+        self.font_generation
+    }
+
+    /// Legacy counter for character-by-character layout. Returns zero now that
+    /// all non-empty lines use full shaping. Use [Self::line_cache_hits] to
+    /// measure reuse of shaped lines.
+    pub const fn fast_path_hits(&self) -> u64 {
+        0
     }
 
     /// Cho biết `FontSystem` đã được nạp font hệ thống hay chưa (kiểm chứng lazy init).
@@ -906,15 +838,6 @@ impl TextEngine {
         self.line_cache.evictions()
     }
 
-    #[inline]
-    fn snapped_physical_box(rect: Rect, scale: f32) -> (f32, f32) {
-        let x0 = (rect.x as f32 * scale).round();
-        let x1 = ((rect.x + rect.width) as f32 * scale).round();
-        let y0 = (rect.y as f32 * scale).round();
-        let y1 = ((rect.y + rect.height) as f32 * scale).round();
-        ((x1 - x0).max(1.0), (y1 - y0).max(1.0))
-    }
-
     fn ensure_single_layout(
         &mut self,
         rect: Rect,
@@ -923,23 +846,24 @@ impl TextEngine {
         align: TextAlign,
         scale: f32,
     ) -> (u64, usize) {
-        let (max_w, max_h) = Self::snapped_physical_box(rect, scale);
+        let scale = scale.max(0.01);
+        let max_w = text_extent_px(rect.width, scale);
+        let max_h = text_extent_px(rect.height, scale);
         let meta = LayoutKeyMeta {
             width_px: max_w as u32,
             height_px: max_h as u32,
             align,
             overflow: style.overflow,
-            scale_hundredths: (scale * 100.0).round().max(1.0) as u32,
+            scale_bits: scale.to_bits(),
         };
 
         if let Some(loc) = self.layout_cache.lookup_single(text, style, meta) {
             return loc;
         }
-        let font_system = self.font_system.get_or_insert_with(FontSystem::new);
+        let font_system = self.font_system.get_or_insert_with(default_font_system);
         let layout = shape_runs_cached(
             font_system,
             &mut self.line_cache,
-            &mut self.fast_glyphs,
             &mut self.scratch_buffer,
             &[(text, style, None)],
             align,
@@ -961,13 +885,15 @@ impl TextEngine {
         overflow: TextOverflow,
         scale: f32,
     ) -> (u64, usize) {
-        let (max_w, max_h) = Self::snapped_physical_box(rect, scale);
+        let scale = scale.max(0.01);
+        let max_w = text_extent_px(rect.width, scale);
+        let max_h = text_extent_px(rect.height, scale);
         let meta = LayoutKeyMeta {
             width_px: max_w as u32,
             height_px: max_h as u32,
             align,
             overflow,
-            scale_hundredths: (scale * 100.0).round().max(1.0) as u32,
+            scale_bits: scale.to_bits(),
         };
 
         if let Some(loc) = self.layout_cache.lookup_rich(runs, meta) {
@@ -977,11 +903,10 @@ impl TextEngine {
             .iter()
             .map(|r| (r.text.as_ref(), r.style, r.background))
             .collect();
-        let font_system = self.font_system.get_or_insert_with(FontSystem::new);
+        let font_system = self.font_system.get_or_insert_with(default_font_system);
         let layout = shape_runs_cached(
             font_system,
             &mut self.line_cache,
-            &mut self.fast_glyphs,
             &mut self.scratch_buffer,
             &slices,
             align,
@@ -1022,12 +947,11 @@ impl TextEngine {
         scale: f32,
     ) -> TextMetrics {
         let scale = scale.max(0.01);
-        let max_w_px = max_width.map(|w| (w * scale).round().max(1.0));
-        let font_system = self.font_system.get_or_insert_with(FontSystem::new);
+        let max_w_px = max_width.map(|w| text_extent_px(f64::from(w), scale));
+        let font_system = self.font_system.get_or_insert_with(default_font_system);
         let layout = shape_runs_cached(
             font_system,
             &mut self.line_cache,
-            &mut self.fast_glyphs,
             &mut self.scratch_buffer,
             &[(text, style, None)],
             align,
@@ -1051,16 +975,15 @@ impl TextEngine {
             return TextMetrics::default();
         }
         let scale = scale.max(0.01);
-        let max_w_px = max_width.map(|w| (w * scale).max(1.0));
+        let max_w_px = max_width.map(|w| text_extent_px(f64::from(w), scale));
         let slices: Vec<(&str, TextStyle, Option<Color>)> = runs
             .iter()
             .map(|r| (r.text.as_ref(), r.style, r.background))
             .collect();
-        let font_system = self.font_system.get_or_insert_with(FontSystem::new);
+        let font_system = self.font_system.get_or_insert_with(default_font_system);
         let layout = shape_runs_cached(
             font_system,
             &mut self.line_cache,
-            &mut self.fast_glyphs,
             &mut self.scratch_buffer,
             &slices,
             TextAlign::Left,
@@ -1241,7 +1164,9 @@ impl TextEngine {
             _ => return None,
         };
         let layout = self.layout_cache.get_layout(hash, index);
-        let bounds = (*layout.ink_bounds.get_or_init(|| {
+        let [x, y] = text_origin_px(rect, layout.align, scale);
+        let (origin_x, phase) = SubpixelBin::new(x);
+        let bounds = (*layout.ink_bounds[phase as usize].get_or_init(|| {
             let mut bounds: Option<[f32; 4]> = None;
             let mut include = |x: f32, y: f32, w: f32, h: f32| {
                 let ink = [x, y, x + w, y + h];
@@ -1256,10 +1181,16 @@ impl TextEngine {
                 });
             };
             for rect in layout.backgrounds.iter().chain(&layout.decorations) {
-                include(rect.rel_x, rect.rel_y, rect.width, rect.height);
+                include(
+                    phase.as_float() + rect.rel_x,
+                    rect.rel_y,
+                    rect.width,
+                    rect.height,
+                );
             }
-            let font_system = self.font_system.get_or_insert_with(FontSystem::new);
+            let font_system = self.font_system.get_or_insert_with(default_font_system);
             for glyph in &layout.glyphs {
+                let glyph = glyph.with_x_phase(phase);
                 let Some(image) = self
                     .swash_cache
                     .get_image(font_system, glyph.cache_key)
@@ -1272,11 +1203,6 @@ impl TextEngine {
                     continue;
                 }
                 if glyph.subpixel != SubpixelMode::None && image.content == SwashContent::Mask {
-                    let mut key = glyph.cache_key;
-                    key.x_bin = SubpixelBin::Zero;
-                    if let Some(center) = self.swash_cache.get_image(font_system, key).as_ref() {
-                        placement = center.placement;
-                    }
                     // Same one-pixel expansion as rasterize_subpixel_lcd.
                     placement.left -= 1;
                     placement.width += 2;
@@ -1290,8 +1216,7 @@ impl TextEngine {
             }
             bounds
         }))?;
-        let x = (rect.x as f32 * scale).round();
-        let y = (rect.y as f32 * scale).round();
+        let x = origin_x as f32;
         Some([bounds[0] + x, bounds[1] + y, bounds[2] + x, bounds[3] + y])
     }
 
@@ -1320,7 +1245,7 @@ impl TextEngine {
             return computed;
         }
 
-        let font_system = self.font_system.get_or_insert_with(FontSystem::new);
+        let font_system = self.font_system.get_or_insert_with(default_font_system);
         let image = self
             .swash_cache
             .get_image(font_system, cache_key)
@@ -1366,7 +1291,7 @@ impl TextEngine {
         cache_key: CacheKey,
         subpixel: SubpixelMode,
     ) -> Option<GlyphBitmap> {
-        let font_system = self.font_system.get_or_insert_with(FontSystem::new);
+        let font_system = self.font_system.get_or_insert_with(default_font_system);
 
         let base_img = self
             .swash_cache
@@ -1400,24 +1325,22 @@ impl TextEngine {
             });
         }
 
-        // Lấy mẫu lệch pha ngang +0.25px (tương ứng subpixel trái -1/3) & +0.75px (subpixel phải +1/3).
+        // Sample around the actual glyph phase. The integer carry accounts
+        // for crossing a pixel edge when shifting the outline by 1/4 px.
+        let phase = cache_key.x_bin.as_float();
+        let (left_carry, left_bin) = SubpixelBin::new(phase + 0.25);
+        let (right_carry, right_bin) = SubpixelBin::new(phase - 0.25);
         let mut key_left = cache_key;
-        key_left.x_bin = SubpixelBin::One;
-        let mut key_mid = cache_key;
-        key_mid.x_bin = SubpixelBin::Zero;
+        key_left.x_bin = left_bin;
         let mut key_right = cache_key;
-        key_right.x_bin = SubpixelBin::Three;
+        key_right.x_bin = right_bin;
 
         let img_l = self
             .swash_cache
             .get_image(font_system, key_left)
             .clone()
             .unwrap_or_else(|| base_img.clone());
-        let img_m = self
-            .swash_cache
-            .get_image(font_system, key_mid)
-            .clone()
-            .unwrap_or(base_img);
+        let img_m = base_img;
         let img_r = self
             .swash_cache
             .get_image(font_system, key_right)
@@ -1457,10 +1380,9 @@ impl TextEngine {
             for x in 0..out_w {
                 let gx = out_left + x as i32;
                 let base_i = (x as usize) * 3;
-                raw_row[base_i] = sample_alpha(&img_l, gx, gy) as u16;
+                raw_row[base_i] = sample_alpha(&img_l, gx - left_carry, gy) as u16;
                 raw_row[base_i + 1] = sample_alpha(&img_m, gx, gy) as u16;
-                // Dịch phải +0.75px tương đương dịch trái -0.25px ở cột kế tiếp (gx + 1).
-                raw_row[base_i + 2] = sample_alpha(&img_r, gx + 1, gy) as u16;
+                raw_row[base_i + 2] = sample_alpha(&img_r, gx - right_carry, gy) as u16;
             }
 
             let row_off = (y as usize) * (out_w as usize) * 4;
@@ -1511,14 +1433,10 @@ impl TextEngine {
         style: TextStyle,
         align: TextAlign,
         scale: f32,
-        clip_px: [f32; 4],
-        offset_x: i32,
-        offset_y: i32,
+        clip: TextClip,
     ) {
         let (hash, idx) = self.ensure_single_layout(rect, text, style, align, scale);
-        self.draw_cached_layout_to_pixmap(
-            pixmap, rect, hash, idx, scale, clip_px, offset_x, offset_y,
-        );
+        self.draw_cached_layout_to_pixmap(pixmap, rect, hash, idx, scale, &clip);
     }
 
     /// Vẽ trực tiếp Rich Text (`&[TextRun]`) lên `tiny-skia::PixmapMut`.
@@ -1532,21 +1450,16 @@ impl TextEngine {
         align: TextAlign,
         overflow: TextOverflow,
         scale: f32,
-        clip_px: [f32; 4],
-        offset_x: i32,
-        offset_y: i32,
+        clip: TextClip,
     ) {
         if runs.is_empty() {
             return;
         }
         let (hash, idx) = self.ensure_rich_layout(rect, runs, align, overflow, scale);
-        self.draw_cached_layout_to_pixmap(
-            pixmap, rect, hash, idx, scale, clip_px, offset_x, offset_y,
-        );
+        self.draw_cached_layout_to_pixmap(pixmap, rect, hash, idx, scale, &clip);
     }
 
     #[cfg(feature = "software")]
-    #[allow(clippy::too_many_arguments)]
     fn draw_cached_layout_to_pixmap(
         &mut self,
         pixmap: &mut tiny_skia::PixmapMut<'_>,
@@ -1554,19 +1467,15 @@ impl TextEngine {
         hash: u64,
         idx: usize,
         scale: f32,
-        clip_px: [f32; 4],
-        offset_x: i32,
-        offset_y: i32,
+        clip: &TextClip,
     ) {
-        let origin_x = (rect.x as f32 * scale).round() as i32 + offset_x;
-        let origin_y = (rect.y as f32 * scale).round() as i32 + offset_y;
-
+        let align = self.layout_cache.get_layout(hash, idx).align;
+        let [x, y] = text_origin_px(rect, align, scale);
+        let (glyph_x, phase) = SubpixelBin::new(x);
+        let origin_x = glyph_x + clip.offset[0];
+        let origin_y = y as i32 + clip.offset[1];
         let pw = pixmap.width() as i32;
-        let ph = pixmap.height() as i32;
-        let clip_x0 = (clip_px[0].floor() as i32).clamp(0, pw);
-        let clip_y0 = (clip_px[1].floor() as i32).clamp(0, ph);
-        let clip_x1 = (clip_px[2].ceil() as i32).clamp(0, pw);
-        let clip_y1 = (clip_px[3].ceil() as i32).clamp(0, ph);
+        let [clip_x0, clip_y0, clip_x1, clip_y1] = clip.bounds;
 
         if clip_x0 >= clip_x1 || clip_y0 >= clip_y1 {
             return;
@@ -1585,15 +1494,14 @@ impl TextEngine {
 
         // 1. Nền highlight từng span (vẽ dưới chữ).
         for bg in &self.layout_cache.get_layout(hash, idx).backgrounds {
-            blend_solid_rect(
-                pixels, pw, origin_x, origin_y, clip_x0, clip_y0, clip_x1, clip_y1, *bg,
-            );
+            blend_solid_rect(pixels, pw, x, origin_y, clip, *bg);
         }
 
         // 2. Glyphs (AlphaMask, Color Emoji RGBA8, hoặc Subpixel LCD RGB/BGR).
         if has_subpixel {
             let glyphs_copy = self.layout_cache.get_layout(hash, idx).glyphs.clone();
             for g in glyphs_copy {
+                let g = g.with_x_phase(phase);
                 let Some(bmp) = self.rasterize_glyph_with_mode(g.cache_key, g.subpixel) else {
                     continue;
                 };
@@ -1602,18 +1510,16 @@ impl TextEngine {
                     pw,
                     origin_x + g.rel_x + bmp.left,
                     origin_y + g.rel_y - bmp.top,
-                    clip_x0,
-                    clip_y0,
-                    clip_x1,
-                    clip_y1,
+                    clip,
                     g.rgb,
                     &bmp,
                 );
             }
         } else {
-            let font_system = self.font_system.get_or_insert_with(FontSystem::new);
+            let font_system = self.font_system.get_or_insert_with(default_font_system);
             let glyphs = &self.layout_cache.get_layout(hash, idx).glyphs;
             for g in glyphs {
+                let g = g.with_x_phase(phase);
                 let Some(img) = self
                     .swash_cache
                     .get_image(font_system, g.cache_key)
@@ -1643,23 +1549,22 @@ impl TextEngine {
 
                 match img.content {
                     SwashContent::Mask => {
+                        let coverage = grayscale_coverage_table(g.rgb);
                         for dy in y_start..y_end {
                             let py = gy0 + dy;
                             let src_row = (dy * gw) as usize;
                             let dst_row = (py * pw) as usize;
                             for dx in x_start..x_end {
-                                let a = img.data[src_row + dx as usize] as u32;
+                                let mask = clip.opacity(gx0 + dx, py);
+                                let a = clip_coverage(
+                                    coverage[img.data[src_row + dx as usize] as usize],
+                                    mask,
+                                );
                                 if a == 0 {
                                     continue;
                                 }
-                                let inv_a = 255 - a;
                                 let pidx = (dst_row + (gx0 + dx) as usize) * 4;
-                                pixels[pidx] = ((sr * a + pixels[pidx] as u32 * inv_a) / 255) as u8;
-                                pixels[pidx + 1] =
-                                    ((sg * a + pixels[pidx + 1] as u32 * inv_a) / 255) as u8;
-                                pixels[pidx + 2] =
-                                    ((sb * a + pixels[pidx + 2] as u32 * inv_a) / 255) as u8;
-                                pixels[pidx + 3] = 255;
+                                blend_grayscale_pixel(&mut pixels[pidx..pidx + 4], [sr, sg, sb], a);
                             }
                         }
                     }
@@ -1671,7 +1576,8 @@ impl TextEngine {
                             let dst_row = (py * pw) as usize;
                             for dx in x_start..x_end {
                                 let sidx = (src_row + dx as usize) * 4;
-                                let a = img.data[sidx + 3] as u32;
+                                let mask = clip.opacity(gx0 + dx, py);
+                                let a = clip_coverage(img.data[sidx + 3], mask);
                                 if a == 0 {
                                     continue;
                                 }
@@ -1697,9 +1603,10 @@ impl TextEngine {
                             let dst_row = (py * pw) as usize;
                             for dx in x_start..x_end {
                                 let sidx = (src_row + dx as usize) * 4;
-                                let cr = img.data[sidx] as u32;
-                                let cg = img.data[sidx + 1] as u32;
-                                let cb = img.data[sidx + 2] as u32;
+                                let mask = clip.opacity(gx0 + dx, py);
+                                let cr = clip_coverage(img.data[sidx], mask);
+                                let cg = clip_coverage(img.data[sidx + 1], mask);
+                                let cb = clip_coverage(img.data[sidx + 2], mask);
                                 if cr == 0 && cg == 0 && cb == 0 {
                                     continue;
                                 }
@@ -1722,10 +1629,70 @@ impl TextEngine {
 
         // 3. Đường gạch chân (underline) & gạch ngang (strikethrough) vẽ trên chữ.
         for dec in &self.layout_cache.get_layout(hash, idx).decorations {
-            blend_solid_rect(
-                pixels, pw, origin_x, origin_y, clip_x0, clip_y0, clip_x1, clip_y1, *dec,
-            );
+            blend_solid_rect(pixels, pw, x, origin_y, clip, *dec);
         }
+    }
+}
+
+#[cfg(any(feature = "software", feature = "gpu"))]
+const fn text_brightness((r, g, b): (u8, u8, u8)) -> usize {
+    (2126 * r as usize + 7152 * g as usize + 722 * b as usize + 5000) / 10000
+}
+
+// Grayscale alpha correction with the gamma 1.8 fit from Microsoft Terminal's
+// DirectWrite shader (MIT, copyright Microsoft Corporation).
+// https://github.com/microsoft/terminal/blob/1283c0f5b99a2961673249fa77c6b986efb5086c/src/renderer/atlas/dwrite.hlsl
+#[cfg(any(feature = "software", feature = "gpu"))]
+const fn grayscale_parameters(brightness: usize) -> [f32; 3] {
+    let lightness = brightness as f32 / 255.0;
+    // A moderate contrast boost compensates for thinned dark text at small sizes.
+    let contrast = (3.0 - 4.0 * lightness).clamp(0.0, 1.0) * 0.5;
+    [
+        contrast,
+        0.148_054_42 * lightness - 0.894_594_55,
+        1.475_908 * lightness - 0.324_668_26,
+    ]
+}
+
+#[cfg(feature = "gpu")]
+pub(crate) fn grayscale_glyph_params(rgb: (u8, u8, u8)) -> [f32; 4] {
+    let [contrast, slope, bias] = grayscale_parameters(text_brightness(rgb));
+    [contrast, slope, bias, 3.0]
+}
+
+#[cfg(feature = "software")]
+const fn make_grayscale_coverage_tables() -> [[u8; 256]; 256] {
+    let mut tables = [[0; 256]; 256];
+    let mut brightness = 0;
+    while brightness < 256 {
+        let [contrast, slope, bias] = grayscale_parameters(brightness);
+        let mut sample = 0;
+        while sample < 256 {
+            let alpha = sample as f32 / 255.0;
+            let enhanced = alpha * (1.0 + contrast) / (1.0 + alpha * contrast);
+            let corrected = enhanced + enhanced * (1.0 - enhanced) * (slope * enhanced + bias);
+            tables[brightness][sample] = (corrected * 255.0 + 0.5) as u8;
+            sample += 1;
+        }
+        brightness += 1;
+    }
+    tables
+}
+
+#[cfg(feature = "software")]
+fn grayscale_coverage_table(rgb: (u8, u8, u8)) -> &'static [u8; 256] {
+    // Shared across text engines. The renderer can look up a glyph's entire
+    // coverage curve once and avoid per-pixel gamma calculations on the CPU.
+    static TABLES: [[u8; 256]; 256] = make_grayscale_coverage_tables();
+    &TABLES[text_brightness(rgb)]
+}
+
+#[cfg(feature = "software")]
+#[inline]
+fn blend_grayscale_pixel(pixel: &mut [u8], [r, g, b]: [u32; 3], alpha: u32) {
+    let inverse = 255 - alpha;
+    for (dst, src) in pixel.iter_mut().zip([r, g, b, 255]) {
+        *dst = ((src * alpha + u32::from(*dst) * inverse + 127) / 255) as u8;
     }
 }
 
@@ -1741,25 +1708,27 @@ pub(crate) fn gamma_enhance_lcd(coverage: u8) -> u8 {
 }
 
 #[cfg(feature = "software")]
-#[allow(clippy::too_many_arguments)]
+#[inline]
+fn clip_coverage(alpha: u8, mask: u32) -> u32 {
+    (u32::from(alpha) * mask + 127) / 255
+}
+
+#[cfg(feature = "software")]
 fn blend_solid_rect(
     pixels: &mut [u8],
     pw: i32,
-    origin_x: i32,
+    origin_x: f32,
     origin_y: i32,
-    clip_x0: i32,
-    clip_y0: i32,
-    clip_x1: i32,
-    clip_y1: i32,
+    clip: &TextClip,
     dec: DecorationRect,
 ) {
-    let a = dec.color.a as u32;
-    if a == 0 {
+    if dec.color.a == 0 {
         return;
     }
-    let x0 = (origin_x + dec.rel_x.floor() as i32).max(clip_x0);
+    let [clip_x0, clip_y0, clip_x1, clip_y1] = clip.bounds;
+    let x0 = ((origin_x + dec.rel_x).floor() as i32 + clip.offset[0]).max(clip_x0);
     let y0 = (origin_y + dec.rel_y.floor() as i32).max(clip_y0);
-    let x1 = (origin_x + (dec.rel_x + dec.width).ceil() as i32).min(clip_x1);
+    let x1 = ((origin_x + dec.rel_x + dec.width).ceil() as i32 + clip.offset[0]).min(clip_x1);
     let y1 = (origin_y + (dec.rel_y + dec.height).ceil() as i32).min(clip_y1);
     if x0 >= x1 || y0 >= y1 {
         return;
@@ -1767,10 +1736,14 @@ fn blend_solid_rect(
     let sr = dec.color.r as u32;
     let sg = dec.color.g as u32;
     let sb = dec.color.b as u32;
-    let inv_a = 255 - a;
     for py in y0..y1 {
         let dst_row = (py * pw) as usize;
         for px in x0..x1 {
+            let a = clip_coverage(dec.color.a, clip.opacity(px, py));
+            if a == 0 {
+                continue;
+            }
+            let inv_a = 255 - a;
             let pidx = (dst_row + px as usize) * 4;
             pixels[pidx] = ((sr * a + pixels[pidx] as u32 * inv_a + 127) / 255) as u8;
             pixels[pidx + 1] = ((sg * a + pixels[pidx + 1] as u32 * inv_a + 127) / 255) as u8;
@@ -1781,19 +1754,16 @@ fn blend_solid_rect(
 }
 
 #[cfg(feature = "software")]
-#[allow(clippy::too_many_arguments)]
 fn blend_glyph_bitmap(
     pixels: &mut [u8],
     pw: i32,
     gx0: i32,
     gy0: i32,
-    clip_x0: i32,
-    clip_y0: i32,
-    clip_x1: i32,
-    clip_y1: i32,
+    clip: &TextClip,
     rgb: (u8, u8, u8),
     bmp: &GlyphBitmap,
 ) {
+    let [clip_x0, clip_y0, clip_x1, clip_y1] = clip.bounds;
     let gw = bmp.width as i32;
     let gh = bmp.height as i32;
     let y_start = (clip_y0 - gy0).max(0);
@@ -1809,21 +1779,19 @@ fn blend_glyph_bitmap(
 
     match bmp.content {
         GlyphContent::AlphaMask => {
+            let coverage = grayscale_coverage_table(rgb);
             for dy in y_start..y_end {
                 let py = gy0 + dy;
                 let src_row = (dy * gw) as usize;
                 let dst_row = (py * pw) as usize;
                 for dx in x_start..x_end {
-                    let a = bmp.data[src_row + dx as usize] as u32;
+                    let mask = clip.opacity(gx0 + dx, py);
+                    let a = clip_coverage(coverage[bmp.data[src_row + dx as usize] as usize], mask);
                     if a == 0 {
                         continue;
                     }
-                    let inv_a = 255 - a;
                     let pidx = (dst_row + (gx0 + dx) as usize) * 4;
-                    pixels[pidx] = ((sr * a + pixels[pidx] as u32 * inv_a) / 255) as u8;
-                    pixels[pidx + 1] = ((sg * a + pixels[pidx + 1] as u32 * inv_a) / 255) as u8;
-                    pixels[pidx + 2] = ((sb * a + pixels[pidx + 2] as u32 * inv_a) / 255) as u8;
-                    pixels[pidx + 3] = 255;
+                    blend_grayscale_pixel(&mut pixels[pidx..pidx + 4], [sr, sg, sb], a);
                 }
             }
         }
@@ -1834,7 +1802,8 @@ fn blend_glyph_bitmap(
                 let dst_row = (py * pw) as usize;
                 for dx in x_start..x_end {
                     let sidx = (src_row + dx as usize) * 4;
-                    let a = bmp.data[sidx + 3] as u32;
+                    let mask = clip.opacity(gx0 + dx, py);
+                    let a = clip_coverage(bmp.data[sidx + 3], mask);
                     if a == 0 {
                         continue;
                     }
@@ -1859,9 +1828,10 @@ fn blend_glyph_bitmap(
                 let dst_row = (py * pw) as usize;
                 for dx in x_start..x_end {
                     let sidx = (src_row + dx as usize) * 4;
-                    let cr = bmp.data[sidx] as u32;
-                    let cg = bmp.data[sidx + 1] as u32;
-                    let cb = bmp.data[sidx + 2] as u32;
+                    let mask = clip.opacity(gx0 + dx, py);
+                    let cr = clip_coverage(bmp.data[sidx], mask);
+                    let cg = clip_coverage(bmp.data[sidx + 1], mask);
+                    let cb = clip_coverage(bmp.data[sidx + 2], mask);
                     if cr == 0 && cg == 0 && cb == 0 {
                         continue;
                     }
@@ -1884,7 +1854,6 @@ fn blend_glyph_bitmap(
 fn shape_runs_cached(
     font_system: &mut FontSystem,
     line_cache: &mut LineLayoutCache,
-    fast_glyphs: &mut FastGlyphTable,
     scratch_buffer: &mut Option<Buffer>,
     runs: &[(&str, TextStyle, Option<Color>)],
     align: TextAlign,
@@ -1899,10 +1868,7 @@ fn shape_runs_cached(
 
     let base_style = runs[0].1;
     let base_px_size = (base_style.size * scale).max(1.0);
-    let default_lh_mult = base_style.line_height.unwrap_or(match align {
-        TextAlign::Center => 1.25,
-        TextAlign::Left | TextAlign::Right | TextAlign::Justify => 1.45,
-    });
+    let default_lh_mult = base_style.line_height_multiplier(align);
     let base_line_height = (base_px_size * default_lh_mult).max(1.0);
 
     // Chế độ Ellipsis đa dòng phụ thuộc tổng chiều cao `max_h` -> shape trực tiếp trên Buffer có Ellipsize.
@@ -1914,7 +1880,6 @@ fn shape_runs_cached(
             scratch_buffer,
             runs,
             align,
-            overflow,
             mw,
             mh,
             scale,
@@ -1929,24 +1894,22 @@ fn shape_runs_cached(
     let line_meta = LineKeyMeta {
         max_width_px,
         align,
-        scale_hundredths: (scale * 100.0).round().max(1.0) as u32,
-        base_line_height_tenths: (base_line_height * 10.0).round().max(1.0) as u32,
+        scale_bits: scale.to_bits(),
+        base_line_height_bits: base_line_height.to_bits(),
     };
 
     let mut out = ShapedLayout {
         default_line_height: base_line_height,
+        align,
         ..ShapedLayout::default()
     };
     let mut cursor_y = 0.0_f32;
     let mut max_line_w = 0.0_f32;
 
     for (logical_idx, para) in logical_lines.iter().enumerate() {
-        let cached: CachedLine = if let Some(hit) = line_cache.lookup(&para.runs, line_meta) {
-            hit.clone()
-        } else {
-            let shaped = shape_single_logical_line(
+        let cached = line_cache.get_or_insert_with(&para.runs, line_meta, || {
+            shape_single_logical_line(
                 font_system,
-                fast_glyphs,
                 scratch_buffer,
                 &para.runs,
                 align,
@@ -1955,9 +1918,8 @@ fn shape_runs_cached(
                 base_px_size,
                 default_lh_mult,
                 base_line_height,
-            );
-            line_cache.insert(&para.runs, line_meta, shaped).clone()
-        };
+            )
+        });
 
         let y_shift_i = cursor_y.round() as i32;
         let cluster_base = out.clusters.len();
@@ -2040,239 +2002,10 @@ fn shape_runs_cached(
     out
 }
 
-/// Đường cao tốc định hình 1 dòng logic thuần ASCII / Latin dựng sẵn bằng `FastGlyphTable` O(1).
-/// Trả về `None` (rơi mượt về HarfBuzz `Shaping::Advanced`) nếu gặp BiDi/Emoji/CJK, `Justify`,
-/// `letter_spacing != 0`, run trộn cỡ chữ, hoặc dòng vượt `max_w` cần soft-wrap.
-#[allow(clippy::too_many_arguments)]
-fn try_shape_fast_logical_line(
-    font_system: &mut FontSystem,
-    fast_glyphs: &mut FastGlyphTable,
-    scratch_buffer: &mut Option<Buffer>,
-    runs: &[(&str, TextStyle, Option<Color>)],
-    align: TextAlign,
-    max_w: Option<f32>,
-    scale: f32,
-    base_px_size: f32,
-    default_lh_mult: f32,
-    base_line_height: f32,
-) -> Option<CachedLine> {
-    if align == TextAlign::Justify {
-        return None;
-    }
-
-    let mut total_chars = 0usize;
-    for &(txt, st, _) in runs {
-        if st.letter_spacing != 0.0 {
-            return None;
-        }
-        let run_px = (st.size * scale).max(1.0);
-        let run_lh = (run_px * st.line_height.unwrap_or(default_lh_mult)).max(1.0);
-        if (run_px - base_px_size).abs() > 0.05 || (run_lh - base_line_height).abs() > 0.05 {
-            return None;
-        }
-        for ch in txt.chars() {
-            if !is_fast_glyph_char(ch) {
-                return None;
-            }
-            total_chars += 1;
-        }
-    }
-
-    let px_tenths = (base_px_size * 10.0).round().max(1.0) as u32;
-    let lh_tenths = (base_line_height * 10.0).round().max(1.0) as u32;
-
-    let mut glyphs = Vec::with_capacity(total_chars);
-    let mut clusters = Vec::with_capacity(total_chars);
-    let mut backgrounds = Vec::new();
-    let mut decorations = Vec::new();
-
-    let mut pen_x = 0.0_f32;
-    let mut byte_cursor = 0usize;
-    let mut resolved_baseline: Option<f32> = None;
-
-    for &(txt, st, bg) in runs {
-        if txt.is_empty() {
-            continue;
-        }
-        let key = FastFontKey {
-            family: st.family,
-            weight: st.effective_weight(),
-            italic: st.italic,
-            px_size_tenths: px_tenths,
-            line_height_tenths: lh_tenths,
-        };
-        let run_x0 = pen_x;
-        let entry = fast_glyphs
-            .entries
-            .entry(key)
-            .or_insert_with(|| FastFontEntry::new(base_px_size * 0.8));
-
-        for (local_byte, ch) in txt.char_indices() {
-            let cp = ch as u32;
-            let probe = if (0x20..=0x7E).contains(&cp) {
-                let slot = (cp - 0x20) as usize;
-                if let Some(p) = entry.ascii[slot] {
-                    p
-                } else {
-                    let (p, bl) = probe_fast_glyph(
-                        font_system,
-                        scratch_buffer,
-                        st,
-                        ch,
-                        base_px_size,
-                        base_line_height,
-                    );
-                    if let Some(b) = bl {
-                        entry.baseline = b;
-                    }
-                    entry.ascii[slot] = Some(p);
-                    p
-                }
-            } else if let Some(&p) = entry.latin_extra.get(&ch) {
-                p
-            } else {
-                let (p, bl) = probe_fast_glyph(
-                    font_system,
-                    scratch_buffer,
-                    st,
-                    ch,
-                    base_px_size,
-                    base_line_height,
-                );
-                if let Some(b) = bl {
-                    entry.baseline = b;
-                }
-                entry.latin_extra.insert(ch, p);
-                p
-            };
-
-            let metric = match probe {
-                FastGlyphProbe::Supported(m) => m,
-                FastGlyphProbe::Complex => return None,
-            };
-
-            let next_x = pen_x + metric.advance;
-            if let Some(mw) = max_w
-                && next_x > mw
-            {
-                return None;
-            }
-
-            let baseline = *resolved_baseline.get_or_insert(entry.baseline);
-            let baseline_i = baseline.round() as i32;
-            for part in metric.parts[..metric.part_count as usize].iter().flatten() {
-                glyphs.push(PositionedGlyph {
-                    cache_key: part.cache_key,
-                    rel_x: pen_x.round() as i32 + part.x_offset,
-                    rel_y: baseline_i + part.y_offset,
-                    rgb: st.rgb,
-                    subpixel: st.subpixel,
-                });
-            }
-
-            let abs_start = byte_cursor + local_byte;
-            clusters.push(GlyphCluster {
-                byte_start: abs_start,
-                byte_end: abs_start + ch.len_utf8(),
-                x: pen_x,
-                w: metric.advance,
-                rtl: false,
-            });
-            pen_x = next_x;
-        }
-
-        let run_baseline = entry.baseline;
-
-        let span_w = (pen_x - run_x0).max(0.0);
-        if span_w > 0.0 {
-            if let Some(bg_col) = bg {
-                backgrounds.push(DecorationRect {
-                    rel_x: run_x0,
-                    rel_y: 0.0,
-                    width: span_w,
-                    height: base_line_height,
-                    color: bg_col,
-                });
-            }
-            let thickness = (base_px_size * 0.08).max(1.0);
-            let fg_col = Color::from_rgb8(st.rgb.0, st.rgb.1, st.rgb.2);
-            let bl = resolved_baseline.unwrap_or(run_baseline);
-            if st.underline {
-                decorations.push(DecorationRect {
-                    rel_x: run_x0,
-                    rel_y: bl + (base_px_size * 0.14).max(1.0),
-                    width: span_w,
-                    height: thickness,
-                    color: fg_col,
-                });
-            }
-            if st.strikethrough {
-                decorations.push(DecorationRect {
-                    rel_x: run_x0,
-                    rel_y: bl - (base_px_size * 0.28).max(2.0),
-                    width: span_w,
-                    height: thickness,
-                    color: fg_col,
-                });
-            }
-        }
-        byte_cursor += txt.len();
-    }
-
-    if let Some(mw) = max_w {
-        let shift_x = match align {
-            TextAlign::Center => ((mw - pen_x) * 0.5).max(0.0),
-            TextAlign::Right => (mw - pen_x).max(0.0),
-            TextAlign::Left | TextAlign::Justify => 0.0,
-        };
-        if shift_x > 0.0 {
-            let shift_i = shift_x.round() as i32;
-            for g in &mut glyphs {
-                g.rel_x += shift_i;
-            }
-            for c in &mut clusters {
-                c.x += shift_x;
-            }
-            for bg in &mut backgrounds {
-                bg.rel_x += shift_x;
-            }
-            for dec in &mut decorations {
-                dec.rel_x += shift_x;
-            }
-        }
-    }
-
-    let baseline = resolved_baseline.unwrap_or(base_px_size * 0.8);
-    let cluster_end = clusters.len();
-    fast_glyphs.fast_path_hits += 1;
-    Some(CachedLine {
-        visual_lines: vec![VisualLineLayout {
-            line_index: 0,
-            logical_line: 0,
-            byte_start: 0,
-            byte_end: byte_cursor,
-            top: 0.0,
-            baseline,
-            height: base_line_height,
-            width: pen_x,
-            rtl: false,
-            is_wrapped: false,
-            cluster_range: 0..cluster_end,
-        }],
-        glyphs,
-        clusters,
-        backgrounds,
-        decorations,
-        max_width: pen_x,
-        total_height: base_line_height,
-    })
-}
-
 /// Shape duy nhất 1 dòng logic (không chứa `\n`) để lưu vào [`LineLayoutCache`].
 #[allow(clippy::too_many_arguments)]
 fn shape_single_logical_line(
     font_system: &mut FontSystem,
-    fast_glyphs: &mut FastGlyphTable,
     scratch_buffer: &mut Option<Buffer>,
     runs: &[(&str, TextStyle, Option<Color>)],
     align: TextAlign,
@@ -2305,21 +2038,6 @@ fn shape_single_logical_line(
             max_width: 0.0,
             total_height: base_line_height,
         };
-    }
-
-    if let Some(fast) = try_shape_fast_logical_line(
-        font_system,
-        fast_glyphs,
-        scratch_buffer,
-        runs,
-        align,
-        max_w,
-        scale,
-        base_px_size,
-        default_lh_mult,
-        base_line_height,
-    ) {
-        return fast;
     }
 
     let buffer = ensure_scratch_buffer(
@@ -2519,7 +2237,6 @@ fn shape_buffer_direct(
     scratch_buffer: &mut Option<Buffer>,
     runs: &[(&str, TextStyle, Option<Color>)],
     align: TextAlign,
-    overflow: TextOverflow,
     max_w: f32,
     max_h: f32,
     scale: f32,
@@ -2533,12 +2250,11 @@ fn shape_buffer_direct(
         Metrics::new(base_px_size, base_line_height),
     );
     buffer.set_wrap(Wrap::WordOrGlyph);
-    buffer.set_size(Some(max_w), Some(max_h));
-    if overflow == TextOverflow::Ellipsis {
-        buffer.set_ellipsize(Ellipsize::End(EllipsizeHeightLimit::Height(max_h)));
-    } else {
-        buffer.set_ellipsize(Ellipsize::None);
-    }
+    // The box height was rounded to the nearest device pixel, while line metrics
+    // can be fractional. Include a full line that fits to that same precision.
+    let height_limit = max_h + 0.5;
+    buffer.set_size(Some(max_w), Some(height_limit));
+    buffer.set_ellipsize(Ellipsize::End(EllipsizeHeightLimit::Height(height_limit)));
 
     let cosmic_align = match align {
         TextAlign::Left => Some(CosmicAlign::Left),
@@ -2548,7 +2264,9 @@ fn shape_buffer_direct(
     };
 
     let base_style = runs[0].1;
-    let default_attrs = base_style.to_cosmic_attrs(0);
+    let default_attrs = base_style
+        .to_cosmic_attrs(0)
+        .metrics(Metrics::new(base_px_size, base_line_height));
     if runs.len() == 1 {
         buffer.set_text(runs[0].0, &default_attrs, Shaping::Advanced, cosmic_align);
     } else {
@@ -2577,8 +2295,18 @@ fn shape_buffer_direct(
         .map(|l| l.byte_start)
         .collect();
 
-    let total_h: f32 = buffer
-        .layout_runs()
+    let visible_runs = || {
+        // A one-line label can have a box shorter than its nominal line metrics.
+        // Preserve that first line and stop before a partially visible next line.
+        buffer
+            .layout_runs()
+            .enumerate()
+            .take_while(|(index, run)| {
+                *index == 0 || run.line_top + run.line_height <= height_limit
+            })
+            .map(|(_, run)| run)
+    };
+    let total_h: f32 = visible_runs()
         .map(|r| r.line_top + r.line_height)
         .fold(0.0_f32, f32::max)
         .max(base_line_height);
@@ -2591,11 +2319,16 @@ fn shape_buffer_direct(
 
     let mut out = ShapedLayout {
         default_line_height: base_line_height,
+        align,
         ..ShapedLayout::default()
     };
     let mut prev_logical: Option<usize> = None;
 
-    for (v_idx, run) in buffer.layout_runs().enumerate() {
+    for run in visible_runs() {
+        // The font may supply a marker wider than the smallest available box.
+        if run.line_w > max_w + 0.01 {
+            continue;
+        }
         let line_y = run.line_y.round() as i32;
         let para_byte_start = line_starts.get(run.line_i).copied().unwrap_or(0);
         let cluster_start = out.clusters.len();
@@ -2699,7 +2432,7 @@ fn shape_buffer_direct(
         prev_logical = Some(run.line_i);
 
         out.lines.push(VisualLineLayout {
-            line_index: v_idx,
+            line_index: out.lines.len(),
             logical_line: run.line_i,
             byte_start: min_byte,
             byte_end: max_byte,

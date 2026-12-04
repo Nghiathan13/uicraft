@@ -188,7 +188,7 @@ fn phase3_form_primitives_and_agent_secret_redaction_conformance() {
         drp.handle_event(&InputEvent::PointerDown {
             position: Point::default(),
             button: PointerButton::Primary,
-            target: Some(CalendarDate::new(2026, 6, 1).to_node_id()),
+            target: Some(drp.calendar().day_id(CalendarDate::new(2026, 6, 1))),
         })
         .is_empty()
     );

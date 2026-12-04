@@ -95,6 +95,9 @@ pub use uicraft_primitives as primitives;
 #[cfg(feature = "runtime")]
 pub use uicraft_runtime as runtime;
 
+#[cfg(all(feature = "runtime", feature = "primitives"))]
+pub mod text_controls;
+
 #[cfg(feature = "agent")]
 pub use uicraft_agent as agent;
 
@@ -106,18 +109,20 @@ pub use uicraft_runtime::{
 
 /// Convenient re-exports for building applications with UICraft.
 pub mod prelude {
+    #[cfg(all(feature = "runtime", feature = "primitives"))]
+    pub use crate::text_controls::{SelectableText, editor_text_part, handle_text_input};
     pub use uicraft_behaviors::{
-        AgentMark, AriaViolation, AriaViolationKind, CanvasOptions, CanvasViewport, CheckedState,
-        ColorScheme, ColumnSortDirection, ComposedPrimitive, ContrastPreference, CursorIcon,
-        DismissReason, Easing, Effect, FocusRecovery, FocusVisible, InputEvent,
-        InteractionModality, InvalidState, Key, KeyChord, LiveRegion, MemoryStorage, Modifiers,
-        MotionPreference, NodeId, NumericRange, Orientation, PlatformProfile, Point, PointerButton,
-        PopupAlign, PopupOptions, PopupPosition, PopupSide, Rect, Role, Rope, ScrollModel,
-        SelectionMode, SemanticAction, SemanticsNode, SemanticsTree, ShortcutBinding, ShortcutId,
-        ShortcutRegistry, Size, SlotFlags, SlotIds, SlotSpec, Spring, SpringConfig, StorageValue,
-        TapEvent, TapGesture, TextBuffer, TimerId, Timestamp, Tween, UiStorage, UserPreferences,
-        VariableHeightVirtualizer, VirtualItemLayout, audit_semantics_tree, compute_popup_position,
-        define_primitive, ensure_caret_visible,
+        AgentMark, AriaViolation, AriaViolationKind, CanvasOptions, CanvasViewport, CaretBlink,
+        CheckedState, ColorScheme, ColumnSortDirection, ComposedPrimitive, ContrastPreference,
+        CursorIcon, DismissReason, Easing, Effect, FocusRecovery, FocusVisible, InputEvent,
+        InteractionModality, InvalidState, Key, KeyChord, LengthUnit, LiveRegion, MemoryStorage,
+        Modifiers, MotionPreference, NodeId, NumericRange, Orientation, PlatformProfile, Point,
+        PointerButton, PopupAlign, PopupKind, PopupOptions, PopupPosition, PopupSide, Rect, Role,
+        Rope, ScrollModel, SelectionMode, SemanticAction, SemanticsNode, SemanticsTree,
+        ShortcutBinding, ShortcutId, ShortcutRegistry, Size, SlotFlags, SlotIds, SlotSpec, Spring,
+        SpringConfig, StorageValue, TapEvent, TapGesture, TextBuffer, TimerId, Timestamp, Tween,
+        UiStorage, UserPreferences, VariableHeightVirtualizer, VirtualItemLayout,
+        audit_semantics_tree, compute_popup_position, define_primitive, ensure_caret_visible,
     };
 
     #[cfg(feature = "primitives")]
@@ -139,15 +144,15 @@ pub mod prelude {
         PathFillRule, PathVerb, PositionedGlyph, RendererPreference, RuntimeCx, Scene,
         ShapedLayout, SlotBinding, StrokeStyle, Style, StyleHotReloader, StyleSheet,
         StyleSheetError, SubpixelMode, SvgIcon, SvgPaint, SvgShape, TestHarness, TextAlign,
-        TextEditPaintStyle, TextEngine, TextMetrics, TextOverflow, TextRun, TextStyle, TokenValue,
-        TrayController, TraySpec, UnstyledTree, VectorPath, VectorPathBuilder, VirtualCodeLine,
-        VirtualCodePaintStyle, WcagLevel, WindowCommand, WindowConfig, WindowId, WindowInfo,
-        WindowManager, WrappedCodeLineMetrics, contrast_ratio, default_canvas_color,
-        encode_png_premultiplied_rgba, encode_png_rgba, flex_center, flex_col, flex_row,
-        grid_columns, grid_item, grid_layout, grid_place, measure_wrapped_code_line_height,
-        meets_wcag, paint_text_editor, paint_virtual_code_lines, paint_virtual_code_lines_wrapped,
-        parse_color_str, relative_luminance, run, run_with_renderer, show_file_dialog,
-        show_message_dialog, taffy,
+        TextEditPaintStyle, TextEngine, TextMetrics, TextOverflow, TextPart, TextPartEditor,
+        TextRun, TextStyle, TokenValue, TrayController, TraySpec, UnstyledTree, VectorPath,
+        VectorPathBuilder, VirtualCodeLine, VirtualCodePaintStyle, WcagLevel, WindowCommand,
+        WindowConfig, WindowId, WindowInfo, WindowManager, WrappedCodeLineMetrics, contrast_ratio,
+        default_canvas_color, encode_png_premultiplied_rgba, encode_png_rgba, flex_center,
+        flex_col, flex_row, grid_columns, grid_item, grid_layout, grid_place,
+        measure_wrapped_code_line_height, meets_wcag, paint_text_editor, paint_virtual_code_lines,
+        paint_virtual_code_lines_wrapped, parse_color_str, relative_luminance, run,
+        run_with_renderer, show_file_dialog, show_message_dialog, taffy,
     };
 
     #[cfg(feature = "agent")]

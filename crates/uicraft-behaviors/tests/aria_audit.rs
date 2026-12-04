@@ -10,6 +10,40 @@ fn base_window(children: impl IntoIterator<Item = NodeId>) -> SemanticsNode {
 }
 
 #[test]
+fn grid_cells_and_column_headers_require_a_row() {
+    let [root, grid, row, header, day] = [NodeId(0), NodeId(1), NodeId(2), NodeId(3), NodeId(4)];
+    let assemble = |with_row| {
+        let mut tree = SemanticsTree::new(root);
+        tree.push(base_window([grid]));
+        let node = SemanticsNode::new(grid, Role::Grid, "Calendar");
+        if with_row {
+            tree.push(node.with_children([row]));
+            tree.push(SemanticsNode::new(row, Role::GridRow, "").with_children([header, day]));
+        } else {
+            tree.push(node.with_children([header, day]));
+        }
+        tree.push(SemanticsNode::new(header, Role::ColumnHeader, "Monday"));
+        tree.push(SemanticsNode::new(
+            day,
+            Role::GridCell,
+            "Monday, November 23",
+        ));
+        tree
+    };
+    let flat = assemble(false).audit();
+    for id in [header, day] {
+        assert!(flat.iter().any(|violation| {
+            violation.node == id
+                && matches!(
+                    violation.kind,
+                    AriaViolationKind::InvalidRequiredContext { .. }
+                )
+        }));
+    }
+    assert!(assemble(true).audit().is_empty());
+}
+
+#[test]
 fn valid_complete_aria_1_2_tree_has_zero_violations() {
     let mut tree = SemanticsTree::new(NodeId(0)).with_focus(Some(NodeId(11)));
     tree.push(base_window([
@@ -143,6 +177,7 @@ fn detects_missing_accessible_names_and_required_states() {
         NodeId(6),
         NodeId(7),
         NodeId(8),
+        NodeId(9),
     ]));
     // Button rỗng tên -> MissingAccessibleName
     tree.push(SemanticsNode::new(NodeId(1), Role::Button, "   "));
@@ -167,11 +202,16 @@ fn detects_missing_accessible_names_and_required_states() {
         step: -1.0,
     });
     tree.push(bad_slider);
+    tree.push(SemanticsNode::new(NodeId(9), Role::ProgressIndicator, ""));
 
     let v = tree.audit();
     assert!(
         v.iter()
             .any(|x| x.node == NodeId(1) && x.kind == AriaViolationKind::MissingAccessibleName)
+    );
+    assert!(
+        v.iter()
+            .any(|x| x.node == NodeId(9) && x.kind == AriaViolationKind::MissingAccessibleName)
     );
     assert!(v.iter().any(
         |x| x.node == NodeId(2) && x.kind == AriaViolationKind::MissingRequiredState("checked")
@@ -233,7 +273,7 @@ fn detects_required_context_and_relationship_violations() {
         Role::TreeItem,
         "Stray TreeItem",
     ));
-    // GridCell ngoài Grid/GridRow
+    // GridCell ngoài GridRow
     tree.push(SemanticsNode::new(NodeId(5), Role::GridCell, "Stray Cell"));
     // Radio ngoài RadioGroup
     tree.push(

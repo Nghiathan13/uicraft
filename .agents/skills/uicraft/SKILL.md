@@ -18,7 +18,7 @@ description: Build native Rust desktop UIs with UICraft (uicraft umbrella crate 
 - `uicraft-primitives` (L3, only `uicraft-behaviors`): 57 headless primitives (29/29 WAI-ARIA APG + `CodeEditor` + `Field`/`SegmentedControl`/`Avatar`/`Separator`/`Timeline`), **100% Auto-Semantics**.
 - `uicraft-runtime` (L1+L4, 0% `winit` leak): `wgpu 30` + `tiny-skia` Exact Pixel Damage, Rich Text + Subpixel LCD AA, `UnstyledTree` (`mount_primitive` + `PartsConfig`), `StyleHotReloader`, `OsClipboard`, `EventProxy`, `FileStorage`, `TestHarness`.
 - `uicraft-agent`: `snapshot`, `observe` (`AgentObserver`/`SnapshotDelta`), `query`, `act`, 4 Guardrails, MCP stdio, CLI.
-- `uicraft-cli` (**0 runtime deps**): `uicraft new`, `uicraft add`, `uicraft theme`, `uicraft list`, `uicraft doctor` (`registry/`).
+- `uicraft-cli` (**0 runtime deps**): `uicraft new`, `uicraft add`, `uicraft theme`, `uicraft list`, `uicraft doctor`. The CLI embeds recipes and themes from `uicraft-components`.
 
 ## Rules for Every Path
 - **Don't hand-roll what UICraft ships:** Check `references/build-interface.md` before writing custom focus/ARIA.

@@ -2,14 +2,18 @@
 //!
 //! Conservatively track physical regions that must be replayed for a partial
 //! frame to match a full redraw.
-//! - Không sót viền (`stroke_width/2 + AA`), bóng đổ (`blur + offset`), hay glyph tràn biên.
+//! - Track snapped borders, shadows, and glyphs that extend outside layout bounds.
 //! - Không bao giờ bỏ sót `old_bounds` khi phần tử di chuyển/biến mất (chống ghosting 100%).
 //! - Nhận diện đúng đổi thứ tự Z-order (`[A, B]` -> `[B, A]`) và vùng cắt (`PushClip`/`PopClip`).
 //! - Tự động hợp nhất các rect chồng/kề nhau và chuyển sang [`DamageReport::Full`] khi diện tích
 //!   thay đổi vượt ngưỡng (`>= 65%` màn hình), đổi nền hoặc mất backing buffer.
 
+use crate::raster::{RasterClip, RasterRoundedRect, snap_text_clip};
 use crate::scene::{Color, DrawCmd, Scene, TextAlign, intersect_clip};
-use crate::text::{SubpixelMode, TextEngine, TextOverflow, TextStyle};
+use crate::text::{
+    SubpixelMode, TextEngine, TextOverflow, TextStyle, text_extent_px, text_origin_px,
+};
+use uicraft_behaviors::Rect;
 
 const MAX_DAMAGE_RECTS: usize = 16;
 const MERGE_ADJACENT_PX: u32 = 4;
@@ -255,13 +259,14 @@ fn stroke_interior(cmd: &DrawCmd, scale: f32, width: u32, height: u32) -> Option
     else {
         return None;
     };
-    // Keep both backends' strokes, rounded corners and antialiasing in the
-    // dirty bands. The center of a sufficiently large stroke contains no ink.
-    let inset = (radius.max(0.0) + stroke_width.max(0.0)) * scale + 2.0;
-    let inner_x = (rect.x as f32 * scale + inset).ceil();
-    let inner_y = (rect.y as f32 * scale + inset).ceil();
-    let inner_right = ((rect.x + rect.width) as f32 * scale - inset).floor();
-    let inner_bottom = ((rect.y + rect.height) as f32 * scale - inset).floor();
+    let border = RasterRoundedRect::stroke(*rect, *radius, *stroke_width, scale)?;
+    let inner = border.inner()?;
+    // Keep the inner curved corners and their antialiasing in the dirty bands.
+    let inset = f64::from(border.inner_radius().ceil()) + 1.0;
+    let inner_x = (inner.x + inset) as f32;
+    let inner_y = (inner.y + inset) as f32;
+    let inner_right = (inner.x + inner.width - inset) as f32;
+    let inner_bottom = (inner.y + inner.height - inset) as f32;
     DamageRect::from_f32_bounds([inner_x, inner_y, inner_right, inner_bottom], width, height)
 }
 
@@ -273,6 +278,11 @@ pub fn cmd_visual_bounds(cmd: &DrawCmd, scale: f32, active_clip: [f32; 4]) -> Op
         | DrawCmd::PushClip { .. }
         | DrawCmd::PushRoundedClip { .. }
         | DrawCmd::PopClip => return None,
+        DrawCmd::FillRoundedRect { rect, radius, .. }
+            if let Some(circle) = RasterRoundedRect::filled_circle(*rect, *radius, scale) =>
+        {
+            circle.paint_bounds()
+        }
         DrawCmd::FillRoundedRect { rect, .. }
         | DrawCmd::FillLinearGradient { rect, .. }
         | DrawCmd::FillRadialGradient { rect, .. }
@@ -289,17 +299,12 @@ pub fn cmd_visual_bounds(cmd: &DrawCmd, scale: f32, active_clip: [f32; 4]) -> Op
             let y1 = (rect.y + rect.height) as f32 * scale + 1.0;
             [x0, y0, x1, y1]
         }
-        DrawCmd::StrokeRoundedRect { rect, width, .. } => {
-            if rect.width <= 0.0 || rect.height <= 0.0 {
-                return None;
-            }
-            let pad = (*width * scale * 0.5).max(0.5) + 1.5;
-            let x0 = rect.x as f32 * scale - pad;
-            let y0 = rect.y as f32 * scale - pad;
-            let x1 = (rect.x + rect.width) as f32 * scale + pad;
-            let y1 = (rect.y + rect.height) as f32 * scale + pad;
-            [x0, y0, x1, y1]
-        }
+        DrawCmd::StrokeRoundedRect {
+            rect,
+            radius,
+            width,
+            ..
+        } => RasterRoundedRect::stroke(*rect, *radius, *width, scale)?.paint_bounds(),
         DrawCmd::BoxShadow {
             rect,
             blur,
@@ -317,29 +322,27 @@ pub fn cmd_visual_bounds(cmd: &DrawCmd, scale: f32, active_clip: [f32; 4]) -> Op
             let y1 = (rect.y as f32 + rect.height as f32 + *offset_y) * scale + pad;
             [x0, y0, x1, y1]
         }
-        DrawCmd::DrawText { rect, style, .. } => {
+        DrawCmd::DrawText {
+            rect, style, align, ..
+        } => {
             if rect.width <= 0.0 || rect.height <= 0.0 {
                 return None;
             }
             // Cộng lề an toàn cho dấu tiếng Việt (ascender/descender), gạch chân và subpixel filter.
             let pad = (style.size * scale * 0.25).clamp(3.0, 10.0);
-            let x0 = rect.x as f32 * scale - pad;
-            let y0 = rect.y as f32 * scale - pad;
-            let x1 = (rect.x + rect.width) as f32 * scale + pad;
-            let y1 = (rect.y + rect.height) as f32 * scale + pad;
-            [x0, y0, x1, y1]
+            let [x, y, w, h] = raster_text_box(*rect, *align, scale);
+            [x - pad, y - pad, x + w + pad, y + h + pad]
         }
-        DrawCmd::DrawRichText { rect, runs, .. } => {
+        DrawCmd::DrawRichText {
+            rect, runs, align, ..
+        } => {
             if rect.width <= 0.0 || rect.height <= 0.0 || runs.is_empty() {
                 return None;
             }
             let max_size = runs.iter().map(|r| r.style.size).fold(14.0_f32, f32::max);
             let pad = (max_size * scale * 0.25).clamp(3.0, 12.0);
-            let x0 = rect.x as f32 * scale - pad;
-            let y0 = rect.y as f32 * scale - pad;
-            let x1 = (rect.x + rect.width) as f32 * scale + pad;
-            let y1 = (rect.y + rect.height) as f32 * scale + pad;
-            [x0, y0, x1, y1]
+            let [x, y, w, h] = raster_text_box(*rect, *align, scale);
+            [x - pad, y - pad, x + w + pad, y + h + pad]
         }
         DrawCmd::FillPath { path, .. } => {
             let b = path.bounds()?;
@@ -363,12 +366,27 @@ pub fn cmd_visual_bounds(cmd: &DrawCmd, scale: f32, active_clip: [f32; 4]) -> Op
         }
     };
 
-    let clipped = intersect_clip(raw, active_clip);
+    let clip = if matches!(cmd, DrawCmd::DrawText { .. } | DrawCmd::DrawRichText { .. }) {
+        snap_text_clip(active_clip)
+    } else {
+        active_clip
+    };
+    let clipped = intersect_clip(raw, clip);
     if clipped[2] <= clipped[0] || clipped[3] <= clipped[1] {
         None
     } else {
         Some(clipped)
     }
+}
+
+fn raster_text_box(rect: Rect, align: TextAlign, scale: f32) -> [f32; 4] {
+    let [x, y] = text_origin_px(rect, align, scale);
+    [
+        x,
+        y,
+        text_extent_px(rect.width, scale),
+        text_extent_px(rect.height, scale),
+    ]
 }
 
 pub(crate) fn text_visual_bounds(
@@ -377,6 +395,7 @@ pub(crate) fn text_visual_bounds(
     clip: [f32; 4],
     text_engine: &mut TextEngine,
 ) -> Option<[f32; 4]> {
+    let clip = snap_text_clip(clip);
     if clip[2] <= clip[0] || clip[3] <= clip[1] {
         return None;
     }
@@ -424,12 +443,17 @@ impl FnvHasher {
     }
 }
 
-fn hash_cmd(cmd: &DrawCmd, clip_px: [f32; 4], clip_radius: f32) -> u64 {
+fn hash_cmd(cmd: &DrawCmd, clip: RasterClip, font_generation: u64, scale: f32) -> u64 {
     let mut h = FnvHasher::new();
-    for c in clip_px {
+    for c in clip.bounds {
         h.write_f32(c);
     }
-    h.write_f32(clip_radius);
+    h.write_f32(clip.radius);
+    if clip.radius > 0.0 {
+        for c in clip.rounded_bounds {
+            h.write_f32(c);
+        }
+    }
     match cmd {
         DrawCmd::Clear { r, g, b } => {
             h.write_u8(0);
@@ -540,10 +564,10 @@ fn hash_cmd(cmd: &DrawCmd, clip_px: [f32; 4], clip_radius: f32) -> u64 {
             align,
         } => {
             h.write_u8(4);
-            h.write_f64(rect.x);
-            h.write_f64(rect.y);
-            h.write_f64(rect.width);
-            h.write_f64(rect.height);
+            h.write_bytes(&font_generation.to_le_bytes());
+            for value in raster_text_box(*rect, *align, scale) {
+                h.write_f32(value);
+            }
             hash_text_style(&mut h, *style);
             h.write_u8(align_tag(*align));
             h.write_bytes(text.as_bytes());
@@ -555,10 +579,10 @@ fn hash_cmd(cmd: &DrawCmd, clip_px: [f32; 4], clip_radius: f32) -> u64 {
             overflow,
         } => {
             h.write_u8(9);
-            h.write_f64(rect.x);
-            h.write_f64(rect.y);
-            h.write_f64(rect.width);
-            h.write_f64(rect.height);
+            h.write_bytes(&font_generation.to_le_bytes());
+            for value in raster_text_box(*rect, *align, scale) {
+                h.write_f32(value);
+            }
             h.write_u8(align_tag(*align));
             h.write_u8(match overflow {
                 TextOverflow::Clip => 0,
@@ -932,11 +956,14 @@ fn stamp_scene(
     let scale_f = scale as f32;
     // Apply the implicit viewport clip to bounds below. Leave it out of the
     // command hash so unchanged commands can survive a viewport resize.
-    let root_clip = [0.0, 0.0, f32::INFINITY, f32::INFINITY];
-    let mut clip_stack: Vec<([f32; 4], f32)> = vec![(root_clip, 0.0)];
+    let root_clip = RasterClip::root([0.0, 0.0, f32::INFINITY, f32::INFINITY]);
+    let mut clip_stack = vec![root_clip];
     let mut clear_color = None;
     let mut resize_safe = true;
     let track_resize = text_engine.is_some();
+    let font_generation = text_engine
+        .as_deref()
+        .map_or(0, TextEngine::font_generation);
 
     for cmd in scene.commands() {
         match cmd {
@@ -944,26 +971,13 @@ fn stamp_scene(
                 clear_color = Some((*r, *g, *b));
             }
             DrawCmd::PushClip { rect } => {
-                let next = [
-                    rect.x as f32 * scale_f,
-                    rect.y as f32 * scale_f,
-                    (rect.x + rect.width) as f32 * scale_f,
-                    (rect.y + rect.height) as f32 * scale_f,
-                ];
-                let (cur, _) = *clip_stack.last().unwrap_or(&(root_clip, 0.0));
-                clip_stack.push((intersect_clip(cur, next), 0.0));
+                let parent = *clip_stack.last().unwrap_or(&root_clip);
+                clip_stack.push(parent.push(*rect, 0.0, scale_f));
             }
             DrawCmd::PushRoundedClip { rect, radius } => {
-                // Clipping a rounded rectangle to the viewport can move its corners.
                 resize_safe = false;
-                let next = [
-                    rect.x as f32 * scale_f,
-                    rect.y as f32 * scale_f,
-                    (rect.x + rect.width) as f32 * scale_f,
-                    (rect.y + rect.height) as f32 * scale_f,
-                ];
-                let (cur, _) = *clip_stack.last().unwrap_or(&(root_clip, 0.0));
-                clip_stack.push((intersect_clip(cur, next), radius.max(0.0) * scale_f));
+                let parent = *clip_stack.last().unwrap_or(&root_clip);
+                clip_stack.push(parent.push(*rect, *radius, scale_f));
             }
             DrawCmd::PopClip => {
                 if clip_stack.len() > 1 {
@@ -977,7 +991,12 @@ fn stamp_scene(
                 ) {
                     resize_safe = false;
                 }
-                let (active_clip, active_radius) = *clip_stack.last().unwrap_or(&(root_clip, 0.0));
+                let mut clip = *clip_stack.last().unwrap_or(&root_clip);
+                if matches!(cmd, DrawCmd::DrawText { .. } | DrawCmd::DrawRichText { .. }) {
+                    clip.bounds = snap_text_clip(clip.bounds);
+                    clip.rounded_bounds = snap_text_clip(clip.rounded_bounds);
+                }
+                let active_clip = clip.bounds;
                 let visual_bounds = match (cmd, text_engine.as_deref_mut()) {
                     (DrawCmd::DrawText { .. } | DrawCmd::DrawRichText { .. }, Some(_))
                         if active_clip[2].is_finite() && active_clip[3].is_finite() =>
@@ -997,7 +1016,7 @@ fn stamp_scene(
                         DamageRect::from_f32_bounds(fbounds, physical_width, physical_height)
                 {
                     out.push(StampedCmd {
-                        hash: hash_cmd(cmd, active_clip, active_radius),
+                        hash: hash_cmd(cmd, clip, font_generation, scale_f),
                         bounds,
                         opaque_fill: track_resize
                             .then(|| {
@@ -1005,7 +1024,7 @@ fn stamp_scene(
                                     cmd,
                                     scale_f,
                                     active_clip,
-                                    active_radius,
+                                    clip.radius,
                                     physical_width,
                                     physical_height,
                                 )

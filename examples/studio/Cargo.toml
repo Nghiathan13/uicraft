@@ -10,7 +10,8 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+uicraft = { path = "../../crates/uicraft" }
 uicraft-behaviors.workspace = true
+uicraft-components.workspace = true
 uicraft-primitives.workspace = true
-uicraft-runtime.workspace = true
-uicraft-agent.workspace = true
+uicraft-runtime = { workspace = true, features = ["native-dialogs"] }

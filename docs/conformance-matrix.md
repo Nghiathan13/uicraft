@@ -63,7 +63,7 @@ Bộ kiểm định tự động [semantics.rs](../crates/uicraft-behaviors/src/
 
 | Tiêu chí WCAG 2.2 | Cơ chế đảm bảo ở tầng thư viện |
 | :--- | :--- |
-| **1.4.3 / 1.4.6 / 1.4.11 Contrast** | `contrast_ratio`, `meets_wcag` (AA 4.5:1 / AAA 7:1 / Non-text 3:1) & `StyleSheet::audit_contrast` (toàn bộ 3 theme Geist đều đạt AAA). |
+| **1.4.3 / 1.4.6 / 1.4.11 Contrast** | `contrast_ratio`, `meets_wcag` (AA 4.5:1 / AAA 7:1 / Non-text 3:1) & `StyleSheet::audit_contrast` (cả 2 theme Geist `geist-dark` / `geist-light` đều đạt AAA). |
 | **1.4.13 Content on Hover or Focus** | `Tooltip` & `HoverCard` hỗ trợ `Escape` để đóng tức thì, không tự đóng khi di chuột qua `SafePolygon` vào nội dung (`HoverCard`), và hỗ trợ `SkipDelayGroup`. |
 | **2.1.1 Keyboard & 2.1.2 No Keyboard Trap** | 100% primitives điều khiển hoàn toàn bằng bàn phím; `FocusTrap` chỉ kích hoạt trong Modal (`Dialog`/`AlertDialog`/`Sheet`) và luôn giải phóng bằng `Escape` hoặc hành động xác nhận kèm `FocusRecovery`. |
 | **2.3.3 Animation from Interactions** | `UserPreferences::prefers_reduced_motion()` & `effective_duration_ms()` (CSS Media Queries L5) kết nối trực tiếp vào `RuntimeCx::preferences()`, `Tween::new_with_prefs`/`retarget_with_prefs` và `Spring::set_reduced_motion`/`apply_preferences`. |

@@ -533,7 +533,12 @@ impl BoxStyle {
                 width: rect.width + off * 2.0,
                 height: rect.height + off * 2.0,
             };
-            cx.stroke_rounded_rect(ring_rect, radius + off as f32, ring_w, ring_color);
+            cx.stroke_rounded_rect(
+                ring_rect,
+                (radius + off as f32).max(0.0),
+                ring_w,
+                ring_color,
+            );
         }
 
         if let Some(label) = text
@@ -547,24 +552,27 @@ impl BoxStyle {
                     cx.push_clip(rect);
                 }
             }
-            let style = TextStyle {
-                size: self.font_size.unwrap_or(14.0),
-                bold: self.font_bold.unwrap_or(false),
-                rgb: self.text_color.unwrap_or((255, 255, 255)),
-                family: self.font_family.unwrap_or(FontFamily::SansSerif),
-                weight: self.font_weight,
-                italic: self.font_italic.unwrap_or(false),
-                underline: self.text_underline.unwrap_or(false),
-                strikethrough: self.text_strikethrough.unwrap_or(false),
-                overflow: self.text_overflow.unwrap_or(TextOverflow::Clip),
-                subpixel: self.subpixel.unwrap_or(SubpixelMode::None),
-                ..TextStyle::default()
-            };
             let align = self.text_align.unwrap_or(TextAlign::Center);
-            cx.draw_text_aligned(rect, label, style, align);
+            cx.draw_text_aligned(rect, label, self.resolved_text_style(), align);
             if clipped {
                 cx.pop_clip();
             }
+        }
+    }
+
+    pub(crate) fn resolved_text_style(&self) -> TextStyle {
+        TextStyle {
+            size: self.font_size.unwrap_or(14.0),
+            bold: self.font_bold.unwrap_or(false),
+            rgb: self.text_color.unwrap_or((255, 255, 255)),
+            family: self.font_family.unwrap_or(FontFamily::SansSerif),
+            weight: self.font_weight,
+            italic: self.font_italic.unwrap_or(false),
+            underline: self.text_underline.unwrap_or(false),
+            strikethrough: self.text_strikethrough.unwrap_or(false),
+            overflow: self.text_overflow.unwrap_or(TextOverflow::Clip),
+            subpixel: self.subpixel.unwrap_or(SubpixelMode::None),
+            ..TextStyle::default()
         }
     }
 }
@@ -594,6 +602,17 @@ impl Style {
     /// Các biến thể đăng ký sau có độ ưu tiên cao hơn nếu cùng khớp.
     pub fn when(mut self, when: PartStateFlags, style: BoxStyle) -> Self {
         self.variants.push((when, style));
+        self
+    }
+
+    /// Transform state overlays while preserving the base style and rule order.
+    pub fn map_variants(
+        mut self,
+        mut map: impl FnMut(PartStateFlags, BoxStyle) -> BoxStyle,
+    ) -> Self {
+        for (flags, overlay) in &mut self.variants {
+            *overlay = map(*flags, *overlay);
+        }
         self
     }
 

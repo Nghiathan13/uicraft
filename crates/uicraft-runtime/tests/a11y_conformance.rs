@@ -14,6 +14,29 @@ use uicraft_behaviors::{
 use uicraft_runtime::a11y::{from_action_request, to_tree_update};
 
 #[test]
+fn password_text_is_masked_before_reaching_the_native_adapter() {
+    let id = NodeId(1);
+    let mut tree = SemanticsTree::new(NodeId(0));
+    tree.push(SemanticsNode::new(NodeId(0), Role::Window, "Password form").with_children([id]));
+    tree.push(
+        SemanticsNode::new(id, Role::PasswordInput, "Password")
+            .with_text_value("ééé")
+            .with_secret(),
+    );
+    assert!(tree.audit().is_empty());
+
+    let update = to_tree_update(&tree, 1.0);
+    let (_, password) = update
+        .nodes
+        .iter()
+        .find(|(node, _)| *node == AkNodeId(1))
+        .unwrap();
+    assert_eq!(password.role(), AkRole::PasswordInput);
+    assert_eq!(password.value(), Some("•••"));
+    assert!(password.supports_action(AkAction::SetValue));
+}
+
+#[test]
 fn maps_all_aria_1_2_attributes_and_relationships_losslessly_to_accesskit() {
     let mut tree = SemanticsTree::new(NodeId(0)).with_focus(Some(NodeId(10)));
     tree.push(
@@ -119,6 +142,14 @@ fn maps_all_aria_1_2_attributes_and_relationships_losslessly_to_accesskit() {
     assert_eq!(input.value(), Some("abc"));
     assert!(input.supports_action(AkAction::SetValue));
 
+    let label = find_ak(1);
+    assert_eq!(label.role(), AkRole::Label);
+    assert_eq!(label.value(), Some("Email Address"));
+    assert_eq!(label.label(), None);
+    assert!(label.live().is_none());
+    assert!(!label.supports_action(AkAction::Focus));
+    assert!(!label.supports_action(AkAction::Click));
+
     let ro = find_ak(11);
     assert!(ro.is_read_only());
     assert!(ro.supports_action(AkAction::Focus));
@@ -180,6 +211,8 @@ fn maps_every_role_variant_and_blocks_disabled_actions() {
         (Role::MenuBar, AkRole::MenuBar),
         (Role::Menu, AkRole::Menu),
         (Role::MenuItem, AkRole::MenuItem),
+        (Role::MenuItemCheckBox, AkRole::MenuItemCheckBox),
+        (Role::MenuItemRadio, AkRole::MenuItemRadio),
         (Role::Tree, AkRole::Tree),
         (Role::TreeItem, AkRole::TreeItem),
         (Role::Grid, AkRole::Grid),
@@ -204,6 +237,12 @@ fn maps_every_role_variant_and_blocks_disabled_actions() {
         (Role::Alert, AkRole::Alert),
         (Role::Status, AkRole::Status),
         (Role::Label, AkRole::Label),
+        (Role::Image, AkRole::Image),
+        (Role::List, AkRole::List),
+        (Role::ListItem, AkRole::ListItem),
+        (Role::DescriptionList, AkRole::DescriptionList),
+        (Role::Term, AkRole::Term),
+        (Role::Definition, AkRole::Definition),
     ];
 
     let mut tree = SemanticsTree::new(NodeId(0));

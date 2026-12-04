@@ -35,6 +35,8 @@ pub enum Role {
     MenuBar,
     Menu,
     MenuItem,
+    MenuItemCheckBox,
+    MenuItemRadio,
     Tree,
     TreeItem,
     Grid,
@@ -59,6 +61,13 @@ pub enum Role {
     Alert,
     Status,
     Label,
+    Image,
+    Separator,
+    List,
+    ListItem,
+    DescriptionList,
+    Term,
+    Definition,
 }
 
 /// Mức độ ưu tiên đọc thông báo động (`aria-live` trong WAI-ARIA 1.2).
@@ -68,6 +77,97 @@ pub enum LiveRegion {
     Off,
     Polite,
     Assertive,
+}
+
+macro_rules! autofill_purposes {
+    ($($variant:ident => $token:literal),+ $(,)?) => {
+        /// Mục đích autofill của field (`autocomplete` của HTML Living Standard §4.10.19.7.1).
+        ///
+        /// Đây là **metadata cho WCAG 1.3.5 Identify Input Purpose** + agent, KHÔNG phải
+        /// `aria-autocomplete` (thuộc tính gợi ý của combobox).
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum AutofillPurpose {
+            $($variant),+
+        }
+
+        impl AutofillPurpose {
+            /// Toàn bộ token hợp lệ theo spec (đúng thứ tự bảng của HTML Standard).
+            pub const ALL: &'static [Self] = &[$(Self::$variant),+];
+
+            /// Token viết thường dùng trong thuộc tính `autocomplete`.
+            pub const fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $token),+
+                }
+            }
+
+            /// Phân tích token `autocomplete` (case-insensitive), `None` nếu không hợp lệ.
+            pub fn from_token(token: &str) -> Option<Self> {
+                let lowered = token.to_ascii_lowercase();
+                Some(match lowered.as_str() {
+                    $($token => Self::$variant,)+
+                    _ => return None,
+                })
+            }
+        }
+    };
+}
+
+autofill_purposes! {
+    Name => "name",
+    HonorificPrefix => "honorific-prefix",
+    GivenName => "given-name",
+    AdditionalName => "additional-name",
+    FamilyName => "family-name",
+    HonorificSuffix => "honorific-suffix",
+    Nickname => "nickname",
+    Username => "username",
+    NewPassword => "new-password",
+    CurrentPassword => "current-password",
+    OneTimeCode => "one-time-code",
+    OrganizationTitle => "organization-title",
+    Organization => "organization",
+    StreetAddress => "street-address",
+    AddressLine1 => "address-line1",
+    AddressLine2 => "address-line2",
+    AddressLine3 => "address-line3",
+    AddressLevel4 => "address-level4",
+    AddressLevel3 => "address-level3",
+    AddressLevel2 => "address-level2",
+    AddressLevel1 => "address-level1",
+    Country => "country",
+    CountryName => "country-name",
+    PostalCode => "postal-code",
+    CcName => "cc-name",
+    CcGivenName => "cc-given-name",
+    CcAdditionalName => "cc-additional-name",
+    CcFamilyName => "cc-family-name",
+    CcNumber => "cc-number",
+    CcExp => "cc-exp",
+    CcExpMonth => "cc-exp-month",
+    CcExpYear => "cc-exp-year",
+    CcCsc => "cc-csc",
+    CcType => "cc-type",
+    TransactionCurrency => "transaction-currency",
+    TransactionAmount => "transaction-amount",
+    Language => "language",
+    Birthday => "bday",
+    BirthdayDay => "bday-day",
+    BirthdayMonth => "bday-month",
+    BirthdayYear => "bday-year",
+    Sex => "sex",
+    Url => "url",
+    Photo => "photo",
+    Tel => "tel",
+    TelCountryCode => "tel-country-code",
+    TelNational => "tel-national",
+    TelAreaCode => "tel-area-code",
+    TelLocal => "tel-local",
+    TelLocalPrefix => "tel-local-prefix",
+    TelLocalSuffix => "tel-local-suffix",
+    TelExtension => "tel-extension",
+    Email => "email",
+    Impp => "impp",
 }
 
 /// Trạng thái lỗi hợp lệ dữ liệu (`aria-invalid` trong WAI-ARIA 1.2).
@@ -115,11 +215,24 @@ pub enum SemanticAction {
     SetText(String),
 }
 
+/// The type of an interactive popup opened by a control (`aria-haspopup`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PopupKind {
+    Menu,
+    Listbox,
+    Tree,
+    Grid,
+    Dialog,
+}
+
 /// Mô tả ngữ nghĩa WAI-ARIA 1.2 đầy đủ của 1 phần tử UI đang sống trên màn hình.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SemanticsNode {
     pub id: NodeId,
     pub role: Role,
+    /// Optional human-readable name for a specialized use of the role (`aria-roledescription`).
+    pub role_description: Option<Cow<'static, str>>,
+    pub description: Option<Cow<'static, str>>,
     /// Nhãn dễ tiếp cận (`Cow<'static, str>` giúp nhãn tĩnh **0 cấp phát heap** mỗi frame!).
     pub label: Cow<'static, str>,
     pub bounds: Rect,
@@ -127,10 +240,21 @@ pub struct SemanticsNode {
 
     // === 1. WAI-ARIA 1.2 Widget States & Properties ===
     pub disabled: bool,
+    /// Allow focus on a node whose role does not normally receive focus, such as a static tab panel.
+    pub focusable: bool,
+    /// A disabled control can still receive focus, such as an expanded accordion header.
+    pub focusable_when_disabled: bool,
     pub checked: Option<CheckedState>,
     pub pressed: Option<CheckedState>,
     pub selected: Option<bool>,
+    /// This node represents the current page within a set (`aria-current="page"`).
+    pub current_page: bool,
+    /// This node represents the current step within a stepper (`aria-current="step"`).
+    pub current_step: bool,
+    /// This cell represents today's date (`aria-current="date"`).
+    pub current_date: bool,
     pub expanded: Option<bool>,
+    pub has_popup: Option<PopupKind>,
     pub value: Option<f64>,
     pub text_value: Option<String>,
     /// Chuỗi mô tả giá trị dễ đọc (`aria-valuetext`, vd: `"65%"`, `"205°"`).
@@ -144,12 +268,16 @@ pub struct SemanticsNode {
     pub required: bool,
     pub read_only: bool,
     pub placeholder: Option<String>,
+    /// Mục đích autofill (`autocomplete` của HTML) — WCAG 1.3.5.
+    pub autofill: Option<AutofillPurpose>,
     /// Cấp độ phân cấp 1-based theo WAI-ARIA (`aria-level`: Heading 1..=6, TreeItem >= 1).
     pub level: Option<usize>,
 
     // === 2. WAI-ARIA 1.2 Live Region Attributes ===
     pub live: LiveRegion,
     pub live_atomic: bool,
+    /// The region is being updated (`aria-busy`).
+    pub busy: bool,
 
     // === 3. WAI-ARIA 1.2 Relationship Attributes ===
     pub labelled_by: Vec<NodeId>,
@@ -161,6 +289,8 @@ pub struct SemanticsNode {
     pub pos_in_set: Option<usize>,
     /// Tổng số phần tử trong tập hợp (`aria-setsize`).
     pub set_size: Option<usize>,
+    /// One-based column position in a grid, including any omitted cells before this one.
+    pub column_index: Option<usize>,
 
     // === 4. AI Agent Guardrails ===
     pub agent: AgentMark,
@@ -171,14 +301,22 @@ impl SemanticsNode {
         Self {
             id,
             role,
+            role_description: None,
+            description: None,
             label: label.into(),
             bounds: Rect::default(),
             children: Vec::new(),
             disabled: false,
+            focusable: false,
+            focusable_when_disabled: false,
             checked: None,
             pressed: None,
             selected: None,
+            current_page: false,
+            current_step: false,
+            current_date: false,
             expanded: None,
+            has_popup: None,
             value: None,
             text_value: None,
             value_text: None,
@@ -191,9 +329,11 @@ impl SemanticsNode {
             required: false,
             read_only: false,
             placeholder: None,
+            autofill: None,
             level: None,
             live: LiveRegion::Off,
             live_atomic: false,
+            busy: false,
             labelled_by: Vec::new(),
             described_by: Vec::new(),
             controls: Vec::new(),
@@ -201,8 +341,20 @@ impl SemanticsNode {
             error_message: None,
             pos_in_set: None,
             set_size: None,
+            column_index: None,
             agent: AgentMark::default(),
         }
+    }
+
+    pub fn with_role_description(mut self, description: impl Into<Cow<'static, str>>) -> Self {
+        let description = description.into();
+        self.role_description = (!description.trim().is_empty()).then_some(description);
+        self
+    }
+
+    pub fn with_description(mut self, description: impl Into<Cow<'static, str>>) -> Self {
+        self.description = Some(description.into());
+        self
     }
 
     pub fn with_bounds(mut self, bounds: Rect) -> Self {
@@ -215,8 +367,38 @@ impl SemanticsNode {
         self
     }
 
+    pub fn with_current_page(mut self, current: bool) -> Self {
+        self.current_page = current;
+        self
+    }
+
+    pub fn with_current_step(mut self, current: bool) -> Self {
+        self.current_step = current;
+        self
+    }
+
+    pub fn with_current_date(mut self, current: bool) -> Self {
+        self.current_date = current;
+        self
+    }
+
+    pub fn with_column_index(mut self, column: usize) -> Self {
+        self.column_index = Some(column);
+        self
+    }
+
     pub fn with_disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    pub fn with_focusable(mut self, focusable: bool) -> Self {
+        self.focusable = focusable;
+        self
+    }
+
+    pub fn with_focusable_when_disabled(mut self, focusable: bool) -> Self {
+        self.focusable_when_disabled = focusable;
         self
     }
 
@@ -237,6 +419,11 @@ impl SemanticsNode {
 
     pub fn with_expanded(mut self, expanded: bool) -> Self {
         self.expanded = Some(expanded);
+        self
+    }
+
+    pub fn with_has_popup(mut self, kind: PopupKind) -> Self {
+        self.has_popup = Some(kind);
         self
     }
 
@@ -296,6 +483,12 @@ impl SemanticsNode {
         self
     }
 
+    /// Đặt mục đích autofill (WCAG 1.3.5 Identify Input Purpose).
+    pub fn with_autofill(mut self, purpose: AutofillPurpose) -> Self {
+        self.autofill = Some(purpose);
+        self
+    }
+
     pub fn with_level(mut self, level: usize) -> Self {
         self.level = Some(level);
         self
@@ -308,6 +501,11 @@ impl SemanticsNode {
 
     pub fn with_live_atomic(mut self, atomic: bool) -> Self {
         self.live_atomic = atomic;
+        self
+    }
+
+    pub fn with_busy(mut self, busy: bool) -> Self {
+        self.busy = busy;
         self
     }
 
@@ -478,6 +676,8 @@ fn requires_accessible_name(role: Role) -> bool {
             | Role::Tab
             | Role::ListboxOption
             | Role::MenuItem
+            | Role::MenuItemCheckBox
+            | Role::MenuItemRadio
             | Role::TreeItem
             | Role::GridCell
             | Role::ColumnHeader
@@ -486,7 +686,9 @@ fn requires_accessible_name(role: Role) -> bool {
             | Role::SearchBox
             | Role::SpinButton
             | Role::Slider
+            | Role::ProgressIndicator
             | Role::Meter
+            | Role::Image
             | Role::TextInput
             | Role::MultilineTextInput
             | Role::PasswordInput
@@ -594,10 +796,9 @@ pub fn audit_semantics_tree(tree: &SemanticsTree) -> Vec<AriaViolation> {
     if let Some(fid) = tree.focused {
         match nodes_by_id.get(&fid) {
             None => violations.push(AriaViolation::new(fid, AriaViolationKind::InvalidFocus)),
-            Some(fnode) if fnode.disabled => violations.push(AriaViolation::new(
-                fid,
-                AriaViolationKind::FocusedDisabledNode,
-            )),
+            Some(fnode) if fnode.disabled && !fnode.focusable_when_disabled => violations.push(
+                AriaViolation::new(fid, AriaViolationKind::FocusedDisabledNode),
+            ),
             _ => {}
         }
     }
@@ -710,12 +911,17 @@ pub fn audit_semantics_tree(tree: &SemanticsTree) -> Vec<AriaViolation> {
         let parent_role = parent_node.map(|p| p.role);
         let context_ok: Option<&'static str> = match node.role {
             Role::Tab if parent_role != Some(Role::TabList) => Some("TabList"),
+            Role::ListItem
+                if !has_ancestor_role(parent_id, &parent_map, &nodes_by_id, &[Role::List]) =>
+            {
+                Some("List")
+            }
             Role::ListboxOption
                 if !has_ancestor_role(parent_id, &parent_map, &nodes_by_id, &[Role::Listbox]) =>
             {
                 Some("Listbox")
             }
-            Role::MenuItem
+            Role::MenuItem | Role::MenuItemCheckBox | Role::MenuItemRadio
                 if !has_ancestor_role(
                     parent_id,
                     &parent_map,
@@ -736,9 +942,9 @@ pub fn audit_semantics_tree(tree: &SemanticsTree) -> Vec<AriaViolation> {
                 Some("Tree or TreeItem")
             }
             Role::GridCell | Role::ColumnHeader | Role::RowHeader
-                if !matches!(parent_role, Some(Role::Grid | Role::GridRow)) =>
+                if parent_role != Some(Role::GridRow) =>
             {
-                Some("Grid or GridRow")
+                Some("GridRow")
             }
             Role::GridRow
                 if !has_ancestor_role(parent_id, &parent_map, &nodes_by_id, &[Role::Grid]) =>
@@ -889,5 +1095,32 @@ mod tests {
             tree.find(NodeId(2)).unwrap().checked,
             Some(CheckedState::Indeterminate)
         );
+    }
+
+    #[test]
+    fn autofill_purposes_round_trip_every_html_token() {
+        assert_eq!(AutofillPurpose::ALL.len(), 54);
+        for purpose in AutofillPurpose::ALL {
+            let token = purpose.as_str();
+            assert_eq!(
+                AutofillPurpose::from_token(token),
+                Some(*purpose),
+                "token={token}"
+            );
+            assert_eq!(
+                AutofillPurpose::from_token(&token.to_ascii_uppercase()),
+                Some(*purpose),
+                "token phải parse case-insensitive"
+            );
+            assert!(!token.is_empty() && !token.contains(' '), "token={token}");
+        }
+
+        // `comment` từng bị ghi sai trong docs: HTML không có token này.
+        assert_eq!(AutofillPurpose::from_token("comment"), None);
+        assert_eq!(AutofillPurpose::from_token(""), None);
+
+        let node = SemanticsNode::new(NodeId(9), Role::TextInput, "Email")
+            .with_autofill(AutofillPurpose::Email);
+        assert_eq!(node.autofill, Some(AutofillPurpose::Email));
     }
 }

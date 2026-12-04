@@ -5,7 +5,8 @@
 //! Spec: W3C WAI-ARIA APG Switch Pattern
 
 use uicraft_behaviors::{
-    CheckedState, Effect, InputEvent, Key, NodeId, PointerButton, PressBehavior, ToggleBehavior,
+    CheckedState, Effect, InputEvent, Key, NodeId, PointerButton, PressBehavior, SemanticAction,
+    ToggleBehavior,
 };
 
 #[derive(Debug, Clone)]
@@ -34,6 +35,9 @@ impl Switch {
     }
 
     pub fn with_disabled(mut self, disabled: bool) -> Self {
+        if disabled {
+            self.set_focused(false);
+        }
         self.disabled = disabled;
         self
     }
@@ -120,6 +124,15 @@ impl Switch {
                 }
                 effects
             }
+            InputEvent::SemanticAction { target, action } if *target == self.id => match action {
+                SemanticAction::Focus => self.set_focused(true),
+                SemanticAction::Click => {
+                    let mut effects = vec![Effect::Activated(self.id)];
+                    effects.extend(self.toggle.toggle());
+                    effects
+                }
+                _ => Vec::new(),
+            },
             InputEvent::WindowFocused(false) => self.press.cancel(),
             _ => Vec::new(),
         }
@@ -155,5 +168,34 @@ mod tests {
             target: Some(NodeId(1)),
         });
         assert!(!sw.is_on());
+    }
+
+    #[test]
+    fn assistive_technology_can_focus_and_toggle_an_enabled_switch() {
+        let id = NodeId(1);
+        let mut switch = Switch::new(id, false);
+        let focus = InputEvent::SemanticAction {
+            target: id,
+            action: SemanticAction::Focus,
+        };
+        let click = InputEvent::SemanticAction {
+            target: id,
+            action: SemanticAction::Click,
+        };
+
+        assert!(switch.handle_event(&focus).contains(&Effect::SetFocus(id)));
+        let activated = switch.handle_event(&click);
+        assert!(activated.contains(&Effect::Activated(id)));
+        assert!(activated.contains(&Effect::CheckedChanged {
+            target: id,
+            state: CheckedState::Checked,
+        }));
+        assert!(switch.is_on());
+
+        switch = switch.with_disabled(true);
+        assert!(switch.handle_event(&focus).is_empty());
+        assert!(switch.handle_event(&click).is_empty());
+        assert!(!switch.is_focused());
+        assert!(switch.is_on());
     }
 }

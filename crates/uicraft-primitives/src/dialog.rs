@@ -90,24 +90,24 @@ impl Dialog {
 
         match event {
             InputEvent::PointerDown { button, target, .. } if *button == PointerButton::Primary => {
-                if *target == Some(self.backdrop_id) {
-                    // Click lớp nền tối ngoài hộp thoại -> đóng & trả focus.
-                    self.close()
-                } else if let Some(id) = *target
-                    && self.trap.contains(id)
-                {
-                    let mut effects = self.trap.set_focused(Some(id));
-                    effects.extend(self.press.pointer_down(*button, Some(id)));
-                    effects
-                } else {
-                    Vec::new()
+                let mut effects = self.trap.set_focused(*target);
+                if !effects.is_empty() {
+                    self.press.cancel_into(&mut effects);
                 }
+                let valid = target.filter(|id| *id == self.backdrop_id || self.trap.contains(*id));
+                self.press.pointer_down_into(*button, valid, &mut effects);
+                effects
             }
 
             InputEvent::PointerUp { button, target, .. } if *button == PointerButton::Primary => {
-                let valid = target.filter(|id| self.trap.contains(*id));
-                let mut effects = self.press.pointer_up(*button, valid);
-                self.close_if_action_activated(&mut effects);
+                let mut effects = self.press.pointer_up(*button, *target);
+                let backdrop_activation = Effect::Activated(self.backdrop_id);
+                if effects.contains(&backdrop_activation) {
+                    effects.retain(|effect| *effect != backdrop_activation);
+                    effects.extend(self.close());
+                } else {
+                    self.close_if_action_activated(&mut effects);
+                }
                 effects
             }
 
@@ -141,7 +141,11 @@ impl Dialog {
                     effects
                 }
                 SemanticAction::Focus if self.trap.contains(*target) => {
-                    self.trap.set_focused(Some(*target))
+                    let mut effects = self.trap.set_focused(Some(*target));
+                    if !effects.is_empty() {
+                        self.press.cancel_into(&mut effects);
+                    }
+                    effects
                 }
                 _ => Vec::new(),
             },
@@ -218,13 +222,20 @@ mod tests {
         let mut dialog = Dialog::new(NodeId(100), NodeId(101), NodeId(102), NodeId(103));
         dialog.open(Some(NodeId(9)));
 
-        // Click nền tối (Backdrop 101) -> đóng & trả focus về NodeId(9).
-        let effects = dialog.handle_event(&InputEvent::PointerDown {
+        // Click nền tối (Backdrop 101) -> đóng sau khi thả chuột & trả focus về NodeId(9).
+        dialog.handle_event(&InputEvent::PointerDown {
+            position: Default::default(),
+            button: PointerButton::Primary,
+            target: Some(NodeId(101)),
+        });
+        assert!(dialog.is_open());
+        let effects = dialog.handle_event(&InputEvent::PointerUp {
             position: Default::default(),
             button: PointerButton::Primary,
             target: Some(NodeId(101)),
         });
         assert!(!dialog.is_open());
+        assert!(!effects.contains(&Effect::Activated(NodeId(101))));
         assert!(effects.contains(&Effect::SetFocus(NodeId(9))));
 
         // Mở lại rồi click Confirm (103) -> phát Activated(103), đóng & trả focus về NodeId(9).
@@ -242,5 +253,33 @@ mod tests {
         assert!(up.contains(&Effect::Activated(NodeId(103))));
         assert!(up.contains(&Effect::SetFocus(NodeId(9))));
         assert!(!dialog.is_open());
+    }
+
+    #[test]
+    fn backdrop_dismissal_cancels_when_released_inside_or_when_window_loses_focus() {
+        let mut dialog = Dialog::new(NodeId(100), NodeId(101), NodeId(102), NodeId(103));
+        dialog.open(Some(NodeId(9)));
+        let down = InputEvent::PointerDown {
+            position: Default::default(),
+            button: PointerButton::Primary,
+            target: Some(NodeId(101)),
+        };
+        dialog.handle_event(&down);
+        dialog.handle_event(&InputEvent::PointerUp {
+            position: Default::default(),
+            button: PointerButton::Primary,
+            target: Some(NodeId(103)),
+        });
+        assert!(dialog.is_open());
+        assert!(dialog.is_focused(NodeId(102)));
+
+        dialog.handle_event(&down);
+        dialog.handle_event(&InputEvent::WindowFocused(false));
+        dialog.handle_event(&InputEvent::PointerUp {
+            position: Default::default(),
+            button: PointerButton::Primary,
+            target: Some(NodeId(101)),
+        });
+        assert!(dialog.is_open());
     }
 }

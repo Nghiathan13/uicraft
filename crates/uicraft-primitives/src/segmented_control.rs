@@ -1,18 +1,15 @@
-//! Primitive `SegmentedControl` (bộ chọn phân đoạn đơn — chuẩn Vercel / macOS / UI SDK):
-//! - Ghép `RovingFocus` + `SelectionModel::Single`, điều hướng bàn phím `Left`/`Right`/`Home`/`End`
-//!   hoặc click chuột.
-//! - Auto-Semantics chuẩn WAI-ARIA 1.2 (`Role::RadioGroup` + `Role::Radio` kèm `checked`,
-//!   `pos_in_set`, `set_size` — 0 vi phạm `audit_semantics_tree()`).
+//! Single-choice segments with WAI-ARIA radio semantics and shared radio interaction.
 //!
-//! Spec: Apple macOS HIG + Vercel UI SDK `SegmentedControl` + WAI-ARIA APG Radio Group
+//! Spec: W3C WAI-ARIA APG Radio Group Pattern (Segmented Control)
 
 use std::borrow::Cow;
 
 use uicraft_behaviors::{
-    CheckedState, Effect, FocusItem, InputEvent, Key, NodeId, Orientation, PointerButton, Rect,
-    Role, RovingFocus, RovingFocusOptions, SelectionMode, SelectionModel, SemanticAction,
+    CheckedState, Effect, FocusItem, InputEvent, Key, NodeId, Orientation, Rect, Role,
     SemanticsNode,
 };
+
+use crate::RadioGroup;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SegmentItem {
@@ -40,10 +37,8 @@ impl SegmentItem {
 
 pub struct SegmentedControl {
     group_id: NodeId,
-    orientation: Orientation,
     items: Vec<SegmentItem>,
-    roving: RovingFocus,
-    selection: SelectionModel,
+    radio: RadioGroup,
 }
 
 impl SegmentedControl {
@@ -62,7 +57,7 @@ impl SegmentedControl {
         initial_selected: Option<NodeId>,
     ) -> Self {
         let items: Vec<SegmentItem> = items.into_iter().collect();
-        let focus_items: Vec<FocusItem> = items
+        let focus_items = items
             .iter()
             .map(|it| {
                 if it.disabled {
@@ -72,30 +67,10 @@ impl SegmentedControl {
                 }
             })
             .collect();
-        let mut roving = RovingFocus::new(
-            focus_items,
-            RovingFocusOptions {
-                orientation,
-                loop_navigation: true,
-            },
-        );
-        let mut selection = SelectionModel::new(SelectionMode::Single, false);
-
-        let default_id = initial_selected
-            .filter(|id| items.iter().any(|it| it.id == *id && !it.disabled))
-            .or_else(|| items.iter().find(|it| !it.disabled).map(|it| it.id));
-
-        if let Some(id) = default_id {
-            let _ = roving.set_focused(Some(id));
-            let _ = selection.select(id);
-        }
-
         Self {
             group_id,
-            orientation,
             items,
-            roving,
-            selection,
+            radio: RadioGroup::new(focus_items, orientation, initial_selected),
         }
     }
 
@@ -108,7 +83,7 @@ impl SegmentedControl {
     }
 
     pub fn selected_id(&self) -> Option<NodeId> {
-        self.selection.first_selected()
+        self.radio.selected()
     }
 
     pub fn selected_value(&self) -> Option<&str> {
@@ -120,61 +95,103 @@ impl SegmentedControl {
     }
 
     pub fn is_selected(&self, id: NodeId) -> bool {
-        self.selection.is_selected(id)
+        self.radio.is_selected(id)
     }
 
     pub fn focused(&self) -> Option<NodeId> {
-        self.roving.focused()
+        self.radio.focused()
+    }
+
+    pub fn contains(&self, id: NodeId) -> bool {
+        self.radio.contains(id)
+    }
+
+    pub fn is_pressed(&self, id: NodeId) -> bool {
+        self.radio.is_pressed(id)
+    }
+
+    pub fn set_focused(&mut self, target: Option<NodeId>) -> Vec<Effect> {
+        self.radio.set_focused(target)
     }
 
     pub fn select(&mut self, id: NodeId) -> Vec<Effect> {
-        if self.items.iter().any(|it| it.id == id && it.disabled)
-            || !self.items.iter().any(|it| it.id == id)
-        {
+        if !self.contains(id) || self.radio.is_disabled(id) {
             return Vec::new();
         }
-        let mut eff = self.roving.set_focused(Some(id));
-        eff.extend(self.selection.select(id));
-        eff.push(Effect::RequestRedraw);
-        eff
+        let mut effects = self.radio.set_focused(Some(id));
+        effects.extend(self.radio.select(id));
+        effects
     }
 
     pub fn handle_event(&mut self, event: &InputEvent) -> Vec<Effect> {
-        match event {
-            InputEvent::PointerDown {
-                button: PointerButton::Primary,
-                target: Some(id),
-                ..
-            } if self.items.iter().any(|it| it.id == *id && !it.disabled) => self.select(*id),
-
-            InputEvent::KeyDown { key, .. } => {
-                if matches!(key, Key::Space | Key::Enter) {
-                    if let Some(id) = self.roving.focused() {
-                        return self.select(id);
-                    }
-                    return Vec::new();
-                }
-                let moved = self.roving.handle_key_down(key);
-                if !moved.is_empty()
-                    && let Some(focused) = self.roving.focused()
-                {
-                    let mut eff = moved;
-                    eff.extend(self.selection.select(focused));
-                    eff.push(Effect::RequestRedraw);
-                    return eff;
-                }
-                moved
+        if let InputEvent::KeyDown {
+            key,
+            modifiers,
+            repeat,
+        } = event
+            && let Some(focused) = self.focused()
+            && !modifiers.ctrl
+            && !modifiers.alt
+            && !modifiers.meta
+        {
+            // Keep the established shortcuts in addition to the radio group keys.
+            let target = match key {
+                Key::Home => self
+                    .items
+                    .iter()
+                    .find(|item| !item.disabled)
+                    .map(|item| item.id),
+                Key::End => self
+                    .items
+                    .iter()
+                    .rfind(|item| !item.disabled)
+                    .map(|item| item.id),
+                Key::Enter if !repeat => Some(focused),
+                _ => None,
+            };
+            if let Some(target) = target {
+                return self.select(target);
             }
-
-            InputEvent::SemanticAction {
-                target,
-                action: SemanticAction::Click | SemanticAction::Focus,
-            } if self.items.iter().any(|it| it.id == *target && !it.disabled) => {
-                self.select(*target)
-            }
-
-            _ => Vec::new(),
         }
+        self.radio.handle_event(event)
+    }
+
+    pub fn group_semantics(
+        &self,
+        label: impl Into<Cow<'static, str>>,
+        bounds: Rect,
+    ) -> SemanticsNode {
+        SemanticsNode::new(self.group_id, Role::RadioGroup, label)
+            .with_bounds(bounds)
+            .with_orientation(self.radio.orientation())
+            .with_children(self.items.iter().map(|item| item.id))
+    }
+
+    pub fn item_semantics(&self, item: &SegmentItem, bounds: Rect) -> SemanticsNode {
+        let index = self.items.iter().position(|entry| entry.id == item.id);
+        self.item_semantics_at(item, bounds, index)
+    }
+
+    fn item_semantics_at(
+        &self,
+        item: &SegmentItem,
+        bounds: Rect,
+        index: Option<usize>,
+    ) -> SemanticsNode {
+        let mut node = SemanticsNode::new(item.id, Role::Radio, item.label.clone())
+            .with_bounds(bounds)
+            .with_disabled(item.disabled)
+            .with_checked(if self.is_selected(item.id) {
+                CheckedState::Checked
+            } else {
+                CheckedState::Unchecked
+            });
+        if let Some(index) = index {
+            node = node
+                .with_pos_in_set(index + 1)
+                .with_set_size(self.items.len());
+        }
+        node
     }
 
     pub fn semantics_nodes(
@@ -183,28 +200,10 @@ impl SegmentedControl {
         group_bounds: Rect,
         item_bounds: impl Fn(NodeId) -> Rect,
     ) -> Vec<SemanticsNode> {
-        let total = self.items.len();
-        let mut out = Vec::with_capacity(total + 1);
-        out.push(
-            SemanticsNode::new(self.group_id, Role::RadioGroup, group_label)
-                .with_bounds(group_bounds)
-                .with_orientation(self.orientation)
-                .with_children(self.items.iter().map(|it| it.id)),
-        );
+        let mut out = Vec::with_capacity(self.items.len() + 1);
+        out.push(self.group_semantics(group_label, group_bounds));
         for (idx, item) in self.items.iter().enumerate() {
-            let checked = if self.is_selected(item.id) {
-                CheckedState::Checked
-            } else {
-                CheckedState::Unchecked
-            };
-            out.push(
-                SemanticsNode::new(item.id, Role::Radio, item.label.clone())
-                    .with_bounds(item_bounds(item.id))
-                    .with_checked(checked)
-                    .with_disabled(item.disabled)
-                    .with_pos_in_set(idx + 1)
-                    .with_set_size(total),
-            );
+            out.push(self.item_semantics_at(item, item_bounds(item.id), Some(idx)));
         }
         out
     }

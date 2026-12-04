@@ -128,6 +128,41 @@ fn apg_button_toggle_button_and_toggle_group_with_aria_audit() {
 }
 
 #[test]
+fn button_ignores_secondary_press_and_cancels_focus_when_disabled() {
+    let id = NodeId(1);
+    let mut button = Button::new(id);
+    let secondary_down = |target| InputEvent::PointerDown {
+        position: Point::default(),
+        button: PointerButton::Secondary,
+        target,
+    };
+    assert!(button.handle_event(&secondary_down(Some(id))).is_empty());
+    assert!(!button.is_focused());
+
+    button.set_focused(true);
+    assert!(button.handle_event(&secondary_down(None)).is_empty());
+    assert!(button.is_focused());
+    button.handle_event(&InputEvent::KeyDown {
+        key: Key::Space,
+        repeat: false,
+        modifiers: Modifiers::default(),
+    });
+    assert!(button.is_pressed());
+    let focus = button.set_disabled(true);
+    assert!(focus.contains(&Effect::ClearFocus));
+    assert!(!button.is_focused());
+    assert!(!button.is_pressed());
+
+    button.set_disabled(false);
+    button.set_focused(true);
+    assert!(
+        button
+            .handle_event(&InputEvent::KeyUp { key: Key::Space })
+            .is_empty()
+    );
+}
+
+#[test]
 fn apg_progress_meter_and_vertical_range_slider_contracts() {
     let mut prog = Progress::determinate(NodeId(20), 0.0, 100.0, 45.0);
     assert_eq!(prog.fraction(), Some(0.45));
@@ -174,13 +209,30 @@ fn apg_progress_meter_and_vertical_range_slider_contracts() {
     // Kéo chuột trên trục dọc (đỉnh y=0 -> 100.0, đáy y=200 -> 0.0)
     let _ = rs.handle_event(
         &InputEvent::PointerDown {
+            position: Point { x: 10.0, y: 80.0 },
+            button: PointerButton::Primary,
+            target: Some(NodeId(24)),
+        },
+        rect(0.0, 0.0, 20.0, 200.0),
+    );
+    let _ = rs.handle_event(
+        &InputEvent::PointerMoved {
+            position: Point { x: 10.0, y: 20.0 },
+            target: Some(NodeId(24)),
+        },
+        rect(0.0, 0.0, 20.0, 200.0),
+    );
+    assert_eq!(rs.high(), 90.0);
+    assert_eq!(rs.committed_range(), (50.0, 60.0));
+    let _ = rs.handle_event(
+        &InputEvent::PointerUp {
             position: Point { x: 10.0, y: 20.0 },
             button: PointerButton::Primary,
             target: Some(NodeId(24)),
         },
         rect(0.0, 0.0, 20.0, 200.0),
     );
-    assert_eq!(rs.high(), 90.0);
+    assert_eq!(rs.committed_range(), (50.0, 90.0));
 
     let [lo_sem, hi_sem] = rs.semantics_nodes(
         "Min Price",
@@ -379,7 +431,7 @@ fn apg_menubar_context_menu_nested_submenu_checkbox_radio_and_safe_polygon() {
         modifiers: Modifiers::default(),
     });
     let _ = bar.handle_event(&InputEvent::KeyDown {
-        key: Key::Enter,
+        key: Key::Space,
         repeat: false,
         modifiers: Modifiers::default(),
     });
@@ -401,7 +453,7 @@ fn apg_menubar_context_menu_nested_submenu_checkbox_radio_and_safe_polygon() {
     let bar_nodes = bar.semantics_nodes("Main Menu", rect(0.0, 0.0, 600.0, 28.0), |_| {
         rect(0.0, 28.0, 160.0, 28.0)
     });
-    wrap_and_audit(vec![NodeId(200), NodeId(210), NodeId(220)], bar_nodes);
+    wrap_and_audit(vec![NodeId(200)], bar_nodes);
 
     // Chọn Radio "SVG" trong Submenu -> PNG tự tắt, SVG bật!
     let _ = bar.handle_event(&InputEvent::KeyDown {
@@ -410,7 +462,7 @@ fn apg_menubar_context_menu_nested_submenu_checkbox_radio_and_safe_polygon() {
         modifiers: Modifiers::default(),
     });
     let _ = bar.handle_event(&InputEvent::KeyDown {
-        key: Key::Enter,
+        key: Key::Space,
         repeat: false,
         modifiers: Modifiers::default(),
     });

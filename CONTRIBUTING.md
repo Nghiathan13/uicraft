@@ -10,7 +10,7 @@ Before opening a PR, please keep these architectural boundaries intact (enforced
 2. **`crates/uicraft-primitives` (Layer 3):** MUST depend **only** on `uicraft-behaviors`. Every primitive must emit WAI-ARIA 1.2 Auto-Semantics that pass `audit_semantics_tree(&tree).is_empty()`.
 3. **`crates/uicraft-runtime` (Layer 1 + 4):** Zero hardcoded colors or themes in core crates; **0% `winit` types** in the public API; preserve 100.00% Exact Pixel Damage on both GPU (`wgpu`) and CPU (`tiny-skia`).
 4. **`crates/uicraft-agent`:** Keep `snapshot`, `observe`, `query`, `act`, and all 4 Guardrails (`secret`, `off_limits`, `disabled`/`read_only`, `confirm`) tested and token-efficient.
-5. **`crates/uicraft-cli` & `registry/`:** `uicraft-cli` MUST keep **0 runtime dependencies**. Styled Geist recipes live exclusively in `registry/` and must compile cleanly under `RUSTFLAGS="-D warnings"`.
+5. `crates/uicraft-cli` has **0 runtime dependencies**. The styled Geist recipes in `crates/uicraft-components` must compile cleanly under `RUSTFLAGS="-D warnings"`.
 
 ## Local Development Setup
 
@@ -43,7 +43,7 @@ python3 scripts/check_budget.py --check-cli-binary
 
 - **New Behavior:** Add to `crates/uicraft-behaviors/src/`, export from `lib.rs` and `crates/uicraft/src/lib.rs` (`prelude`), and include deterministic unit tests (plus `proptest` where applicable).
 - **New Primitive:** Add to `crates/uicraft-primitives/src/`, wire Auto-Semantics, add an integration test asserting `audit_semantics_tree(&tree).is_empty()`.
-- **New Geist Recipe:** Add to `registry/components/`, register in `crates/uicraft-cli/src/registry.rs`, and verify `cargo test -p uicraft-cli` compiles the recipe inside a fresh scaffolded app.
+- Add new Geist recipes to `crates/uicraft-components/src/` and update the module exports and source catalog in `lib.rs`. Register each recipe in `crates/uicraft-cli/src/registry.rs`, then run `cargo test -p uicraft-components -p uicraft-cli` to check that the embedded recipe compiles in a scaffolded app.
 - **Updating `SKILL.md`:** Keep `docs/SKILL.md` and `.agents/skills/uicraft/SKILL.md` identical and under the word/byte limit in `size-budget.json`.
 
 ## Pull Request Process

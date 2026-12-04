@@ -171,6 +171,14 @@ impl Color2D {
         self.color
     }
 
+    pub const fn area_id(&self) -> NodeId {
+        self.area_id
+    }
+
+    pub const fn step(&self) -> f64 {
+        self.step
+    }
+
     pub fn is_dragging(&self) -> bool {
         self.drag.is_dragging()
     }
@@ -233,12 +241,17 @@ impl Color2D {
 
     pub fn handle_key_down(&mut self, key: &Key, large: bool) -> Vec<Effect> {
         let d = if large { self.step * 2.0 } else { self.step };
+        let large_step = self.step * 2.0;
         let prev = (self.color.s, self.color.v);
         match key {
             Key::ArrowRight => self.color.s = (self.color.s + d).clamp(0.0, 1.0),
             Key::ArrowLeft => self.color.s = (self.color.s - d).clamp(0.0, 1.0),
             Key::ArrowUp => self.color.v = (self.color.v + d).clamp(0.0, 1.0),
             Key::ArrowDown => self.color.v = (self.color.v - d).clamp(0.0, 1.0),
+            Key::PageUp => self.color.v = (self.color.v + large_step).clamp(0.0, 1.0),
+            Key::PageDown => self.color.v = (self.color.v - large_step).clamp(0.0, 1.0),
+            Key::Home => self.color.s = 0.0,
+            Key::End => self.color.s = 1.0,
             _ => return Vec::new(),
         }
         if (self.color.s, self.color.v) != prev {
@@ -287,6 +300,14 @@ mod tests {
 
         c.handle_key_down(&Key::ArrowDown, true); // -0.10
         assert!((c.color().v - 0.9).abs() < 0.001);
+        c.handle_key_down(&Key::PageDown, false); // -0.10
+        assert!((c.color().v - 0.8).abs() < 0.001);
+        c.handle_key_down(&Key::PageUp, false); // +0.10
+        assert!((c.color().v - 0.9).abs() < 0.001);
+        c.handle_key_down(&Key::Home, false);
+        assert_eq!(c.color().s, 0.0);
+        c.handle_key_down(&Key::End, false);
+        assert_eq!(c.color().s, 1.0);
     }
 
     #[test]

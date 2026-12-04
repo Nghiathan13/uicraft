@@ -201,16 +201,38 @@ impl Scene {
 /// CPU (`tiny-skia`) lẫn headless test!
 pub struct PaintCx<'a> {
     viewport: Size,
+    scale_factor: f64,
     scene: &'a mut Scene,
 }
 
 impl<'a> PaintCx<'a> {
     pub fn new(viewport: Size, scene: &'a mut Scene) -> Self {
-        Self { viewport, scene }
+        Self::new_with_scale(viewport, scene, 1.0)
+    }
+
+    /// Create a paint context for a surface with the given device-pixel scale.
+    pub fn new_with_scale(viewport: Size, scene: &'a mut Scene, scale_factor: f64) -> Self {
+        Self {
+            viewport,
+            scale_factor: f64::from((scale_factor as f32).max(0.01)),
+            scene,
+        }
     }
 
     pub fn viewport(&self) -> Size {
         self.viewport
+    }
+
+    pub fn scale_factor(&self) -> f64 {
+        self.scale_factor
+    }
+
+    /// Nối toàn bộ draw command của một [`Scene`] đã dựng sẵn vào scene hiện tại.
+    ///
+    /// Dùng cho các escape hatch cần `TextEngine` (vd syntax-highlighted code panel) mà
+    /// `App::paint` không có engine: dựng scene trong `layout_window_with_text` rồi replay.
+    pub fn append_scene(&mut self, scene: &Scene) {
+        self.scene.commands.extend(scene.commands.iter().cloned());
     }
 
     pub fn clear(&mut self, r: u8, g: u8, b: u8) {
@@ -261,6 +283,8 @@ impl<'a> PaintCx<'a> {
         });
     }
 
+    /// Draw an inside border with edges and thickness snapped to physical pixels.
+    /// Rounded corners are antialiased.
     pub fn stroke_rounded_rect(&mut self, rect: Rect, radius: f32, width: f32, color: Color) {
         self.scene.push(DrawCmd::StrokeRoundedRect {
             rect,
@@ -377,6 +401,31 @@ impl<'a> PaintCx<'a> {
             style,
             align,
         });
+    }
+
+    /// Place a single line of text at the vertical center of its bounds.
+    /// `align` controls horizontal alignment within the available width.
+    pub fn draw_text_line(
+        &mut self,
+        bounds: Rect,
+        text: impl Into<Cow<'static, str>>,
+        style: TextStyle,
+        align: TextAlign,
+    ) {
+        let line_height = (style.size * style.line_height_multiplier(align)).max(1.0);
+        let height = f64::from(line_height).min(bounds.height);
+        if bounds.width > 0.0 && height > 0.0 {
+            self.draw_text_aligned(
+                Rect {
+                    y: bounds.y + (bounds.height - height) * 0.5,
+                    height,
+                    ..bounds
+                },
+                text,
+                style,
+                align,
+            );
+        }
     }
 
     /// Vẽ đoạn văn **Rich Text** gồm nhiều [`TextRun`] (trộn màu, font, đậm/nghiêng, gạch chân,

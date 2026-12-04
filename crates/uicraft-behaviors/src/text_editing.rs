@@ -7,10 +7,68 @@
 //!   double-click chọn từ (`select_word_at`), triple-click chọn dòng (`select_line_at`).
 //! - **Auto-Scroll Caret (`ensure_caret_visible`)**: tính offset cuộn ngang & dọc tối thiểu giữ con trỏ trong khung nhìn.
 //! - **IME composition (`preedit`/`commit`)**, Clipboard (`Copy`/`Cut`/`Paste`), và Undo/Redo (`History`).
+//! - **`maxlength`/`minlength` theo [`LengthUnit`]**: `Graphemes` (mặc định), `CodePoints`, hoặc
+//!   `CodeUnits` (UTF-16 — đúng HTML/Infra `length`); luôn cắt tại biên grapheme, không tách surrogate pair.
 //!
 //! Spec: Unicode UAX #29 (Grapheme Cluster Boundaries) + macOS Cocoa / Windows Desktop Text Editing
 
 use crate::{Effect, History, NodeId, Point, Rect, Size, Timestamp};
+
+/// Đơn vị đo độ dài văn bản cho `maxlength` / `minlength`.
+///
+/// HTML đo bằng `length` = **UTF-16 code unit** (Infra Standard §6), trong khi native UX thường đếm
+/// theo grapheme cluster. UICraft vì vậy cho phép chọn đơn vị tường minh thay vì hardcode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LengthUnit {
+    /// Cụm grapheme theo UAX #29 — đơn vị người dùng nhìn thấy (mặc định).
+    #[default]
+    Graphemes,
+    /// Unicode scalar value (`chars().count()`).
+    CodePoints,
+    /// UTF-16 code unit (`encode_utf16().count()`) — parity web với `maxlength` / JS `.length`.
+    CodeUnits,
+}
+
+impl LengthUnit {
+    /// Đo độ dài `text` theo đơn vị này.
+    pub fn measure(self, text: &str) -> usize {
+        match self {
+            Self::Graphemes => grapheme_count(text),
+            Self::CodePoints => text.chars().count(),
+            Self::CodeUnits => text.encode_utf16().count(),
+        }
+    }
+
+    /// Cắt `text` tại **biên grapheme** gần nhất sao cho độ dài ≤ `max` đơn vị.
+    ///
+    /// Không bao giờ tách cụm tiếng Việt NFD, emoji ZWJ hay surrogate pair. Nếu cụm đầu tiên đã
+    /// vượt `max`, trả về chuỗi rỗng (thao tác chèn bị từ chối toàn bộ).
+    pub fn truncate(self, text: &str, max: usize) -> &str {
+        let mut used = 0usize;
+        let mut idx = 0usize;
+        while idx < text.len() {
+            let next = next_grapheme_boundary(text, idx);
+            let width = self.measure(&text[idx..next]);
+            if used.saturating_add(width) > max {
+                break;
+            }
+            used += width;
+            idx = next;
+        }
+        &text[..idx]
+    }
+}
+
+/// Đếm cụm grapheme (UAX #29) bằng chính `next_grapheme_boundary` của module này.
+fn grapheme_count(text: &str) -> usize {
+    let mut count = 0usize;
+    let mut idx = 0usize;
+    while idx < text.len() {
+        idx = next_grapheme_boundary(text, idx);
+        count += 1;
+    }
+    count
+}
 
 #[derive(Debug, Clone)]
 pub struct TextBuffer {
@@ -26,6 +84,14 @@ pub struct TextBuffer {
     preedit: Option<String>,
     multiline: bool,
     history: History<(String, usize)>,
+    /// Giới hạn độ dài tối đa (HTML `maxlength`), đo theo [`Self::length_unit`].
+    max_length: Option<usize>,
+    /// Giới hạn độ dài tối thiểu (HTML `minlength`), đo theo [`Self::length_unit`].
+    min_length: Option<usize>,
+    /// Đơn vị đo độ dài đang dùng (mặc định [`LengthUnit::Graphemes`]).
+    length_unit: LengthUnit,
+    /// HTML `dirty value flag`: `true` khi người dùng đã sửa nội dung (không phải `set_text`).
+    dirty: bool,
 }
 
 impl TextBuffer {
@@ -42,6 +108,10 @@ impl TextBuffer {
             preferred_column: None,
             preedit: None,
             multiline,
+            max_length: None,
+            min_length: None,
+            length_unit: LengthUnit::default(),
+            dirty: false,
         }
     }
 
@@ -86,6 +156,79 @@ impl TextBuffer {
         self.preedit.as_deref().is_some_and(|s| !s.is_empty())
     }
 
+    /// Đơn vị đo độ dài đang dùng cho `max_length`/`min_length`.
+    pub const fn length_unit(&self) -> LengthUnit {
+        self.length_unit
+    }
+
+    pub const fn max_length(&self) -> Option<usize> {
+        self.max_length
+    }
+
+    pub const fn min_length(&self) -> Option<usize> {
+        self.min_length
+    }
+
+    /// Đặt giới hạn tối đa (HTML `maxlength`) theo [`Self::length_unit`].
+    pub fn set_max_length(&mut self, max: Option<usize>) {
+        self.max_length = max;
+    }
+
+    /// Đặt giới hạn tối thiểu (HTML `minlength`) theo [`Self::length_unit`].
+    pub fn set_min_length(&mut self, min: Option<usize>) {
+        self.min_length = min;
+    }
+
+    /// Đổi đơn vị đo (vd sang [`LengthUnit::CodeUnits`] để khớp `maxlength` của web).
+    pub fn set_length_unit(&mut self, unit: LengthUnit) {
+        self.length_unit = unit;
+    }
+
+    /// Builder: giới hạn tối đa theo [`Self::length_unit`].
+    pub fn with_max_length(mut self, max: usize) -> Self {
+        self.set_max_length(Some(max));
+        self
+    }
+
+    /// Builder: giới hạn tối thiểu theo [`Self::length_unit`].
+    pub fn with_min_length(mut self, min: usize) -> Self {
+        self.set_min_length(Some(min));
+        self
+    }
+
+    /// Builder: chọn đơn vị đo độ dài.
+    pub fn with_length_unit(mut self, unit: LengthUnit) -> Self {
+        self.set_length_unit(unit);
+        self
+    }
+
+    /// Độ dài hiện tại theo [`Self::length_unit`].
+    pub fn length(&self) -> usize {
+        self.length_in(self.length_unit)
+    }
+
+    /// Độ dài hiện tại theo một đơn vị bất kỳ (không đổi cấu hình).
+    pub fn length_in(&self, unit: LengthUnit) -> usize {
+        unit.measure(&self.text)
+    }
+
+    /// `true` nếu người dùng đã sửa nội dung (HTML `dirty value flag`).
+    pub const fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
+    /// HTML `tooLong`: chỉ báo khi text do **người dùng** sửa và vượt `max_length`.
+    pub fn is_too_long(&self) -> bool {
+        self.dirty && self.max_length.is_some_and(|max| self.length() > max)
+    }
+
+    /// HTML `tooShort`: chỉ báo khi text do **người dùng** sửa, không rỗng và dưới `min_length`.
+    pub fn is_too_short(&self) -> bool {
+        self.dirty
+            && !self.text.is_empty()
+            && self.min_length.is_some_and(|min| self.length() < min)
+    }
+
     pub fn set_preedit(&mut self, text: String) -> Vec<Effect> {
         self.preedit = if text.is_empty() { None } else { Some(text) };
         vec![Effect::RequestRedraw]
@@ -106,6 +249,8 @@ impl TextBuffer {
         self.anchor = self.cursor;
         self.preferred_column = None;
         self.preedit = None;
+        // `set_text` là thay đổi do code/app, không phải người dùng -> reset dirty flag.
+        self.dirty = false;
         self.history.push((self.text.clone(), self.cursor), now);
         self.emit_changed()
     }
@@ -115,21 +260,25 @@ impl TextBuffer {
         if filtered.is_empty() {
             return Vec::new();
         }
+        // HTML `maxlength`: UA được phép chặn. Luôn cắt tại biên grapheme để không tách cụm
+        // tiếng Việt NFD / emoji ZWJ / surrogate pair (không cấp phát thêm khi không có giới hạn).
+        let allowed = self.allowed_insertion(&filtered);
+        if allowed.is_empty() {
+            return Vec::new();
+        }
         self.delete_selection_inner();
-        self.text.insert_str(self.cursor, &filtered);
-        self.cursor += filtered.len();
+        self.text.insert_str(self.cursor, allowed);
+        self.cursor += allowed.len();
         self.anchor = self.cursor;
         self.preferred_column = None;
         self.preedit = None;
-        self.history.push((self.text.clone(), self.cursor), now);
-        self.emit_changed()
+        self.commit_edit(now)
     }
 
     pub fn backspace(&mut self, by_word: bool, now: Timestamp) -> Vec<Effect> {
         self.preferred_column = None;
         if self.delete_selection_inner() {
-            self.history.push((self.text.clone(), self.cursor), now);
-            return self.emit_changed();
+            return self.commit_edit(now);
         }
         if self.cursor == 0 {
             return Vec::new();
@@ -142,15 +291,13 @@ impl TextBuffer {
         self.text.drain(target..self.cursor);
         self.cursor = target;
         self.anchor = target;
-        self.history.push((self.text.clone(), self.cursor), now);
-        self.emit_changed()
+        self.commit_edit(now)
     }
 
     pub fn delete(&mut self, by_word: bool, now: Timestamp) -> Vec<Effect> {
         self.preferred_column = None;
         if self.delete_selection_inner() {
-            self.history.push((self.text.clone(), self.cursor), now);
-            return self.emit_changed();
+            return self.commit_edit(now);
         }
         if self.cursor >= self.text.len() {
             return Vec::new();
@@ -162,16 +309,14 @@ impl TextBuffer {
         };
         self.text.drain(self.cursor..target);
         self.anchor = self.cursor;
-        self.history.push((self.text.clone(), self.cursor), now);
-        self.emit_changed()
+        self.commit_edit(now)
     }
 
     /// Xóa từ con trỏ về đầu dòng hiện tại (`Cmd+Backspace` trên macOS).
     pub fn delete_to_line_start(&mut self, now: Timestamp) -> Vec<Effect> {
         self.preferred_column = None;
         if self.delete_selection_inner() {
-            self.history.push((self.text.clone(), self.cursor), now);
-            return self.emit_changed();
+            return self.commit_edit(now);
         }
         let line_start = line_start_of(&self.text, self.cursor);
         let target = if line_start == self.cursor && self.cursor > 0 {
@@ -186,16 +331,14 @@ impl TextBuffer {
         self.text.drain(target..self.cursor);
         self.cursor = target;
         self.anchor = target;
-        self.history.push((self.text.clone(), self.cursor), now);
-        self.emit_changed()
+        self.commit_edit(now)
     }
 
     /// Xóa từ con trỏ tới cuối dòng hiện tại (`Cmd+Delete` / `Ctrl+K`).
     pub fn delete_to_line_end(&mut self, now: Timestamp) -> Vec<Effect> {
         self.preferred_column = None;
         if self.delete_selection_inner() {
-            self.history.push((self.text.clone(), self.cursor), now);
-            return self.emit_changed();
+            return self.commit_edit(now);
         }
         let line_end = line_end_of(&self.text, self.cursor);
         let target = if line_end == self.cursor && self.cursor < self.text.len() {
@@ -208,8 +351,7 @@ impl TextBuffer {
         }
         self.text.drain(self.cursor..target);
         self.anchor = self.cursor;
-        self.history.push((self.text.clone(), self.cursor), now);
-        self.emit_changed()
+        self.commit_edit(now)
     }
 
     /// Đặt con trỏ (hoặc mở rộng vùng chọn nếu `extend == true`) tới chỉ số byte từ hit-test chuột.
@@ -425,6 +567,7 @@ impl TextBuffer {
         }
         self.preferred_column = None;
         self.delete_selection_inner();
+        self.dirty = true;
         self.history.push((self.text.clone(), self.cursor), now);
         let mut effects = vec![Effect::CopyToClipboard(sel)];
         effects.extend(self.emit_changed());
@@ -438,6 +581,7 @@ impl TextBuffer {
             self.anchor = self.cursor;
             self.preferred_column = None;
             self.preedit = None;
+            self.dirty = true;
             self.emit_changed()
         } else {
             Vec::new()
@@ -451,6 +595,7 @@ impl TextBuffer {
             self.anchor = self.cursor;
             self.preferred_column = None;
             self.preedit = None;
+            self.dirty = true;
             self.emit_changed()
         } else {
             Vec::new()
@@ -483,6 +628,27 @@ impl TextBuffer {
 
     fn filter_newlines(&self, input: &str) -> String {
         filter_newlines_str(input, self.multiline)
+    }
+
+    /// Phần văn bản tối đa được phép chèn thêm để tổng độ dài không vượt `max_length`.
+    ///
+    /// Khấu trừ vùng đang chọn vì [`Self::insert_text`] sẽ xoá nó trước khi chèn.
+    fn allowed_insertion<'a>(&self, input: &'a str) -> &'a str {
+        let Some(max) = self.max_length else {
+            return input;
+        };
+        let selected = self.selection_range().map_or(0, |(start, end)| {
+            self.length_unit.measure(&self.text[start..end])
+        });
+        let remaining = max.saturating_sub(self.length().saturating_sub(selected));
+        self.length_unit.truncate(input, remaining)
+    }
+
+    /// Ghi nhận một thao tác sửa của người dùng: bật dirty flag, lưu history, phát effect.
+    fn commit_edit(&mut self, now: Timestamp) -> Vec<Effect> {
+        self.dirty = true;
+        self.history.push((self.text.clone(), self.cursor), now);
+        self.emit_changed()
     }
 
     fn emit_changed(&self) -> Vec<Effect> {
@@ -542,7 +708,7 @@ fn filter_newlines_str(input: &str, multiline: bool) -> String {
 }
 
 #[inline]
-fn clamp_char_boundary(text: &str, idx: usize) -> usize {
+pub(crate) fn clamp_char_boundary(text: &str, idx: usize) -> usize {
     let mut pos = idx.min(text.len());
     while pos > 0 && !text.is_char_boundary(pos) {
         pos -= 1;
@@ -969,5 +1135,119 @@ mod tests {
             8.0,
         );
         assert_eq!(back, Point { x: 0.0, y: 0.0 });
+    }
+
+    #[test]
+    fn length_unit_matches_html_infra_code_units() {
+        // Số đo kiểm chứng trong docs/specs-textarea.md §2.1.
+        let nfc = "\u{1ec7}";
+        let nfd = "e\u{323}\u{302}";
+        assert_eq!(LengthUnit::Graphemes.measure(nfc), 1);
+        assert_eq!(LengthUnit::Graphemes.measure(nfd), 1);
+        assert_eq!(LengthUnit::CodePoints.measure(nfc), 1);
+        assert_eq!(LengthUnit::CodePoints.measure(nfd), 3);
+        assert_eq!(LengthUnit::CodeUnits.measure(nfc), 1);
+        assert_eq!(LengthUnit::CodeUnits.measure(nfd), 3);
+        assert_eq!(LengthUnit::CodeUnits.measure("\n"), 1);
+        assert_eq!(LengthUnit::CodeUnits.measure("Vi\u{1ec7}t Nam"), 8);
+        assert_eq!(LengthUnit::CodeUnits.measure("Vie\u{323}\u{302}t Nam"), 10);
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}";
+        assert_eq!(LengthUnit::CodeUnits.measure(family), 11);
+        assert_eq!(LengthUnit::CodePoints.measure(family), 7);
+        assert_eq!(LengthUnit::Graphemes.measure(family), 1);
+        assert_eq!(LengthUnit::CodeUnits.measure("\u{1f1fb}\u{1f1f3}"), 4);
+        assert_eq!(LengthUnit::CodeUnits.measure("\u{1d11e}"), 2);
+        assert_eq!(LengthUnit::CodePoints.measure("\u{1d11e}"), 1);
+    }
+
+    #[test]
+    fn length_unit_truncates_on_grapheme_boundaries_only() {
+        // U+1F3B5 = 2 UTF-16 code unit.
+        assert_eq!(LengthUnit::CodeUnits.truncate("ab\u{1f3b5}c", 3), "ab");
+        assert_eq!(
+            LengthUnit::CodeUnits.truncate("ab\u{1f3b5}c", 4),
+            "ab\u{1f3b5}"
+        );
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}";
+        assert_eq!(
+            LengthUnit::Graphemes.truncate(&format!("{family}x"), 1),
+            family
+        );
+        // Cụm NFD nặng 3 code unit nhưng là 1 grapheme -> không bao giờ cắt giữa cụm.
+        assert_eq!(LengthUnit::CodeUnits.truncate("e\u{323}\u{302}", 2), "");
+        assert_eq!(
+            LengthUnit::CodeUnits.truncate("e\u{323}\u{302}", 3),
+            "e\u{323}\u{302}"
+        );
+    }
+
+    #[test]
+    fn max_length_clamps_user_insertions_but_not_set_text() {
+        let mut buffer = TextBuffer::new(NodeId(7), "", true).with_max_length(3);
+        buffer.insert_text("abcdef", Timestamp(1));
+        assert_eq!(buffer.text(), "abc");
+        assert_eq!(buffer.length(), 3);
+        assert!(buffer.is_dirty());
+        assert!(!buffer.is_too_long());
+        assert!(buffer.insert_text("x", Timestamp(2)).is_empty());
+
+        // Vùng chọn giải phóng đúng số đơn vị cần thiết.
+        let mut buffer = TextBuffer::new(NodeId(8), "abcdef", true).with_max_length(6);
+        buffer.set_selection(0, 3);
+        buffer.insert_text("XYZ", Timestamp(3));
+        assert_eq!(buffer.text(), "XYZdef");
+
+        // set_text do app: không cắt, không bật dirty, không tooLong.
+        let mut buffer = TextBuffer::new(NodeId(9), "", true).with_max_length(2);
+        buffer.set_text("abcdef".into(), Timestamp(4));
+        assert_eq!(buffer.text(), "abcdef");
+        assert!(!buffer.is_dirty());
+        assert!(!buffer.is_too_long());
+    }
+
+    #[test]
+    fn max_length_never_splits_graphemes_or_surrogate_pairs() {
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}";
+        let mut buffer = TextBuffer::new(NodeId(10), "", true)
+            .with_max_length(10)
+            .with_length_unit(LengthUnit::CodeUnits);
+        // 11 code unit > 10 -> từ chối toàn bộ, không bao giờ chèn nửa surrogate pair.
+        assert!(buffer.insert_text(family, Timestamp(1)).is_empty());
+        assert_eq!(buffer.text(), "");
+        assert!(!buffer.is_dirty());
+
+        let mut buffer = TextBuffer::new(NodeId(11), "", true)
+            .with_max_length(3)
+            .with_length_unit(LengthUnit::CodeUnits);
+        buffer.insert_text("e\u{323}\u{302}", Timestamp(2));
+        assert_eq!(buffer.text(), "e\u{323}\u{302}");
+    }
+
+    #[test]
+    fn dirty_flag_gates_too_short_and_newlines_are_counted_once() {
+        // tooShort: chỉ khi text không rỗng và do người dùng sửa.
+        let mut buffer = TextBuffer::new(NodeId(12), "", true).with_min_length(5);
+        assert!(!buffer.is_too_short());
+        buffer.insert_text("abc", Timestamp(1));
+        assert!(buffer.is_too_short());
+        buffer.insert_text("de", Timestamp(2));
+        assert!(!buffer.is_too_short());
+        buffer.set_text("ab".into(), Timestamp(3));
+        assert!(!buffer.is_too_short(), "set_text phải reset dirty flag");
+
+        // Người dùng xoá sau khi app set text quá dài -> tooLong.
+        let mut buffer = TextBuffer::new(NodeId(13), "", true).with_max_length(2);
+        buffer.set_text("abcdef".into(), Timestamp(4));
+        buffer.backspace(false, Timestamp(5));
+        assert!(buffer.is_dirty());
+        assert!(buffer.is_too_long());
+
+        // CRLF được normalize thành LF trước khi đo.
+        let mut buffer = TextBuffer::new(NodeId(14), "", true)
+            .with_max_length(3)
+            .with_length_unit(LengthUnit::CodeUnits);
+        buffer.insert_text("a\r\nb\r\nc", Timestamp(6));
+        assert_eq!(buffer.text(), "a\nb");
+        assert_eq!(buffer.length(), 3);
     }
 }

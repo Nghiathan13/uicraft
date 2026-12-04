@@ -40,7 +40,13 @@ fn apg_dialog_traps_focus_and_restores_on_escape_or_backdrop() {
 
     // Mở lại và đóng bằng click backdrop.
     dlg.open(Some(NodeId(99)));
-    let bg = dlg.handle_event(&InputEvent::PointerDown {
+    dlg.handle_event(&InputEvent::PointerDown {
+        position: Point::default(),
+        button: PointerButton::Primary,
+        target: Some(NodeId(2)),
+    });
+    assert!(dlg.is_open());
+    let bg = dlg.handle_event(&InputEvent::PointerUp {
         position: Point::default(),
         button: PointerButton::Primary,
         target: Some(NodeId(2)),

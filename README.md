@@ -2,14 +2,14 @@
 
 **UICraft** is an **unstyled headless, AI-native, GPU/CPU exact-damage** UI framework written in pure **Native Rust**, inspired by **Reka UI / Radix / React Aria** and **Vercel's AI-first DX**:
 
-> UICraft handles **100% of the hard invisible foundations** — 35 Sans-I/O Behaviors (including Fenwick `VariableHeightVirtualizer`), 58 Headless Primitives (29/29 WAI-ARIA APG + Reka/Ark/React Aria + `CodeEditor` + `VirtualList` + `Field`/`SegmentedControl`/`Avatar`/`Separator`/`Timeline`), declarative `define_primitive!` + `mount_primitive`, B-Tree `Rope` (100k+ lines), Taffy Layout + Retained `UnstyledTree` (`update_part_*` + `add_canvas`), Z-order Hit-Testing, `FocusVisible`, 100% Auto-Semantics, Dual GPU (`wgpu 30`, viewport-culled, lazy atlases) + CPU (`tiny-skia`) with **100.00% Exact Pixel Damage**, O(1) `FastGlyphTable` + Subpixel LCD AA Rich Text + Color Emoji, `ImageAtlas`, Live JSON/TOML Style Hot-Reload, OS Bridge (`OsClipboard`, `EventProxy`, `ThemeChanged`, `FileStorage`, `FileDrop`), `uicraft-cli` + Geist `registry/`, and an AI Agent Bridge (`snapshot`/`observe`/`query`/`act` + MCP/CLI) — while leaving **100% of visual styling and design freedom to you** (zero hardcoded themes in core crates).
+> UICraft handles **100% of the hard invisible foundations** — 36 Sans-I/O Behaviors (including Fenwick `VariableHeightVirtualizer`), 58 Headless Primitives (29/29 WAI-ARIA APG + Reka/Ark/React Aria + `CodeEditor` + `VirtualList` + `Field`/`SegmentedControl`/`Avatar`/`Separator`/`Timeline`), declarative `define_primitive!` + `mount_primitive`, B-Tree `Rope` (100k+ lines), Taffy Layout + Retained `UnstyledTree` (`update_part_*` + `add_canvas`), Z-order Hit-Testing, `FocusVisible`, 100% Auto-Semantics, Dual GPU (`wgpu 30`, viewport-culled, lazy atlases) + CPU (`tiny-skia`) with **100.00% Exact Pixel Damage**, Cached OpenType shaping + Subpixel LCD AA Rich Text + Color Emoji, `ImageAtlas`, Live JSON/TOML Style Hot-Reload, OS Bridge (`OsClipboard`, `EventProxy`, `ThemeChanged`, `FileStorage`, `FileDrop`), `uicraft-cli` + `uicraft-components`, and an AI Agent Bridge (`snapshot`/`observe`/`query`/`act` + MCP/CLI) — while leaving **100% of visual styling and design freedom to you** (zero hardcoded themes in core crates).
 
 ---
 
 ## Architecture
 
 ```text
-           examples/studio  (Flagship Studio: 49 Tabs · 58 Primitives · Wave 9 Engine Lab · 3 Live Themes)
+           examples/studio  ──▶  uicraft-components  (75 Styled Recipes · 2 Themes)
            examples/*       (Minimal Examples: hello, counter, form, code_editor, search_field)
                                          │
                                          ▼
@@ -23,17 +23,18 @@
                     └────────────────────┼────────────────────┘
                                          ▼
                                  uicraft-behaviors
-                   (35 Modules · Rope · 0 runtime deps · Sans-I/O)
+                   (36 Modules · Rope · 0 runtime deps · Sans-I/O)
 ```
 
 | Crate | Docs | Role | Core Dependencies |
 | :--- | :--- | :--- | :--- |
 | **`crates/uicraft`** | [README](crates/uicraft/README.md) | **Umbrella Facade:** Single entry point (`uicraft::prelude::*`) with feature flags (`primitives`, `runtime`, `agent`, `gpu`, `software`, `svg-full`, `native-dialogs`, `tray`). | Re-exports below |
-| **`crates/uicraft-behaviors`** | [README](crates/uicraft-behaviors/README.md) | **Layer 2:** 35 atomic interaction behaviors, B-Tree `Rope`, Fenwick `VariableHeightVirtualizer`, UAX #29 graphemes, `TapGesture`, `Tween`/`Spring`, `SemanticsTree` & WAI-ARIA 1.2 Linter (`audit_semantics_tree`). | **0 runtime deps** |
+| **`crates/uicraft-behaviors`** | [README](crates/uicraft-behaviors/README.md) | **Layer 2:** 36 atomic interaction behaviors, B-Tree `Rope`, Fenwick `VariableHeightVirtualizer`, UAX #29 graphemes, `TapGesture`, `Tween`/`Spring`, `SemanticsTree` & WAI-ARIA 1.2 Linter (`audit_semantics_tree`). | **0 runtime deps** |
 | **`crates/uicraft-primitives`** | [README](crates/uicraft-primitives/README.md) | **Layer 3 (Headless):** 58 unstyled primitives achieving **29/29 WAI-ARIA APG** + **100% Auto-Semantics** (including `DataGrid` 100k+ rows, `VirtualList`, `Combobox`, `DateRangePicker`, `KanbanBoard`, and `CodeEditor` with multi-cursor, soft-wrap & syntax highlighting). | Only `uicraft-behaviors` |
 | **`crates/uicraft-runtime`** | [README](crates/uicraft-runtime/README.md) | **Layer 1 + Layer 4:** Dual **GPU (`wgpu 30`) + CPU (`tiny-skia` + `softbuffer`)** 100.00% Exact Pixel Damage, `BackdropBlur`, `VectorPath` + `SvgIcon`, Custom WGSL Shaders, Multi-Window, Native Dialogs/Tray, zero-flash startup, Rich Text + Subpixel LCD AA, `UnstyledTree`, `StyleHotReloader` (JSON/TOML), WCAG 2.2 & `TestHarness`. | `uicraft-behaviors`, `winit`, `taffy`, `cosmic-text`, `accesskit`, `wgpu`*, `tiny-skia`* |
 | **`crates/uicraft-agent`** | [README](crates/uicraft-agent/README.md) | **AI Agent Bridge:** `snapshot`, `observe`, `query`, `act`, `take_screenshot` + Guardrails (`secret`, `off_limits`, `confirm`) + MCP stdio & HTTP server + CLI dispatcher (**66.4–66.9%** fewer tokens vs raw tree). | `uicraft-behaviors`, `serde`, `serde_json` |
-| **`crates/uicraft-cli`** | [README](crates/uicraft-cli/README.md) | **CLI & Component Registry:** `uicraft new`, `uicraft add`, `uicraft theme`, `uicraft list`, `uicraft doctor` — copies **75 editable neutral recipes** from [`registry/`](registry/) into your app's `src/ui/` (*own your code*). | **0 runtime deps** |
+| **`crates/uicraft-components`** | [`src/lib.rs`](crates/uicraft-components/src/lib.rs) | **Styled components** with 75 Geist recipes, shared tokens, and two TOML themes. Studio uses modules such as `uicraft_components::button`. | `uicraft` only |
+| **`crates/uicraft-cli`** | [README](crates/uicraft-cli/README.md) | **CLI & component registry** with `uicraft new`, `uicraft add`, `uicraft theme`, `uicraft list`, and `uicraft doctor`. `uicraft add` copies editable recipes from [`uicraft-components`](crates/uicraft-components/) into your app's `src/ui/`. | **0 runtime deps** |
 
 *\*`gpu` and `software` are independent Cargo feature flags on `uicraft` / `uicraft-runtime`.*
 
@@ -58,7 +59,7 @@ Add **UICraft `v0.1.0`** to your `Cargo.toml`:
 uicraft = { git = "https://github.com/Nghiathan13/uicraft", tag = "v0.1.0" }
 ```
 
-Or scaffold a new app with the zero-dependency CLI (`75` neutral components + `3` WCAG AAA themes):
+Or scaffold a new app with the zero-dependency CLI (`75` neutral components + `2` WCAG AA/AAA themes, `System` / `Light` / `Dark` toggle):
 
 ```bash
 cargo install --git https://github.com/Nghiathan13/uicraft --tag v0.1.0 uicraft-cli
@@ -148,7 +149,7 @@ fn main() {
 - [docs/benchmarks-frameworks.md](docs/benchmarks-frameworks.md) — Framework comparison (`UICraft` vs `egui` vs `gpui`)
 - [docs/benchmarks-agent.md](docs/benchmarks-agent.md) — AI Agent token efficiency & Live E2E test report
 - [docs/conformance-matrix.md](docs/conformance-matrix.md) — 1-to-1 **29/29 WAI-ARIA APG + WAI-ARIA 1.2 + WCAG 2.2** conformance matrix
-- [docs/specs-and-references.md](docs/specs-and-references.md) — **100% Spec Traceability Ledger** for all 35 Behaviors & 58 Primitives (enforced in CI via `//! Spec:`)
+- [docs/specs-and-references.md](docs/specs-and-references.md) — **100% Spec Traceability Ledger** for all 36 Behaviors & 58 Primitives (enforced in CI via `//! Spec:`)
 - [docs/coverage-report.md](docs/coverage-report.md) — LLVM Code Coverage report
 
 ---
@@ -162,7 +163,7 @@ cargo run -p uicraft --example counter
 cargo run -p uicraft --example form
 cargo run -p uicraft --example code_editor
 
-# Flagship Studio (48 interactive tabs covering all 52 primitives + 3 live JSON/TOML themes + Inspector)
+# Registry Gallery Studio (75 component screens + fuzzy search + code panel + System/Light/Dark theme)
 cargo run -p studio
 
 # Quality Gate

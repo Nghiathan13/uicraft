@@ -8,7 +8,8 @@
 use std::borrow::Cow;
 
 use uicraft_behaviors::{
-    Effect, InputEvent, Key, NodeId, PointerButton, Rect, Role, SemanticAction, SemanticsNode,
+    Effect, InputEvent, Key, NodeId, PointerButton, PressBehavior, Rect, Role, SemanticAction,
+    SemanticsNode,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,7 +62,8 @@ pub struct FileDropZone {
     max_files: Option<usize>,
     multiple: bool,
     drag_over: bool,
-    focused: bool,
+    focused: Option<NodeId>,
+    press: PressBehavior,
     disabled: bool,
 }
 
@@ -79,7 +81,8 @@ impl FileDropZone {
             max_files: None,
             multiple: true,
             drag_over: false,
-            focused: false,
+            focused: None,
+            press: PressBehavior::new(),
             disabled: false,
         }
     }
@@ -125,7 +128,24 @@ impl FileDropZone {
 
     pub const fn with_disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        if disabled {
+            self.drag_over = false;
+            self.focused = None;
+            self.press = PressBehavior::new();
+        }
         self
+    }
+
+    pub const fn id(&self) -> NodeId {
+        self.zone_id
+    }
+
+    pub const fn trigger_id(&self) -> NodeId {
+        self.trigger_id
+    }
+
+    pub const fn is_disabled(&self) -> bool {
+        self.disabled
     }
 
     pub fn accepted(&self) -> &[AcceptedFile] {
@@ -141,7 +161,65 @@ impl FileDropZone {
     }
 
     pub const fn is_focused(&self) -> bool {
+        self.focused.is_some()
+    }
+
+    pub const fn focused(&self) -> Option<NodeId> {
         self.focused
+    }
+
+    pub fn pressed(&self) -> Option<NodeId> {
+        self.press.pressed()
+    }
+
+    pub fn contains(&self, id: NodeId) -> bool {
+        self.zone_id == id || self.trigger_id == id || self.remove_index(id).is_some()
+    }
+
+    pub fn tab_order(&self) -> impl Iterator<Item = NodeId> + '_ {
+        std::iter::once(self.trigger_id)
+            .chain(self.accepted.iter().map(|file| file.remove_id))
+            .filter(|_| !self.disabled)
+    }
+
+    fn remove_index(&self, id: NodeId) -> Option<usize> {
+        self.accepted.iter().position(|file| file.remove_id == id)
+    }
+
+    fn control_target(&self, id: NodeId) -> Option<NodeId> {
+        if id == self.zone_id || id == self.trigger_id {
+            Some(self.trigger_id)
+        } else {
+            self.remove_index(id).map(|_| id)
+        }
+    }
+
+    pub fn set_focused(&mut self, target: Option<NodeId>) -> Vec<Effect> {
+        let target = target
+            .filter(|_| !self.disabled)
+            .and_then(|id| self.control_target(id));
+        if self.focused == target {
+            return Vec::new();
+        }
+        self.focused = target;
+        let mut effects = self.press.cancel();
+        effects.push(target.map_or(Effect::ClearFocus, Effect::SetFocus));
+        effects.push(Effect::RequestRedraw);
+        effects
+    }
+
+    fn recover_focus(&mut self, index: usize, effects: &mut Vec<Effect>) {
+        if self
+            .focused
+            .is_some_and(|id| id != self.trigger_id && self.remove_index(id).is_none())
+        {
+            let next = self
+                .accepted
+                .get(index)
+                .or_else(|| self.accepted.last())
+                .map_or(self.trigger_id, |file| file.remove_id);
+            effects.extend(self.set_focused(Some(next)));
+        }
     }
 
     pub fn set_drag_over(&mut self, over: bool) -> Vec<Effect> {
@@ -190,14 +268,15 @@ impl FileDropZone {
             return vec![Effect::RequestRedraw];
         }
 
-        if !self.multiple && !files.is_empty() {
-            self.accepted.clear();
-        }
-        let limit = if !self.multiple {
-            Some(1)
+        let mut accepted_count = if self.multiple {
+            self.accepted.len()
         } else {
-            self.max_files
+            0
         };
+        let limit =
+            self.max_files
+                .unwrap_or(usize::MAX)
+                .min(if self.multiple { usize::MAX } else { 1 });
 
         for file in files {
             if !self.matches_type(&file) {
@@ -216,27 +295,33 @@ impl FileDropZone {
                 });
                 continue;
             }
-            if let Some(max_n) = limit
-                && self.accepted.len() >= max_n
-            {
+            if accepted_count >= limit {
                 self.last_rejected.push(RejectedFile {
                     file,
                     reason: FileRejectReason::TooManyFiles,
                 });
                 continue;
             }
+            if !self.multiple {
+                self.accepted.clear();
+            }
             let remove_id = NodeId(self.next_file_id);
             self.next_file_id = self.next_file_id.saturating_add(1);
             self.accepted.push(AcceptedFile { remove_id, file });
+            accepted_count += 1;
         }
 
-        vec![Effect::RequestRedraw]
+        let mut effects = vec![Effect::RequestRedraw];
+        self.recover_focus(0, &mut effects);
+        effects
     }
 
     pub fn remove_file(&mut self, index: usize) -> Vec<Effect> {
         if index < self.accepted.len() && !self.disabled {
             self.accepted.remove(index);
-            vec![Effect::RequestRedraw]
+            let mut effects = vec![Effect::RequestRedraw];
+            self.recover_focus(index, &mut effects);
+            effects
         } else {
             Vec::new()
         }
@@ -245,93 +330,255 @@ impl FileDropZone {
     pub fn clear(&mut self) -> Vec<Effect> {
         self.accepted.clear();
         self.last_rejected.clear();
-        vec![Effect::RequestRedraw]
+        let mut effects = vec![Effect::RequestRedraw];
+        self.recover_focus(0, &mut effects);
+        effects
+    }
+
+    fn apply_activation(&mut self, id: NodeId, effects: &mut Vec<Effect>) {
+        if let Some(index) = self.remove_index(id) {
+            effects.extend(self.remove_file(index));
+        }
     }
 
     pub fn handle_event(&mut self, event: &InputEvent) -> Vec<Effect> {
         if self.disabled {
             return Vec::new();
         }
-        match event {
-            InputEvent::PointerDown { button, target, .. } if *button == PointerButton::Primary => {
-                if let Some(tid) = *target {
-                    if let Some(idx) = self.accepted.iter().position(|f| f.remove_id == tid) {
-                        return self.remove_file(idx);
-                    }
-                    if tid == self.trigger_id || tid == self.zone_id {
-                        self.focused = true;
-                        return vec![
-                            Effect::SetFocus(self.trigger_id),
-                            Effect::Activated(self.trigger_id),
-                            Effect::RequestRedraw,
-                        ];
-                    }
-                }
-                self.focused = false;
-                Vec::new()
+        let mut effects = match event {
+            InputEvent::PointerDown {
+                button: PointerButton::Primary,
+                target,
+                ..
+            } => {
+                let target = target.and_then(|id| self.control_target(id));
+                let mut effects = self.set_focused(target);
+                self.press
+                    .pointer_down_into(PointerButton::Primary, target, &mut effects);
+                effects
             }
-            InputEvent::KeyDown { key, repeat, .. }
-                if self.focused && matches!(key, Key::Enter | Key::Space) && !*repeat =>
+            InputEvent::PointerUp { button, target, .. } => self
+                .press
+                .pointer_up(*button, target.and_then(|id| self.control_target(id))),
+            InputEvent::KeyDown {
+                key,
+                repeat,
+                modifiers,
+            } if !modifiers.alt && !modifiers.ctrl && !modifiers.meta => match key {
+                Key::Enter if !*repeat => self.focused.map_or_else(Vec::new, |id| {
+                    let mut effects = self.press.cancel();
+                    effects.push(Effect::Activated(id));
+                    effects
+                }),
+                Key::Space => self.press.key_down(key, *repeat, self.focused),
+                _ => Vec::new(),
+            },
+            InputEvent::KeyUp { key: Key::Space } => self.press.key_up(&Key::Space),
+            InputEvent::SemanticAction { target, action }
+                if *target == self.trigger_id || self.remove_index(*target).is_some() =>
             {
-                vec![Effect::Activated(self.trigger_id), Effect::RequestRedraw]
-            }
-            InputEvent::SemanticAction { target, action } => {
-                if let Some(idx) = self.accepted.iter().position(|f| f.remove_id == *target)
-                    && matches!(action, SemanticAction::Click)
-                {
-                    return self.remove_file(idx);
-                }
-                if *target == self.trigger_id {
-                    match action {
-                        SemanticAction::Click => {
-                            vec![Effect::Activated(self.trigger_id), Effect::RequestRedraw]
+                match action {
+                    SemanticAction::Focus => return self.set_focused(Some(*target)),
+                    SemanticAction::Click => {
+                        let mut effects = self.press.cancel();
+                        if *target == self.trigger_id {
+                            effects.extend(self.set_focused(Some(*target)));
                         }
-                        SemanticAction::Focus => {
-                            self.focused = true;
-                            vec![Effect::SetFocus(self.trigger_id), Effect::RequestRedraw]
-                        }
-                        _ => Vec::new(),
+                        effects.push(Effect::Activated(*target));
+                        effects
                     }
-                } else {
-                    Vec::new()
+                    _ => Vec::new(),
                 }
+            }
+            InputEvent::WindowFocused(false) => {
+                let mut effects = self.press.cancel();
+                effects.extend(self.set_drag_over(false));
+                effects
             }
             _ => Vec::new(),
+        };
+        if let Some(id) = effects.iter().find_map(|effect| match effect {
+            Effect::Activated(id) => Some(*id),
+            _ => None,
+        }) {
+            self.apply_activation(id, &mut effects);
         }
+        effects
     }
 
-    /// Auto-Semantics chuẩn WAI-ARIA 1.2 (`Role::Region` + Trigger `Role::Button` + nút xóa từng file).
+    pub fn region_semantics(
+        &self,
+        label: impl Into<Cow<'static, str>>,
+        bounds: Rect,
+    ) -> SemanticsNode {
+        SemanticsNode::new(self.zone_id, Role::Region, label)
+            .with_bounds(bounds)
+            .with_disabled(self.disabled)
+            .with_children(
+                std::iter::once(self.trigger_id)
+                    .chain(self.accepted.iter().map(|file| file.remove_id)),
+            )
+    }
+
+    pub fn trigger_semantics(
+        &self,
+        label: impl Into<Cow<'static, str>>,
+        bounds: Rect,
+    ) -> SemanticsNode {
+        SemanticsNode::new(self.trigger_id, Role::Button, label)
+            .with_bounds(bounds)
+            .with_disabled(self.disabled)
+    }
+
+    pub fn remove_semantics(&self, file: &AcceptedFile, bounds: Rect) -> SemanticsNode {
+        SemanticsNode::new(
+            file.remove_id,
+            Role::Button,
+            format!("Remove {}", file.file.name),
+        )
+        .with_bounds(bounds)
+        .with_disabled(self.disabled)
+    }
+
+    /// Expose the region, picker button and current attachment removal controls.
     pub fn semantics_nodes(
         &self,
         label: impl Into<Cow<'static, str>>,
         zone_bounds: Rect,
         trigger_bounds: Rect,
     ) -> Vec<SemanticsNode> {
-        let mut children = Vec::with_capacity(self.accepted.len() + 1);
-        children.push(self.trigger_id);
-        for f in &self.accepted {
-            children.push(f.remove_id);
-        }
-
         let mut nodes = Vec::with_capacity(self.accepted.len() + 2);
-        nodes.push(
-            SemanticsNode::new(self.zone_id, Role::Region, label)
-                .with_bounds(zone_bounds)
-                .with_disabled(self.disabled)
-                .with_children(children),
+        nodes.push(self.region_semantics(label, zone_bounds));
+        nodes.push(self.trigger_semantics("Choose files", trigger_bounds));
+        nodes.extend(
+            self.accepted
+                .iter()
+                .map(|file| self.remove_semantics(file, zone_bounds)),
         );
-        nodes.push(
-            SemanticsNode::new(self.trigger_id, Role::Button, "Choose or Drop Files")
-                .with_bounds(trigger_bounds)
-                .with_disabled(self.disabled),
-        );
-        for f in &self.accepted {
-            nodes.push(
-                SemanticsNode::new(f.remove_id, Role::Button, format!("Remove {}", f.file.name))
-                    .with_bounds(zone_bounds)
-                    .with_disabled(self.disabled),
-            );
-        }
         nodes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uicraft_behaviors::{Modifiers, Point};
+
+    #[test]
+    fn picker_and_remove_activate_only_on_matching_release() {
+        let [zone, choose] = [NodeId(1), NodeId(2)];
+        let mut files = FileDropZone::new(zone, choose, 10);
+        let down = |target| InputEvent::PointerDown {
+            button: PointerButton::Primary,
+            target,
+            position: Point::default(),
+        };
+        let up = |target| InputEvent::PointerUp {
+            button: PointerButton::Primary,
+            target,
+            position: Point::default(),
+        };
+        assert!(
+            !files
+                .handle_event(&down(Some(choose)))
+                .contains(&Effect::Activated(choose))
+        );
+        assert!(
+            !files
+                .handle_event(&up(None))
+                .contains(&Effect::Activated(choose))
+        );
+        files.handle_event(&down(Some(choose)));
+        assert!(
+            files
+                .handle_event(&up(Some(choose)))
+                .contains(&Effect::Activated(choose))
+        );
+        let space = InputEvent::KeyDown {
+            key: Key::Space,
+            repeat: false,
+            modifiers: Modifiers::default(),
+        };
+        assert!(
+            !files
+                .handle_event(&space)
+                .contains(&Effect::Activated(choose))
+        );
+        files.handle_event(&InputEvent::WindowFocused(false));
+        assert!(
+            files
+                .handle_event(&InputEvent::KeyUp { key: Key::Space })
+                .is_empty()
+        );
+        files.handle_event(&space);
+        assert!(
+            files
+                .handle_event(&InputEvent::KeyUp { key: Key::Space })
+                .contains(&Effect::Activated(choose))
+        );
+
+        files.drop_files(vec![
+            DroppedFile::new("one.png", "", 1),
+            DroppedFile::new("two.json", "", 2),
+        ]);
+        let a = files.accepted()[0].remove_id;
+        let b = files.accepted()[1].remove_id;
+        assert_eq!(files.tab_order().collect::<Vec<_>>(), [choose, a, b]);
+        files.handle_event(&down(Some(a)));
+        assert_eq!(files.accepted().len(), 2);
+        files.handle_event(&up(Some(b)));
+        assert_eq!(files.accepted().len(), 2);
+        let click = |target| InputEvent::SemanticAction {
+            target,
+            action: SemanticAction::Click,
+        };
+        assert!(files.handle_event(&click(a)).contains(&Effect::SetFocus(b)));
+        assert_eq!(
+            files
+                .remove_semantics(&files.accepted()[0], Rect::default())
+                .label,
+            "Remove two.json"
+        );
+        assert!(
+            files
+                .handle_event(&click(b))
+                .contains(&Effect::SetFocus(choose))
+        );
+        assert!(files.accepted().is_empty());
+        let mut files = files.with_disabled(true);
+        assert!(!files.is_focused());
+        assert!(files.tab_order().next().is_none());
+        assert!(files.handle_event(&click(choose)).is_empty());
+    }
+
+    #[test]
+    fn invalid_single_file_replacement_keeps_the_existing_attachment() {
+        let mut zone = FileDropZone::new(NodeId(1), NodeId(2), 10)
+            .with_multiple(false)
+            .with_accept_extensions(["json"])
+            .with_max_file_size(10);
+        zone.drop_files(vec![DroppedFile::new("old.json", "", 4)]);
+        let old = zone.accepted()[0].remove_id;
+        zone.set_focused(Some(old));
+        zone.drop_files(vec![
+            DroppedFile::new("invalid.png", "", 2),
+            DroppedFile::new("large.json", "", 20),
+        ]);
+        assert_eq!(zone.accepted()[0].remove_id, old);
+        assert_eq!(zone.focused(), Some(old));
+        assert_eq!(zone.last_rejected().len(), 2);
+
+        let effects = zone.drop_files(vec![
+            DroppedFile::new("new.JSON", "", 4),
+            DroppedFile::new("extra.json", "", 4),
+        ]);
+        assert_eq!(zone.accepted().len(), 1);
+        let new = zone.accepted()[0].remove_id;
+        assert_ne!(old, new);
+        assert!(effects.contains(&Effect::SetFocus(new)));
+        assert_eq!(
+            zone.last_rejected()[0].reason,
+            FileRejectReason::TooManyFiles
+        );
     }
 }

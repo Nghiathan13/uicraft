@@ -2,6 +2,8 @@
 
 Zero-dependency CLI & Vercel/`shadcn`-style copy-paste component registry for **UICraft**.
 
+`uicraft add` copies the same Geist recipes that Studio renders from [`uicraft-components`](../uicraft-components/).
+
 Core UICraft crates remain **100% unstyled headless**; `uicraft add` copies clean, editable Geist-styled Rust component recipes directly into your project's `src/ui/` folder so you own every line and pixel.
 
 ## Commands
@@ -10,7 +12,7 @@ Core UICraft crates remain **100% unstyled headless**; `uicraft add` copies clea
 # Scaffold a new UICraft app with live TOML hot-reload + SKILL.md
 cargo run -p uicraft-cli -- new my-app --uicraft-path /path/to/uicraft/crates/uicraft
 
-# List all 10 component recipes & 3 theme presets
+# List all 75 component recipes & 2 theme presets
 cargo run -p uicraft-cli -- list
 
 # Copy recipes into src/ui/ (never overwrites unless --force)

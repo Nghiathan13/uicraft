@@ -15,7 +15,7 @@ Standard control geometry: `h=32 · font=12 · lh=16 · pad=8x12 · r=8 · icon=
 ```bash
 uicraft new my-app --uicraft-path /path/to/uicraft/crates/uicraft
 uicraft add button input dialog data-grid titlebar   # or: uicraft add --all (65 recipes)
-uicraft theme geist-dark   # or geist-light | high-contrast
+uicraft theme geist-dark   # or geist-light
 ```
 
 ## Complete 57-Primitive Verified Signature Lookup

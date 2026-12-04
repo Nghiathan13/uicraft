@@ -32,6 +32,10 @@ impl ScrollModel {
         self.viewport
     }
 
+    pub fn content(&self) -> Size {
+        self.content
+    }
+
     pub fn offset_x(&self) -> f64 {
         self.offset_x
     }
@@ -59,6 +63,9 @@ impl ScrollModel {
     }
 
     pub fn scroll_to(&mut self, x: f64, y: f64) -> Vec<Effect> {
+        if !x.is_finite() || !y.is_finite() {
+            return Vec::new();
+        }
         let next_x = x.clamp(0.0, self.max_scroll_x());
         let next_y = y.clamp(0.0, self.max_scroll_y());
         if (self.offset_x - next_x).abs() < f64::EPSILON
@@ -126,6 +133,84 @@ impl ScrollModel {
         let content_delta = (delta_thumb / travel) * self.max_scroll_y();
         self.scroll_by(0.0, content_delta)
     }
+
+    /// Scroll to the position of the thumb's top edge within its track.
+    pub fn scroll_vertical_thumb_to(
+        &mut self,
+        thumb_offset: f64,
+        track_length: f64,
+        min_thumb: f64,
+    ) -> Vec<Effect> {
+        if !thumb_offset.is_finite() {
+            return Vec::new();
+        }
+        let Some((_, thumb_len)) = self.vertical_thumb(track_length, min_thumb) else {
+            return Vec::new();
+        };
+        let travel = track_length - thumb_len;
+        if travel <= 0.0 {
+            return Vec::new();
+        }
+        self.scroll_to(self.offset_x, thumb_offset / travel * self.max_scroll_y())
+    }
+
+    /// Tính `(thumb_offset, thumb_length)` cho thanh cuộn ngang trên đường ray `track_length`.
+    /// Trả `None` nếu nội dung không tràn khỏi viewport theo chiều ngang.
+    pub fn horizontal_thumb(&self, track_length: f64, min_thumb: f64) -> Option<(f64, f64)> {
+        let max_x = self.max_scroll_x();
+        if max_x <= 0.0
+            || self.content.width <= 0.0
+            || !track_length.is_finite()
+            || track_length <= 0.0
+        {
+            return None;
+        }
+        let ratio = (self.viewport.width / self.content.width).clamp(0.0, 1.0);
+        let min_len = if min_thumb.is_finite() {
+            min_thumb.max(0.0)
+        } else {
+            0.0
+        };
+        let thumb_len = (track_length * ratio).clamp(min_len.min(track_length), track_length);
+        let travel = (track_length - thumb_len).max(0.0);
+        let thumb_offset = (self.offset_x / max_x) * travel;
+        Some((thumb_offset, thumb_len))
+    }
+
+    /// Chuyển độ dịch chuyển kéo chuột `delta_thumb` trên thanh cuộn ngang sang cuộn nội dung.
+    pub fn drag_horizontal_thumb(
+        &mut self,
+        delta_thumb: f64,
+        track_length: f64,
+        min_thumb: f64,
+    ) -> Vec<Effect> {
+        let Some((_, thumb_len)) = self.horizontal_thumb(track_length, min_thumb) else {
+            return Vec::new();
+        };
+        let travel = (track_length - thumb_len).max(1.0);
+        let content_delta = (delta_thumb / travel) * self.max_scroll_x();
+        self.scroll_by(content_delta, 0.0)
+    }
+
+    /// Scroll to the position of the horizontal thumb's left edge within its track.
+    pub fn scroll_horizontal_thumb_to(
+        &mut self,
+        thumb_offset: f64,
+        track_length: f64,
+        min_thumb: f64,
+    ) -> Vec<Effect> {
+        if !thumb_offset.is_finite() {
+            return Vec::new();
+        }
+        let Some((_, thumb_len)) = self.horizontal_thumb(track_length, min_thumb) else {
+            return Vec::new();
+        };
+        let travel = track_length - thumb_len;
+        if travel <= 0.0 {
+            return Vec::new();
+        }
+        self.scroll_to(thumb_offset / travel * self.max_scroll_x(), self.offset_y)
+    }
 }
 
 /// Ảo hóa danh sách (Virtualization): Tính đúng khoảng chỉ số mục cần vẽ trong khung nhìn
@@ -187,5 +272,42 @@ mod tests {
         // 40_000 / 40 = index 1000, hiển thị 10 + 1 mục + overscan 2 mỗi đầu.
         assert_eq!(range, 998..1013);
         assert_eq!(range.len(), 15);
+    }
+
+    #[test]
+    fn horizontal_thumb_helpers_and_non_finite_guards() {
+        let mut s = ScrollModel::new(
+            NodeId(1),
+            Size {
+                width: 200.0,
+                height: 150.0,
+            },
+            Size {
+                width: 1000.0,
+                height: 150.0,
+            },
+        );
+        assert_eq!(s.content().width, 1000.0);
+        assert_eq!(s.max_scroll_x(), 800.0);
+        assert!(s.vertical_thumb(150.0, 24.0).is_none());
+
+        // Non-finite inputs are safely ignored.
+        assert!(s.scroll_to(f64::NAN, 0.0).is_empty());
+        assert!(s.scroll_to(0.0, f64::INFINITY).is_empty());
+        assert!(s.scroll_by(f64::NEG_INFINITY, 0.0).is_empty());
+        assert_eq!(s.offset_x(), 0.0);
+
+        let (offset, len) = s.horizontal_thumb(200.0, 24.0).unwrap();
+        assert_eq!(offset, 0.0);
+        assert_eq!(len, 40.0); // 200 / 1000 * 200 = 40
+
+        // Dragging 40px along travel 160px moves content by 200px.
+        let eff = s.drag_horizontal_thumb(40.0, 200.0, 24.0);
+        assert!(!eff.is_empty());
+        assert!((s.offset_x() - 200.0).abs() < 1e-6);
+
+        // Jumping thumb to end of travel (160px) scrolls to max_scroll_x (800px).
+        s.scroll_horizontal_thumb_to(160.0, 200.0, 24.0);
+        assert!((s.offset_x() - 800.0).abs() < 1e-6);
     }
 }

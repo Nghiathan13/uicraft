@@ -3,6 +3,7 @@
 
 pub mod animation;
 pub mod canvas;
+pub mod caret_blink;
 pub mod checked;
 pub mod color;
 pub mod compose;
@@ -33,12 +34,14 @@ pub mod shortcuts;
 pub mod storage;
 pub mod tap_gesture;
 pub mod text_editing;
+pub mod text_selection;
 pub mod tree;
 pub mod typeahead;
 pub mod virtual_list;
 
 pub use animation::{Easing, Spring, SpringConfig, Tween};
 pub use canvas::{CanvasOptions, CanvasViewport};
+pub use caret_blink::CaretBlink;
 pub use checked::{CheckedState, ToggleBehavior};
 pub use color::{Color2D, HsvColor};
 pub use compose::{ComposedPrimitive, SlotFlags, SlotIds, SlotSpec};
@@ -68,14 +71,15 @@ pub use safe_polygon::{SafePolygon, SafePolygonHit};
 pub use scroll::{ScrollModel, virtual_visible_range};
 pub use selection::{SelectionMode, SelectionModel};
 pub use semantics::{
-    AgentMark, AriaViolation, AriaViolationKind, ColumnSortDirection, InvalidState, LiveRegion,
-    NumericRange, Role, SemanticAction, SemanticsNode, SemanticsTree, audit_semantics_tree,
+    AgentMark, AriaViolation, AriaViolationKind, AutofillPurpose, ColumnSortDirection,
+    InvalidState, LiveRegion, NumericRange, PopupKind, Role, SemanticAction, SemanticsNode,
+    SemanticsTree, audit_semantics_tree,
 };
 pub use shortcuts::{KeyChord, PlatformProfile, ShortcutBinding, ShortcutId, ShortcutRegistry};
 pub use storage::{MemoryStorage, StorageValue, UiStorage};
 pub use tap_gesture::{TapEvent, TapGesture};
 pub use text_editing::{
-    TextBuffer, ensure_caret_visible, next_grapheme_boundary, prev_grapheme_boundary,
+    LengthUnit, TextBuffer, ensure_caret_visible, next_grapheme_boundary, prev_grapheme_boundary,
 };
 pub use tree::{TreeChecked, TreeCollection, TreeNodeData, VisibleTreeRow};
 pub use typeahead::{Typeahead, TypeaheadItem, TypeaheadMatch};
@@ -159,6 +163,7 @@ pub enum Key {
     Space,
     Escape,
     Tab,
+    F10,
     F11,
     F12,
     Character(String),

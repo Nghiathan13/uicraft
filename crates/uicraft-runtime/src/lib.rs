@@ -19,6 +19,7 @@ pub mod image;
 pub mod layout;
 pub mod path;
 pub mod png;
+mod raster;
 pub mod scene;
 #[cfg(feature = "software")]
 pub mod software;
@@ -29,6 +30,7 @@ pub mod svg;
 pub mod testing;
 pub mod text;
 pub mod text_metrics;
+mod text_part;
 pub mod tray;
 pub mod unstyled;
 pub mod window;
@@ -94,6 +96,7 @@ pub use text_metrics::{
     VirtualCodePaintStyle, WrappedCodeLineMetrics, measure_wrapped_code_line_height,
     paint_text_editor, paint_virtual_code_lines, paint_virtual_code_lines_wrapped,
 };
+pub use text_part::{TextPart, TextPartEditor};
 #[cfg(feature = "tray")]
 pub use tray::OsTrayHandle;
 pub use tray::{NativeMenuBar, NativeMenuId, NativeMenuItem, TrayController, TraySpec};
@@ -231,8 +234,8 @@ pub struct WindowConfig {
     pub transparent: bool,
     pub maximized: bool,
     pub always_on_top: bool,
-    /// Tùy chọn: danh sách byte font TTF/OTF nhúng sẵn để khởi tạo `TextEngine` tức thì (`< 1 ms`)
-    /// mà không cần quét hàng nghìn font hệ thống lúc mở cửa sổ. Để rỗng để tự động dùng font OS.
+    /// Optional embedded TTF/OTF fonts for a private font database.
+    /// When empty, use Inter Variable for sans-serif with system font fallback.
     pub bundled_fonts: Vec<Vec<u8>>,
 }
 
@@ -312,6 +315,7 @@ pub struct RuntimeCx {
     pub(crate) now: Timestamp,
     pub(crate) viewport: Size,
     pub(crate) window_focused: bool,
+    pub(crate) modifiers: Modifiers,
     pub(crate) hovered: Option<NodeId>,
     pub(crate) captured_pointer: Option<NodeId>,
     /// Thời điểm hết hạn theo đồng hồ đơn điệu `Timestamp` (mili-giây), dùng chung cho cả
@@ -344,6 +348,7 @@ impl RuntimeCx {
             now: Timestamp(0),
             viewport,
             window_focused: true,
+            modifiers: Modifiers::default(),
             hovered: None,
             captured_pointer: None,
             timers: HashMap::new(),
@@ -378,6 +383,11 @@ impl RuntimeCx {
 
     pub fn is_window_focused(&self) -> bool {
         self.window_focused
+    }
+
+    /// Current keyboard modifiers, including those held during pointer events.
+    pub fn modifiers(&self) -> Modifiers {
+        self.modifiers
     }
 
     pub fn hovered(&self) -> Option<NodeId> {
@@ -606,6 +616,11 @@ pub trait App {
         }
     }
 
+    /// Wheel events may target the scroll container underneath selectable text.
+    fn hit_test_wheel(&self, window_id: WindowId, point: Point) -> Option<NodeId> {
+        self.hit_test_window(window_id, point)
+    }
+
     /// Trả về hình con trỏ chuột cho cửa sổ `window_id`.
     fn cursor_for_window(
         &self,
@@ -619,6 +634,15 @@ pub trait App {
             CursorIcon::Default
         }
     }
+
+    /// Logical pixels per discrete vertical wheel step over `target`.
+    /// The default is 40 pixels. Pixel-precision scrolling uses the device delta directly.
+    fn vertical_wheel_step(&self, _window_id: WindowId, _target: Option<NodeId>) -> Option<f64> {
+        None
+    }
+
+    /// Notify the app when the pointer leaves a window, including during capture.
+    fn on_window_pointer_left(&mut self, _window_id: WindowId, _cx: &mut RuntimeCx) {}
 
     /// Xử lý sự kiện hướng tới cửa sổ `window_id`.
     fn on_window_event(&mut self, window_id: WindowId, event: InputEvent, cx: &mut RuntimeCx) {
@@ -843,8 +867,8 @@ struct WindowHost {
     damage: DamageTracker,
     presented_size: Option<PhysicalSize<u32>>,
     cx: RuntimeCx,
-    modifiers: Modifiers,
     cursor: Point,
+    cursor_inside: bool,
     last_cursor_icon: UiCursorIcon,
 }
 
@@ -981,8 +1005,8 @@ impl<A: App> RuntimeHost<A> {
                 damage: DamageTracker::new(),
                 presented_size: None,
                 cx,
-                modifiers: Modifiers::default(),
                 cursor: Point::default(),
+                cursor_inside: false,
                 last_cursor_icon: UiCursorIcon::Default,
             },
         );
@@ -1122,26 +1146,31 @@ impl<A: App> RuntimeHost<A> {
         event_loop: Option<&ActiveEventLoop>,
     ) -> bool {
         let now = Timestamp(self.started_at.elapsed().as_millis() as u64);
-        let released_at = {
+        let released = {
             let Some(host) = self.windows.get_mut(&id) else {
                 return false;
             };
             let was_captured = host.cx.is_pointer_captured();
             if matches!(event, InputEvent::WindowFocused(false)) {
                 host.cx.captured_pointer = None;
+                host.cx.modifiers = Modifiers::default();
             }
             host.cx.now = now;
             self.app.on_window_event(id, event, &mut host.cx);
-            (was_captured && !host.cx.is_pointer_captured()).then_some(host.cursor)
+            was_captured && !host.cx.is_pointer_captured()
         };
-        if let Some(position) = released_at {
-            let hovered = self.app.hit_test_window(id, position);
+        if released {
+            let hovered = self
+                .windows
+                .get(&id)
+                .filter(|host| host.cursor_inside)
+                .and_then(|host| self.app.hit_test_window(id, host.cursor));
             if let Some(host) = self.windows.get_mut(&id) {
                 host.cx.hovered = hovered;
             }
         }
         let cursor_overridden = self.flush_host_commands(id, event_loop);
-        if released_at.is_some() && !cursor_overridden {
+        if released && !cursor_overridden {
             self.update_cursor_icon(id);
         }
         cursor_overridden
@@ -1185,7 +1214,7 @@ impl<A: App> RuntimeHost<A> {
 
             host.scene.clear_commands();
             {
-                let mut paint_cx = PaintCx::new(viewport, &mut host.scene);
+                let mut paint_cx = PaintCx::new_with_scale(viewport, &mut host.scene, scale);
                 if !host.transparent {
                     let bg = window::default_canvas_color(host.cx.preferences.color_scheme);
                     paint_cx.clear(bg.r, bg.g, bg.b);
@@ -1345,7 +1374,7 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
             WindowEvent::ModifiersChanged(mods) => {
                 if let Some(host) = self.windows.get_mut(&ui_id) {
                     let s = mods.state();
-                    host.modifiers = Modifiers {
+                    host.cx.modifiers = Modifiers {
                         shift: s.shift_key(),
                         ctrl: s.control_key(),
                         alt: s.alt_key(),
@@ -1373,10 +1402,17 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
                         return;
                     };
                     host.cursor = point;
-                    let target = host
-                        .cx
-                        .captured_pointer
-                        .or_else(|| self.app.hit_test_window(ui_id, point));
+                    host.cursor_inside = point.x >= 0.0
+                        && point.y >= 0.0
+                        && point.x < host.cx.viewport.width
+                        && point.y < host.cx.viewport.height;
+                    let target = host.cx.captured_pointer.or_else(|| {
+                        if host.cursor_inside {
+                            self.app.hit_test_window(ui_id, point)
+                        } else {
+                            None
+                        }
+                    });
                     if target != host.cx.hovered {
                         host.cx.hovered = target;
                         host.window.request_redraw();
@@ -1398,17 +1434,24 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
             }
 
             WindowEvent::CursorLeft { .. } => {
-                let changed = if let Some(host) = self.windows.get_mut(&ui_id) {
-                    if !host.cx.is_pointer_captured() && host.cx.hovered.take().is_some() {
-                        host.window.request_redraw();
-                        true
-                    } else {
-                        false
-                    }
-                } else {
-                    false
+                let Some(host) = self.windows.get_mut(&ui_id) else {
+                    return;
                 };
+                host.cursor_inside = false;
+                let was_captured = host.cx.is_pointer_captured();
+                let changed = !was_captured && host.cx.hovered.take().is_some();
                 if changed {
+                    host.cx.request_redraw();
+                }
+                host.cx.now = Timestamp(self.started_at.elapsed().as_millis() as u64);
+                self.app.on_window_pointer_left(ui_id, &mut host.cx);
+                let released = was_captured && !host.cx.is_pointer_captured();
+                if released {
+                    host.cx.hovered = None;
+                    host.cx.request_redraw();
+                }
+                let cursor_overridden = self.flush_host_commands(ui_id, Some(event_loop));
+                if (changed || released) && !cursor_overridden {
                     self.update_cursor_icon(ui_id);
                 }
             }
@@ -1429,10 +1472,13 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
                         return;
                     };
                     let pos = host.cursor;
-                    let target = host
-                        .cx
-                        .captured_pointer
-                        .or_else(|| self.app.hit_test_window(ui_id, pos));
+                    let target = host.cx.captured_pointer.or_else(|| {
+                        if host.cursor_inside {
+                            self.app.hit_test_window(ui_id, pos)
+                        } else {
+                            None
+                        }
+                    });
                     (pos, target)
                 };
 
@@ -1455,27 +1501,13 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
             }
 
             WindowEvent::MouseWheel { delta, .. } => {
-                let (delta_x, delta_y) = match delta {
-                    MouseScrollDelta::LineDelta(x, y) => (x as f64 * 40.0, y as f64 * 40.0),
-                    MouseScrollDelta::PixelDelta(pos) => {
-                        let logical = pos.to_logical::<f64>(scale);
-                        (logical.x, logical.y)
-                    }
-                };
                 let cursor = match self.windows.get(&ui_id) {
                     Some(host) => host.cursor,
                     None => return,
                 };
-                let target = self.app.hit_test_window(ui_id, cursor);
-                self.dispatch(
-                    ui_id,
-                    InputEvent::PointerWheel {
-                        delta_x,
-                        delta_y,
-                        target,
-                    },
-                    Some(event_loop),
-                );
+                let target = self.app.hit_test_wheel(ui_id, cursor);
+                let event = pointer_wheel_event(&self.app, ui_id, target, delta, scale);
+                self.dispatch(ui_id, event, Some(event_loop));
             }
 
             WindowEvent::HoveredFile(path) => {
@@ -1511,7 +1543,7 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
             WindowEvent::KeyboardInput { event, .. } => {
                 let key = translate_key(&event.logical_key);
                 let modifiers = match self.windows.get(&ui_id) {
-                    Some(host) => host.modifiers,
+                    Some(host) => host.cx.modifiers,
                     None => return,
                 };
                 if event.state == ElementState::Pressed
@@ -1582,6 +1614,33 @@ impl<A: App> ApplicationHandler<RuntimeEvent> for RuntimeHost<A> {
     }
 }
 
+fn pointer_wheel_event(
+    app: &impl App,
+    window_id: WindowId,
+    target: Option<NodeId>,
+    delta: MouseScrollDelta,
+    scale: f64,
+) -> InputEvent {
+    const DEFAULT_WHEEL_STEP: f64 = 40.0;
+    let (delta_x, delta_y) = match delta {
+        MouseScrollDelta::LineDelta(x, y) => {
+            let step = app
+                .vertical_wheel_step(window_id, target)
+                .unwrap_or(DEFAULT_WHEEL_STEP);
+            (f64::from(x) * DEFAULT_WHEEL_STEP, f64::from(y) * step)
+        }
+        MouseScrollDelta::PixelDelta(position) => {
+            let logical = position.to_logical::<f64>(scale);
+            (logical.x, logical.y)
+        }
+    };
+    InputEvent::PointerWheel {
+        delta_x,
+        delta_y,
+        target,
+    }
+}
+
 fn to_winit_cursor(icon: UiCursorIcon) -> WinitCursorIcon {
     match icon {
         UiCursorIcon::Default => WinitCursorIcon::Default,
@@ -1625,6 +1684,7 @@ fn translate_key(key: &WinitKey) -> Key {
         WinitKey::Named(NamedKey::Space) => Key::Space,
         WinitKey::Named(NamedKey::Escape) => Key::Escape,
         WinitKey::Named(NamedKey::Tab) => Key::Tab,
+        WinitKey::Named(NamedKey::F10) => Key::F10,
         WinitKey::Named(NamedKey::F11) => Key::F11,
         WinitKey::Named(NamedKey::F12) => Key::F12,
         WinitKey::Character(s) if s == " " => Key::Space,

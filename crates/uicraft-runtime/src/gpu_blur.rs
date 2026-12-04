@@ -15,6 +15,7 @@ struct BlurUniforms {
     direction: [f32; 2],
     rect_px: [f32; 4],
     clip_rect: [f32; 4],
+    rounded_clip: [f32; 4],
     tint: [f32; 4],
     params: [f32; 4], // radius_px, blur_step_px, clip_radius_px, _pad
 }
@@ -27,6 +28,7 @@ pub(crate) struct BlurOp {
     pub(crate) blur_radius_px: f32,
     pub(crate) tint: [f32; 4],
     pub(crate) clip_rect: [f32; 4],
+    pub(crate) rounded_clip: [f32; 4],
     pub(crate) clip_radius: f32,
 }
 
@@ -297,6 +299,7 @@ impl GpuBlurState {
             direction: [1.0 / wf, 0.0],
             rect_px: op.rect_px,
             clip_rect: op.clip_rect,
+            rounded_clip: op.rounded_clip,
             tint: op.tint,
             params: [op.radius_px, step, op.clip_radius, 0.0],
         };

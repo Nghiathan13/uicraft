@@ -8,9 +8,9 @@
 use std::borrow::Cow;
 
 use uicraft_behaviors::{
-    CheckedState, Effect, FocusItem, InputEvent, Key, NodeId, Orientation, PressBehavior, Rect,
-    Role, RovingFocus, RovingFocusOptions, SelectionMode, SelectionModel, SemanticAction,
-    SemanticsNode,
+    CheckedState, Effect, FocusItem, InputEvent, Key, NodeId, Orientation, PointerButton,
+    PressBehavior, Rect, Role, RovingFocus, RovingFocusOptions, SelectionMode, SelectionModel,
+    SemanticAction, SemanticsNode,
 };
 
 /// Nút bấm chuẩn WAI-ARIA APG (`Space` kích hoạt lúc nhả phím, `Enter` kích hoạt ngay, hủy khi blur).
@@ -33,7 +33,7 @@ impl Button {
     }
 
     pub fn with_disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
+        self.set_disabled(disabled);
         self
     }
 
@@ -57,11 +57,16 @@ impl Button {
         if self.disabled == disabled {
             return Vec::new();
         }
+        let mut effects = if disabled {
+            let mut eff = self.set_focused(false);
+            eff.extend(self.press.cancel());
+            eff
+        } else {
+            Vec::new()
+        };
         self.disabled = disabled;
-        let mut effects = vec![Effect::RequestRedraw];
-        if disabled {
-            self.focused = false;
-            effects.extend(self.press.cancel());
+        if effects.is_empty() {
+            effects.push(Effect::RequestRedraw);
         }
         effects
     }
@@ -86,17 +91,26 @@ impl Button {
             return Vec::new();
         }
         match event {
-            InputEvent::PointerDown { button, target, .. } => {
+            InputEvent::PointerDown {
+                button: PointerButton::Primary,
+                target,
+                ..
+            } => {
                 if *target == Some(self.id) {
                     let mut eff = self.set_focused(true);
-                    eff.extend(self.press.pointer_down(*button, Some(self.id)));
+                    self.press
+                        .pointer_down_into(PointerButton::Primary, Some(self.id), &mut eff);
                     eff
                 } else {
                     self.set_focused(false)
                 }
             }
             InputEvent::PointerUp { button, target, .. } => self.press.pointer_up(*button, *target),
-            InputEvent::KeyDown { key, repeat, .. } if self.focused => {
+            InputEvent::KeyDown {
+                key,
+                repeat,
+                modifiers,
+            } if self.focused && !modifiers.ctrl && !modifiers.alt && !modifiers.meta => {
                 if matches!(key, Key::Enter) && !*repeat {
                     vec![Effect::Activated(self.id), Effect::RequestRedraw]
                 } else {
@@ -170,18 +184,31 @@ impl ToggleButton {
         self.button.is_focused()
     }
 
+    pub fn is_pressed(&self) -> bool {
+        self.button.is_pressed()
+    }
+
+    pub fn set_disabled(&mut self, disabled: bool) -> Vec<Effect> {
+        self.button.set_disabled(disabled)
+    }
+
     pub fn set_focused(&mut self, focused: bool) -> Vec<Effect> {
         self.button.set_focused(focused)
     }
 
-    pub fn toggle(&mut self) -> Vec<Effect> {
+    pub fn set_toggled(&mut self, toggled: bool) -> Vec<Effect> {
         if self.button.is_disabled() {
             return Vec::new();
         }
-        self.pressed_state = match self.pressed_state {
-            CheckedState::Checked => CheckedState::Unchecked,
-            CheckedState::Unchecked | CheckedState::Indeterminate => CheckedState::Checked,
+        let next = if toggled {
+            CheckedState::Checked
+        } else {
+            CheckedState::Unchecked
         };
+        if self.pressed_state == next {
+            return Vec::new();
+        }
+        self.pressed_state = next;
         vec![
             Effect::CheckedChanged {
                 target: self.id(),
@@ -189,6 +216,10 @@ impl ToggleButton {
             },
             Effect::RequestRedraw,
         ]
+    }
+
+    pub fn toggle(&mut self) -> Vec<Effect> {
+        self.set_toggled(!self.is_toggled())
     }
 
     pub fn handle_event(&mut self, event: &InputEvent) -> Vec<Effect> {
@@ -268,12 +299,32 @@ impl ToggleGroup {
         self.group_id
     }
 
+    pub fn items(&self) -> &[ToggleGroupItem] {
+        &self.items
+    }
+
+    pub const fn orientation(&self) -> Orientation {
+        self.orientation
+    }
+
+    pub fn contains(&self, id: NodeId) -> bool {
+        self.items.iter().any(|item| item.id == id)
+    }
+
+    pub fn is_item_disabled(&self, id: NodeId) -> bool {
+        self.items.iter().any(|item| item.id == id && item.disabled)
+    }
+
     pub fn focused(&self) -> Option<NodeId> {
         self.focus.focused()
     }
 
     pub fn is_pressed(&self, id: NodeId) -> bool {
         self.selection.is_selected(id)
+    }
+
+    pub fn is_item_active_press(&self, id: NodeId) -> bool {
+        self.press.is_pressed(id)
     }
 
     pub fn selected_ids(&self) -> Vec<NodeId> {
@@ -284,15 +335,48 @@ impl ToggleGroup {
             .collect()
     }
 
-    fn is_disabled(&self, id: NodeId) -> bool {
+    pub fn focus_stop(&self) -> Option<NodeId> {
+        self.focused()
+            .filter(|id| self.is_enabled(*id))
+            .or_else(|| {
+                self.items
+                    .iter()
+                    .find(|item| !item.disabled && self.selection.is_selected(item.id))
+                    .map(|item| item.id)
+            })
+            .or_else(|| {
+                self.items
+                    .iter()
+                    .find(|item| !item.disabled)
+                    .map(|item| item.id)
+            })
+    }
+
+    pub fn set_focused(&mut self, id: Option<NodeId>) -> Vec<Effect> {
+        if let Some(target) = id
+            && !self.is_enabled(target)
+        {
+            return Vec::new();
+        }
+        let mut effects = self.focus.set_focused(id);
+        if !effects.is_empty() || id.is_none() {
+            self.press.cancel_into(&mut effects);
+        }
+        effects
+    }
+
+    pub fn toggle(&mut self, id: NodeId) -> Vec<Effect> {
+        self.toggle_item(id)
+    }
+
+    fn is_enabled(&self, id: NodeId) -> bool {
         self.items
             .iter()
-            .find(|i| i.id == id)
-            .is_none_or(|i| i.disabled)
+            .any(|item| item.id == id && !item.disabled)
     }
 
     fn toggle_item(&mut self, id: NodeId) -> Vec<Effect> {
-        if self.is_disabled(id) {
+        if !self.is_enabled(id) {
             return Vec::new();
         }
         let mut eff = self.selection.toggle(id);
@@ -307,42 +391,70 @@ impl ToggleGroup {
 
     pub fn handle_event(&mut self, event: &InputEvent) -> Vec<Effect> {
         match event {
-            InputEvent::PointerDown { button, target, .. } => {
-                if let Some(id) = *target
-                    && !self.is_disabled(id)
-                {
-                    let mut eff = self.focus.set_focused(Some(id));
-                    eff.extend(self.press.pointer_down(*button, Some(id)));
-                    return eff;
+            InputEvent::PointerDown { button, target, .. } if *button == PointerButton::Primary => {
+                match *target {
+                    Some(id) if self.is_enabled(id) => {
+                        let mut eff = self.set_focused(Some(id));
+                        self.press.pointer_down_into(*button, Some(id), &mut eff);
+                        eff
+                    }
+                    Some(id) if self.contains(id) => Vec::new(),
+                    _ => {
+                        if self.focus.focused().is_some() {
+                            self.set_focused(None)
+                        } else {
+                            self.press.cancel()
+                        }
+                    }
                 }
-                Vec::new()
             }
             InputEvent::PointerUp { button, target, .. } => {
-                let mut eff = self.press.pointer_up(*button, *target);
-                if let Some(id) = *target
+                let valid = target.filter(|id| self.is_enabled(*id));
+                let mut eff = self.press.pointer_up(*button, valid);
+                if let Some(id) = valid
                     && eff.contains(&Effect::Activated(id))
                 {
                     eff.extend(self.toggle_item(id));
                 }
                 eff
             }
-            InputEvent::KeyDown { key, repeat, .. } => {
-                if matches!(key, Key::Enter | Key::Space)
-                    && !*repeat
-                    && let Some(id) = self.focus.focused()
-                {
-                    return self.toggle_item(id);
-                }
-                self.focus.handle_key_down(key)
-            }
-            InputEvent::SemanticAction { target, action } => {
-                if self.is_disabled(*target) {
+            InputEvent::KeyDown {
+                key,
+                repeat,
+                modifiers,
+            } if !modifiers.ctrl && !modifiers.alt && !modifiers.meta => {
+                if matches!(key, Key::Enter | Key::Space) {
+                    if !*repeat
+                        && let Some(id) = self.focus.focused()
+                        && self.is_enabled(id)
+                    {
+                        let mut eff = self.press.cancel();
+                        eff.push(Effect::Activated(id));
+                        eff.extend(self.toggle_item(id));
+                        return eff;
+                    }
                     return Vec::new();
                 }
+                let is_nav = matches!(
+                    (self.orientation, key),
+                    (Orientation::Horizontal, Key::ArrowLeft | Key::ArrowRight)
+                        | (Orientation::Vertical, Key::ArrowUp | Key::ArrowDown)
+                        | (_, Key::Home | Key::End)
+                );
+                if is_nav && self.focus.focused().is_some() {
+                    let mut eff = self.press.cancel();
+                    self.focus.handle_key_down_into(key, &mut eff);
+                    return eff;
+                }
+                Vec::new()
+            }
+            InputEvent::SemanticAction { target, action } if self.is_enabled(*target) => {
                 match action {
-                    SemanticAction::Focus => self.focus.set_focused(Some(*target)),
+                    SemanticAction::Focus => self.set_focused(Some(*target)),
                     SemanticAction::Click => {
-                        let mut eff = self.focus.set_focused(Some(*target));
+                        let mut eff = self.set_focused(Some(*target));
+                        self.press.cancel_into(&mut eff);
+                        eff.push(Effect::Activated(*target));
                         eff.extend(self.toggle_item(*target));
                         eff
                     }
@@ -382,5 +494,557 @@ impl ToggleGroup {
             );
         }
         nodes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uicraft_behaviors::{Modifiers, Point};
+
+    #[test]
+    fn toggle_button_activates_on_enter_space_release_pointer_and_semantic_actions() {
+        let id = NodeId(42);
+        let mut toggle = ToggleButton::new(id, false);
+        assert!(!toggle.is_toggled());
+        assert!(!toggle.is_pressed());
+        assert_eq!(toggle.pressed_state(), CheckedState::Unchecked);
+
+        // Pointer down sets focus & live press without toggling until release on same target.
+        let down = toggle.handle_event(&InputEvent::PointerDown {
+            position: Point::default(),
+            button: PointerButton::Primary,
+            target: Some(id),
+        });
+        assert!(down.contains(&Effect::SetFocus(id)));
+        assert!(toggle.is_focused());
+        assert!(toggle.is_pressed());
+        assert!(!toggle.is_toggled());
+
+        // Dragging away cancels live press without toggling.
+        let cancel_up = toggle.handle_event(&InputEvent::PointerUp {
+            position: Point::default(),
+            button: PointerButton::Primary,
+            target: None,
+        });
+        assert!(!cancel_up.contains(&Effect::Activated(id)));
+        assert!(!toggle.is_pressed());
+        assert!(!toggle.is_toggled());
+
+        // Pointer release on target toggles aria-pressed.
+        toggle.handle_event(&InputEvent::PointerDown {
+            position: Point::default(),
+            button: PointerButton::Primary,
+            target: Some(id),
+        });
+        let up = toggle.handle_event(&InputEvent::PointerUp {
+            position: Point::default(),
+            button: PointerButton::Primary,
+            target: Some(id),
+        });
+        assert!(up.contains(&Effect::Activated(id)));
+        assert!(up.contains(&Effect::CheckedChanged {
+            target: id,
+            state: CheckedState::Checked,
+        }));
+        assert!(!toggle.is_pressed());
+        assert!(toggle.is_toggled());
+
+        // Enter activates immediately on KeyDown (and ignores repeats).
+        let enter_repeat = toggle.handle_event(&InputEvent::KeyDown {
+            key: Key::Enter,
+            repeat: true,
+            modifiers: Modifiers::default(),
+        });
+        assert!(enter_repeat.is_empty());
+        assert!(toggle.is_toggled());
+
+        let enter = toggle.handle_event(&InputEvent::KeyDown {
+            key: Key::Enter,
+            repeat: false,
+            modifiers: Modifiers::default(),
+        });
+        assert!(enter.contains(&Effect::Activated(id)));
+        assert!(enter.contains(&Effect::CheckedChanged {
+            target: id,
+            state: CheckedState::Unchecked,
+        }));
+        assert!(!toggle.is_toggled());
+
+        // Space shows live press on KeyDown and toggles only on KeyUp (ignoring repeats).
+        let space_down = toggle.handle_event(&InputEvent::KeyDown {
+            key: Key::Space,
+            repeat: false,
+            modifiers: Modifiers::default(),
+        });
+        assert!(!space_down.is_empty());
+        assert!(toggle.is_pressed());
+        assert!(!toggle.is_toggled());
+
+        assert!(
+            toggle
+                .handle_event(&InputEvent::KeyDown {
+                    key: Key::Space,
+                    repeat: true,
+                    modifiers: Modifiers::default(),
+                })
+                .is_empty()
+        );
+        assert!(!toggle.is_toggled());
+
+        let space_up = toggle.handle_event(&InputEvent::KeyUp { key: Key::Space });
+        assert!(space_up.contains(&Effect::Activated(id)));
+        assert!(space_up.contains(&Effect::CheckedChanged {
+            target: id,
+            state: CheckedState::Checked,
+        }));
+        assert!(!toggle.is_pressed());
+        assert!(toggle.is_toggled());
+
+        // SemanticAction::Focus and SemanticAction::Click work cleanly.
+        let _ = toggle.set_focused(false);
+        assert!(!toggle.is_focused());
+        let sem_focus = toggle.handle_event(&InputEvent::SemanticAction {
+            target: id,
+            action: SemanticAction::Focus,
+        });
+        assert!(sem_focus.contains(&Effect::SetFocus(id)));
+        assert!(toggle.is_focused());
+
+        let sem_click = toggle.handle_event(&InputEvent::SemanticAction {
+            target: id,
+            action: SemanticAction::Click,
+        });
+        assert!(sem_click.contains(&Effect::Activated(id)));
+        assert!(sem_click.contains(&Effect::CheckedChanged {
+            target: id,
+            state: CheckedState::Unchecked,
+        }));
+        assert!(!toggle.is_toggled());
+    }
+
+    #[test]
+    fn toggle_button_ignores_modifiers_and_clears_state_when_disabled() {
+        let id = NodeId(43);
+        let mut toggle = ToggleButton::new(id, false);
+        toggle.set_focused(true);
+
+        // Ctrl/Alt/Meta + Enter or Space must be ignored.
+        for modifiers in [
+            Modifiers {
+                ctrl: true,
+                ..Default::default()
+            },
+            Modifiers {
+                alt: true,
+                ..Default::default()
+            },
+            Modifiers {
+                meta: true,
+                ..Default::default()
+            },
+        ] {
+            for key in [Key::Enter, Key::Space] {
+                assert!(
+                    toggle
+                        .handle_event(&InputEvent::KeyDown {
+                            key: key.clone(),
+                            repeat: false,
+                            modifiers,
+                        })
+                        .is_empty()
+                );
+                assert!(!toggle.is_pressed());
+                assert!(toggle.handle_event(&InputEvent::KeyUp { key }).is_empty());
+                assert!(!toggle.is_toggled());
+            }
+        }
+
+        // set_toggled emits only on change.
+        assert!(toggle.set_toggled(false).is_empty());
+        let changed = toggle.set_toggled(true);
+        assert!(changed.contains(&Effect::CheckedChanged {
+            target: id,
+            state: CheckedState::Checked,
+        }));
+        assert!(changed.contains(&Effect::RequestRedraw));
+        assert!(toggle.set_toggled(true).is_empty());
+
+        // Disabling while pressed + focused clears focus & press and rejects all input.
+        toggle.handle_event(&InputEvent::KeyDown {
+            key: Key::Space,
+            repeat: false,
+            modifiers: Modifiers::default(),
+        });
+        assert!(toggle.is_pressed());
+        let disabled_effects = toggle.set_disabled(true);
+        assert!(disabled_effects.contains(&Effect::ClearFocus));
+        assert!(disabled_effects.contains(&Effect::RequestRedraw));
+        assert!(toggle.is_disabled());
+        assert!(!toggle.is_focused());
+        assert!(!toggle.is_pressed());
+
+        assert!(toggle.set_toggled(false).is_empty());
+        assert!(toggle.toggle().is_empty());
+        assert!(toggle.set_focused(true).is_empty());
+        for event in [
+            InputEvent::PointerDown {
+                position: Point::default(),
+                button: PointerButton::Primary,
+                target: Some(id),
+            },
+            InputEvent::PointerUp {
+                position: Point::default(),
+                button: PointerButton::Primary,
+                target: Some(id),
+            },
+            InputEvent::KeyDown {
+                key: Key::Enter,
+                repeat: false,
+                modifiers: Modifiers::default(),
+            },
+            InputEvent::KeyDown {
+                key: Key::Space,
+                repeat: false,
+                modifiers: Modifiers::default(),
+            },
+            InputEvent::KeyUp { key: Key::Space },
+            InputEvent::SemanticAction {
+                target: id,
+                action: SemanticAction::Focus,
+            },
+            InputEvent::SemanticAction {
+                target: id,
+                action: SemanticAction::Click,
+            },
+        ] {
+            assert!(toggle.handle_event(&event).is_empty());
+        }
+        assert!(toggle.is_toggled());
+        assert!(!toggle.is_focused());
+        assert!(!toggle.is_pressed());
+
+        let reenabled = toggle.set_disabled(false);
+        assert!(reenabled.contains(&Effect::RequestRedraw));
+        assert!(!toggle.is_disabled());
+    }
+
+    fn toggle_group_fixture() -> (ToggleGroup, [NodeId; 4]) {
+        let ids = [NodeId(101), NodeId(102), NodeId(103), NodeId(104)];
+        let group = ToggleGroup::new(
+            NodeId(100),
+            [
+                ToggleGroupItem {
+                    id: ids[0],
+                    label: "Bold".into(),
+                    disabled: false,
+                },
+                ToggleGroupItem {
+                    id: ids[1],
+                    label: "Italic".into(),
+                    disabled: false,
+                },
+                ToggleGroupItem {
+                    id: ids[2],
+                    label: "Strike".into(),
+                    disabled: true,
+                },
+                ToggleGroupItem {
+                    id: ids[3],
+                    label: "Underline".into(),
+                    disabled: false,
+                },
+            ],
+            SelectionMode::Multiple,
+            Orientation::Horizontal,
+        );
+        (group, ids)
+    }
+
+    #[test]
+    fn toggle_group_roving_focus_home_end_and_multi_toggle_independence() {
+        let (mut group, [bold, italic, strike, underline]) = toggle_group_fixture();
+        assert_eq!(group.id(), NodeId(100));
+        assert_eq!(group.orientation(), Orientation::Horizontal);
+        assert_eq!(group.items().len(), 4);
+        assert!(group.contains(strike));
+        assert!(!group.contains(NodeId(999)));
+        assert!(group.is_item_disabled(strike));
+        assert!(!group.is_item_disabled(bold));
+        assert!(!group.is_item_disabled(NodeId(999)));
+        assert_eq!(group.focused(), Some(bold));
+        assert_eq!(group.focus_stop(), Some(bold));
+
+        // ArrowRight skips disabled Strike and wraps around.
+        let key_down = |key| InputEvent::KeyDown {
+            key,
+            repeat: false,
+            modifiers: Modifiers::default(),
+        };
+        group.handle_event(&key_down(Key::ArrowRight));
+        assert_eq!(group.focused(), Some(italic));
+        group.handle_event(&key_down(Key::ArrowRight));
+        assert_eq!(group.focused(), Some(underline));
+        group.handle_event(&key_down(Key::ArrowRight));
+        assert_eq!(group.focused(), Some(bold));
+
+        // ArrowLeft wraps backward skipping disabled Strike.
+        group.handle_event(&key_down(Key::ArrowLeft));
+        assert_eq!(group.focused(), Some(underline));
+        group.handle_event(&key_down(Key::ArrowLeft));
+        assert_eq!(group.focused(), Some(italic));
+
+        // Home and End jump to first and last enabled items.
+        group.handle_event(&key_down(Key::End));
+        assert_eq!(group.focused(), Some(underline));
+        group.handle_event(&key_down(Key::Home));
+        assert_eq!(group.focused(), Some(bold));
+
+        // Vertical arrows do not move a horizontal group.
+        assert!(group.handle_event(&key_down(Key::ArrowDown)).is_empty());
+        assert_eq!(group.focused(), Some(bold));
+
+        // Multi-toggle independence: Space on Bold + Enter on Underline keeps both pressed.
+        let space_eff = group.handle_event(&key_down(Key::Space));
+        assert!(space_eff.contains(&Effect::Activated(bold)));
+        assert!(space_eff.contains(&Effect::CheckedChanged {
+            target: bold,
+            state: CheckedState::Checked,
+        }));
+        assert!(group.is_pressed(bold));
+
+        group.handle_event(&key_down(Key::End));
+        let enter_eff = group.handle_event(&key_down(Key::Enter));
+        assert!(enter_eff.contains(&Effect::Activated(underline)));
+        assert!(enter_eff.contains(&Effect::CheckedChanged {
+            target: underline,
+            state: CheckedState::Checked,
+        }));
+        assert_eq!(group.selected_ids(), vec![bold, underline]);
+
+        // Clearing focus makes focus_stop fall back to first selected enabled item (`bold`),
+        // and unfocused arrow/Home/End/Enter/Space keys are ignored.
+        let _ = group.set_focused(None);
+        assert_eq!(group.focused(), None);
+        assert_eq!(group.focus_stop(), Some(bold));
+        for key in [
+            Key::ArrowRight,
+            Key::ArrowLeft,
+            Key::Home,
+            Key::End,
+            Key::Enter,
+            Key::Space,
+        ] {
+            assert!(group.handle_event(&key_down(key)).is_empty());
+        }
+        assert_eq!(group.focused(), None);
+        assert_eq!(group.selected_ids(), vec![bold, underline]);
+
+        // Untoggling Bold leaves Underline selected so focus_stop resolves to Underline.
+        let untoggle = group.toggle(bold);
+        assert!(untoggle.contains(&Effect::CheckedChanged {
+            target: bold,
+            state: CheckedState::Unchecked,
+        }));
+        assert_eq!(group.selected_ids(), vec![underline]);
+        assert_eq!(group.focus_stop(), Some(underline));
+    }
+
+    #[test]
+    fn toggle_group_guards_pointer_modifiers_semantic_actions_and_disabled_items() {
+        let (mut group, [bold, italic, strike, underline]) = toggle_group_fixture();
+        let _ = group.set_focused(None);
+
+        // Secondary pointer button is ignored without focusing or pressing.
+        assert!(
+            group
+                .handle_event(&InputEvent::PointerDown {
+                    position: Point::default(),
+                    button: PointerButton::Secondary,
+                    target: Some(bold),
+                })
+                .is_empty()
+        );
+        assert!(
+            group
+                .handle_event(&InputEvent::PointerUp {
+                    position: Point::default(),
+                    button: PointerButton::Secondary,
+                    target: Some(bold),
+                })
+                .is_empty()
+        );
+        assert_eq!(group.focused(), None);
+        assert!(!group.is_item_active_press(bold));
+        assert!(!group.is_pressed(bold));
+
+        // Primary pointer down focuses and tracks live press without toggling until release on same item.
+        group.handle_event(&InputEvent::PointerDown {
+            position: Point::default(),
+            button: PointerButton::Primary,
+            target: Some(italic),
+        });
+        assert_eq!(group.focused(), Some(italic));
+        assert!(group.is_item_active_press(italic));
+        assert!(!group.is_pressed(italic));
+
+        // Disabled item ignores PointerDown without clearing existing focus or press.
+        assert!(
+            group
+                .handle_event(&InputEvent::PointerDown {
+                    position: Point::default(),
+                    button: PointerButton::Primary,
+                    target: Some(strike),
+                })
+                .is_empty()
+        );
+        assert_eq!(group.focused(), Some(italic));
+        assert!(group.is_item_active_press(italic));
+
+        // Dragging away or releasing over a disabled item cancels press without toggling.
+        let cancel_up = group.handle_event(&InputEvent::PointerUp {
+            position: Point::default(),
+            button: PointerButton::Primary,
+            target: Some(strike),
+        });
+        assert!(!cancel_up.contains(&Effect::Activated(italic)));
+        assert!(!group.is_item_active_press(italic));
+        assert!(!group.is_pressed(italic));
+
+        // WindowFocused(false) cancels active press; releasing on same enabled item toggles.
+        group.handle_event(&InputEvent::PointerDown {
+            position: Point::default(),
+            button: PointerButton::Primary,
+            target: Some(italic),
+        });
+        assert!(group.is_item_active_press(italic));
+        assert!(
+            !group
+                .handle_event(&InputEvent::WindowFocused(false))
+                .is_empty()
+        );
+        assert!(!group.is_item_active_press(italic));
+
+        group.handle_event(&InputEvent::PointerDown {
+            position: Point::default(),
+            button: PointerButton::Primary,
+            target: Some(italic),
+        });
+        let up = group.handle_event(&InputEvent::PointerUp {
+            position: Point::default(),
+            button: PointerButton::Primary,
+            target: Some(italic),
+        });
+        assert!(up.contains(&Effect::Activated(italic)));
+        assert!(group.is_pressed(italic));
+
+        // Navigation cancels stale press; modifiers and repeats are ignored.
+        group.handle_event(&InputEvent::PointerDown {
+            position: Point::default(),
+            button: PointerButton::Primary,
+            target: Some(italic),
+        });
+        assert!(group.is_item_active_press(italic));
+        group.handle_event(&InputEvent::KeyDown {
+            key: Key::ArrowRight,
+            repeat: false,
+            modifiers: Modifiers::default(),
+        });
+        assert_eq!(group.focused(), Some(underline));
+        assert!(!group.is_item_active_press(italic));
+
+        for modifiers in [
+            Modifiers {
+                ctrl: true,
+                ..Default::default()
+            },
+            Modifiers {
+                alt: true,
+                ..Default::default()
+            },
+            Modifiers {
+                meta: true,
+                ..Default::default()
+            },
+        ] {
+            for key in [Key::Enter, Key::Space, Key::ArrowLeft, Key::Home, Key::End] {
+                assert!(
+                    group
+                        .handle_event(&InputEvent::KeyDown {
+                            key,
+                            repeat: false,
+                            modifiers,
+                        })
+                        .is_empty()
+                );
+            }
+        }
+        for key in [Key::Enter, Key::Space] {
+            assert!(
+                group
+                    .handle_event(&InputEvent::KeyDown {
+                        key,
+                        repeat: true,
+                        modifiers: Modifiers::default(),
+                    })
+                    .is_empty()
+            );
+        }
+        assert_eq!(group.focused(), Some(underline));
+        assert!(!group.is_pressed(underline));
+
+        // Disabled & unknown items are ignored by set_focused, toggle, and SemanticAction.
+        assert!(group.set_focused(Some(strike)).is_empty());
+        assert!(group.set_focused(Some(NodeId(999))).is_empty());
+        assert!(group.toggle(strike).is_empty());
+        assert!(group.toggle(NodeId(999)).is_empty());
+        for target in [strike, NodeId(999)] {
+            for action in [SemanticAction::Focus, SemanticAction::Click] {
+                assert!(
+                    group
+                        .handle_event(&InputEvent::SemanticAction { target, action })
+                        .is_empty()
+                );
+            }
+        }
+        assert!(!group.is_pressed(strike));
+
+        // SemanticAction::Focus and SemanticAction::Click work on enabled items.
+        let sem_focus = group.handle_event(&InputEvent::SemanticAction {
+            target: bold,
+            action: SemanticAction::Focus,
+        });
+        assert!(sem_focus.contains(&Effect::SetFocus(bold)));
+        assert_eq!(group.focused(), Some(bold));
+        assert!(!group.is_pressed(bold));
+
+        let sem_click = group.handle_event(&InputEvent::SemanticAction {
+            target: underline,
+            action: SemanticAction::Click,
+        });
+        assert!(sem_click.contains(&Effect::SetFocus(underline)));
+        assert!(sem_click.contains(&Effect::Activated(underline)));
+        assert!(sem_click.contains(&Effect::CheckedChanged {
+            target: underline,
+            state: CheckedState::Checked,
+        }));
+        assert_eq!(group.focused(), Some(underline));
+        assert_eq!(group.selected_ids(), vec![italic, underline]);
+
+        // PointerDown outside clears focus and press cleanly.
+        group.handle_event(&InputEvent::PointerDown {
+            position: Point::default(),
+            button: PointerButton::Primary,
+            target: Some(bold),
+        });
+        assert!(group.is_item_active_press(bold));
+        let outside = group.handle_event(&InputEvent::PointerDown {
+            position: Point::default(),
+            button: PointerButton::Primary,
+            target: Some(NodeId(999)),
+        });
+        assert!(outside.contains(&Effect::ClearFocus));
+        assert_eq!(group.focused(), None);
+        assert!(!group.is_item_active_press(bold));
     }
 }

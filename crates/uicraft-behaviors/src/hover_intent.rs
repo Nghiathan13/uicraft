@@ -5,7 +5,7 @@
 //!
 //! Spec: Radix Tooltip + Floating UI `HoverIntent` + `SkipDelayGroup`
 
-use crate::{Effect, NodeId, TimerId, Timestamp};
+use crate::{Effect, NodeId, Point, Rect, TimerId, Timestamp};
 
 /// Nhóm chia sẻ trạng thái skip-delay giữa nhiều Tooltip (vd các nút trên cùng một Toolbar).
 #[derive(Debug, Clone)]
@@ -78,6 +78,27 @@ impl HoverIntent {
             close_delay_ms,
             pending: PendingPhase::None,
         }
+    }
+
+    pub fn is_opening(&self) -> bool {
+        self.pending == PendingPhase::Opening
+    }
+
+    /// Test the corridor between the facing edges of a vertically positioned popup and its trigger.
+    pub fn contains_vertical_gap(trigger: Rect, popup: Rect, point: Point) -> bool {
+        let (upper, lower) = if trigger.y < popup.y {
+            (trigger, popup)
+        } else {
+            (popup, trigger)
+        };
+        let start = upper.y + upper.height;
+        if !(start..lower.y).contains(&point.y) {
+            return false;
+        }
+        let progress = (point.y - start) / (lower.y - start);
+        let left = upper.x + (lower.x - upper.x) * progress;
+        let width = upper.width + (lower.width - upper.width) * progress;
+        point.x >= left && point.x <= left + width
     }
 
     pub fn pointer_enter(

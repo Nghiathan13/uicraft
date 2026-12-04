@@ -37,6 +37,7 @@ struct InstanceInput {
     @location(4) params: vec4<f32>,     // radius, stroke_w, blur, mode
     @location(5) color2: vec4<f32>,     // end_color cho Gradient
     @location(6) clip_extra: vec4<f32>, // clip_radius_px, grad_x, grad_y, reserved
+    @location(7) rounded_clip: vec4<f32>,
 };
 
 struct VertexOutput {
@@ -50,6 +51,7 @@ struct VertexOutput {
     @location(6) params: vec4<f32>,
     @location(7) color2: vec4<f32>,
     @location(8) clip_extra: vec4<f32>,
+    @location(9) @interpolate(flat) rounded_clip: vec4<f32>,
 };
 
 @vertex
@@ -85,6 +87,7 @@ fn vs_main(
     out.params = inst.params;
     out.color2 = inst.color2;
     out.clip_extra = inst.clip_extra;
+    out.rounded_clip = inst.rounded_clip;
     return out;
 }
 
@@ -106,8 +109,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     var clip_cov = 1.0;
     let clip_radius = in.clip_extra.x;
     if (clip_radius > 0.0) {
-        let clip_half = (in.clip_rect.zw - in.clip_rect.xy) * 0.5;
-        let clip_center = (in.clip_rect.xy + in.clip_rect.zw) * 0.5;
+        let clip_half = (in.rounded_clip.zw - in.rounded_clip.xy) * 0.5;
+        let clip_center = (in.rounded_clip.xy + in.rounded_clip.zw) * 0.5;
         let clip_dist = rounded_box_sdf(in.frag_px - clip_center, clip_half, clip_radius);
         clip_cov = 1.0 - smoothstep(-0.5, 0.5, clip_dist);
         if (clip_cov <= 0.001) {
@@ -117,10 +120,14 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
     let mode = in.params.w;
 
-    // Mode 3: Text Glyph từ R8Unorm Atlas
+    // Mode 3: grayscale text. Match the CPU's 8-bit coverage table before clipping.
     if (mode > 2.5 && mode < 3.5) {
         let mask = textureSample(atlas_tex, atlas_sampler, in.uv).r;
-        let alpha = in.color.a * mask * clip_cov;
+        let contrast = in.params.x;
+        let enhanced = mask * (1.0 + contrast) / (1.0 + mask * contrast);
+        let corrected = enhanced + enhanced * (1.0 - enhanced) * (in.params.y * enhanced + in.params.z);
+        let coverage = round(corrected * 255.0) / 255.0;
+        let alpha = in.color.a * coverage * clip_cov;
         if (alpha <= 0.001) {
             discard;
         }
@@ -188,13 +195,20 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         return vec4<f32>(in.color.rgb, alpha);
     }
 
-    let dist = rounded_box_sdf(centered, half_size, radius);
+    // Circular geometry keeps its fractional origin. The quad includes its AA fringe.
+    let shape_half = half_size - vec2<f32>(in.params.z);
+    let dist = rounded_box_sdf(centered, shape_half, radius);
 
     // Mode 1: Rounded Border / Stroke
     if (mode > 0.5) {
-        let border_w = max(in.params.y, 1.0);
+        let border_w = in.params.y;
         let outer_cov = 1.0 - smoothstep(-0.5, 0.5, dist);
-        let inner_cov = 1.0 - smoothstep(-0.5, 0.5, dist + border_w);
+        let inner_half = shape_half - vec2<f32>(border_w);
+        var inner_cov = 0.0;
+        if (min(inner_half.x, inner_half.y) > 0.0) {
+            let inner_dist = rounded_box_sdf(centered, inner_half, max(radius - border_w, 0.0));
+            inner_cov = 1.0 - smoothstep(-0.5, 0.5, inner_dist);
+        }
         let ring = clamp(outer_cov - inner_cov, 0.0, 1.0);
         let alpha = in.color.a * ring * clip_cov;
         if (alpha <= 0.001) {
@@ -223,8 +237,8 @@ fn fs_subpixel_mul(in: VertexOutput) -> @location(0) vec4<f32> {
     var clip_cov = 1.0;
     let clip_radius = in.clip_extra.x;
     if (clip_radius > 0.0) {
-        let clip_half = (in.clip_rect.zw - in.clip_rect.xy) * 0.5;
-        let clip_center = (in.clip_rect.xy + in.clip_rect.zw) * 0.5;
+        let clip_half = (in.rounded_clip.zw - in.rounded_clip.xy) * 0.5;
+        let clip_center = (in.rounded_clip.xy + in.rounded_clip.zw) * 0.5;
         let clip_dist = rounded_box_sdf(in.frag_px - clip_center, clip_half, clip_radius);
         clip_cov = 1.0 - smoothstep(-0.5, 0.5, clip_dist);
         if (clip_cov <= 0.001) {
@@ -249,8 +263,8 @@ fn fs_subpixel_add(in: VertexOutput) -> @location(0) vec4<f32> {
     var clip_cov = 1.0;
     let clip_radius = in.clip_extra.x;
     if (clip_radius > 0.0) {
-        let clip_half = (in.clip_rect.zw - in.clip_rect.xy) * 0.5;
-        let clip_center = (in.clip_rect.xy + in.clip_rect.zw) * 0.5;
+        let clip_half = (in.rounded_clip.zw - in.rounded_clip.xy) * 0.5;
+        let clip_center = (in.rounded_clip.xy + in.rounded_clip.zw) * 0.5;
         let clip_dist = rounded_box_sdf(in.frag_px - clip_center, clip_half, clip_radius);
         clip_cov = 1.0 - smoothstep(-0.5, 0.5, clip_dist);
         if (clip_cov <= 0.001) {

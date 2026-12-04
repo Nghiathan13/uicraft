@@ -4,13 +4,14 @@
 //! - Chiều về: `accesskit::ActionRequest` -> `InputEvent::SemanticAction` gửi vào `App`.
 
 use accesskit::{
-    Action as AkAction, ActionData, ActionRequest, Invalid as AkInvalid, Live as AkLive,
-    Node as AkNode, NodeId as AkNodeId, Orientation as AkOrientation, Rect as AkRect,
-    Role as AkRole, SortDirection as AkSortDirection, Toggled, TreeId, TreeInfo, TreeUpdate,
+    Action as AkAction, ActionData, ActionRequest, AriaCurrent, HasPopup, Invalid as AkInvalid,
+    Live as AkLive, Node as AkNode, NodeId as AkNodeId, Orientation as AkOrientation,
+    Rect as AkRect, Role as AkRole, SortDirection as AkSortDirection, Toggled, TreeId, TreeInfo,
+    TreeUpdate,
 };
 use uicraft_behaviors::{
     CheckedState, ColumnSortDirection, InputEvent, InvalidState, LiveRegion, NodeId, Orientation,
-    Role, SemanticAction, SemanticsNode, SemanticsTree,
+    PopupKind, Role, SemanticAction, SemanticsNode, SemanticsTree,
 };
 
 fn to_ak_id(id: NodeId) -> AkNodeId {
@@ -51,6 +52,8 @@ fn to_ak_role(role: Role) -> AkRole {
         Role::MenuBar => AkRole::MenuBar,
         Role::Menu => AkRole::Menu,
         Role::MenuItem => AkRole::MenuItem,
+        Role::MenuItemCheckBox => AkRole::MenuItemCheckBox,
+        Role::MenuItemRadio => AkRole::MenuItemRadio,
         Role::Tree => AkRole::Tree,
         Role::TreeItem => AkRole::TreeItem,
         Role::Grid => AkRole::Grid,
@@ -61,7 +64,7 @@ fn to_ak_role(role: Role) -> AkRole {
         Role::ComboBox => AkRole::ComboBox,
         Role::SearchBox => AkRole::SearchInput,
         Role::SpinButton => AkRole::SpinButton,
-        Role::Splitter => AkRole::Splitter,
+        Role::Splitter | Role::Separator => AkRole::Splitter,
         Role::Slider => AkRole::Slider,
         Role::ProgressIndicator => AkRole::ProgressIndicator,
         Role::Meter => AkRole::Meter,
@@ -75,14 +78,35 @@ fn to_ak_role(role: Role) -> AkRole {
         Role::Alert => AkRole::Alert,
         Role::Status => AkRole::Status,
         Role::Label => AkRole::Label,
+        Role::Image => AkRole::Image,
+        Role::List => AkRole::List,
+        Role::ListItem => AkRole::ListItem,
+        Role::DescriptionList => AkRole::DescriptionList,
+        Role::Term => AkRole::Term,
+        Role::Definition => AkRole::Definition,
     }
 }
 
 fn build_ak_node(node: &SemanticsNode, scale: f64) -> AkNode {
-    let mut ak = AkNode::new(to_ak_role(node.role));
+    let editable_combobox = node.role == Role::ComboBox && node.text_value.is_some();
+    let role = if editable_combobox {
+        AkRole::EditableComboBox
+    } else {
+        to_ak_role(node.role)
+    };
+    let mut ak = AkNode::new(role);
 
     if !node.label.is_empty() {
-        ak.set_label(node.label.as_ref());
+        if node.role == Role::Label {
+            // AccessKit exposes static label text through its value property.
+            ak.set_value(node.label.as_ref());
+        } else {
+            ak.set_label(node.label.as_ref());
+        }
+    }
+
+    if let Some(description) = &node.role_description {
+        ak.set_role_description(description.as_ref());
     }
 
     if node.bounds.width > 0.0 && node.bounds.height > 0.0 {
@@ -112,8 +136,36 @@ fn build_ak_node(node: &SemanticsNode, scale: f64) -> AkNode {
         ak.set_selected(selected);
     }
 
+    if node.current_page {
+        ak.set_aria_current(AriaCurrent::Page);
+        // VoiceOver and AT-SPI adapters do not expose aria_current.
+        #[cfg(not(target_os = "windows"))]
+        ak.set_description("Current page");
+    } else if node.current_step {
+        ak.set_aria_current(AriaCurrent::Step);
+        // VoiceOver and AT-SPI adapters do not expose aria_current.
+        #[cfg(not(target_os = "windows"))]
+        ak.set_description("Current step");
+    } else if node.current_date {
+        ak.set_aria_current(AriaCurrent::Date);
+        #[cfg(not(target_os = "windows"))]
+        ak.set_description("Today");
+    }
+    if let Some(description) = &node.description {
+        ak.set_description(description.as_ref());
+    }
+
     if let Some(expanded) = node.expanded {
         ak.set_expanded(expanded);
+    }
+    if let Some(kind) = node.has_popup {
+        ak.set_has_popup(match kind {
+            PopupKind::Menu => HasPopup::Menu,
+            PopupKind::Listbox => HasPopup::Listbox,
+            PopupKind::Tree => HasPopup::Tree,
+            PopupKind::Grid => HasPopup::Grid,
+            PopupKind::Dialog => HasPopup::Dialog,
+        });
     }
 
     if let Some(value) = node.value {
@@ -122,7 +174,12 @@ fn build_ak_node(node: &SemanticsNode, scale: f64) -> AkNode {
 
     // AccessKit dùng `set_value` cho cả `aria-valuetext` (range widgets) và chuỗi text control.
     if let Some(text) = node.value_text.as_ref().or(node.text_value.as_ref()) {
-        ak.set_value(text.clone());
+        if node.role == Role::PasswordInput {
+            // AccessKit assumes repeated characters are already masked.
+            ak.set_value("•".repeat(text.chars().count()));
+        } else {
+            ak.set_value(text.clone());
+        }
     }
 
     if let Some(range) = node.range {
@@ -193,6 +250,9 @@ fn build_ak_node(node: &SemanticsNode, scale: f64) -> AkNode {
     if node.live_atomic {
         ak.set_live_atomic();
     }
+    if node.busy {
+        ak.set_busy();
+    }
 
     // === 3. Relationship Attributes ===
     if !node.labelled_by.is_empty() {
@@ -219,11 +279,27 @@ fn build_ak_node(node: &SemanticsNode, scale: f64) -> AkNode {
     if let Some(size) = node.set_size {
         ak.set_size_of_set(size);
     }
+    if let Some(index) = node.column_index.and_then(|index| index.checked_sub(1)) {
+        ak.set_column_index(index);
+    }
 
     // === 4. Actions OS có thể gọi ngược lại vào phần tử ===
+    if (node.disabled && node.focusable_when_disabled) || (!node.disabled && node.focusable) {
+        ak.add_action(AkAction::Focus);
+    }
     if !node.disabled {
         match node.role {
-            Role::ColumnHeader | Role::RowHeader if !node.children.is_empty() => {}
+            Role::ComboBox if editable_combobox => {
+                ak.add_action(AkAction::Focus);
+                if !node.read_only {
+                    ak.add_action(AkAction::SetValue);
+                }
+            }
+            Role::ColumnHeader | Role::RowHeader => {
+                if node.focusable && node.children.is_empty() {
+                    ak.add_action(AkAction::Click);
+                }
+            }
             Role::Button
             | Role::Link
             | Role::CheckBox
@@ -232,19 +308,21 @@ fn build_ak_node(node: &SemanticsNode, scale: f64) -> AkNode {
             | Role::Tab
             | Role::ListboxOption
             | Role::MenuItem
+            | Role::MenuItemCheckBox
+            | Role::MenuItemRadio
             | Role::TreeItem
             | Role::GridCell
-            | Role::ColumnHeader
-            | Role::RowHeader
             | Role::ComboBox => {
                 ak.add_action(AkAction::Focus);
                 ak.add_action(AkAction::Click);
             }
             Role::Slider | Role::SpinButton | Role::Splitter | Role::ScrollBar => {
                 ak.add_action(AkAction::Focus);
-                ak.add_action(AkAction::Increment);
-                ak.add_action(AkAction::Decrement);
-                ak.add_action(AkAction::SetValue);
+                if !node.read_only {
+                    ak.add_action(AkAction::Increment);
+                    ak.add_action(AkAction::Decrement);
+                    ak.add_action(AkAction::SetValue);
+                }
             }
             Role::TextInput | Role::MultilineTextInput | Role::PasswordInput | Role::SearchBox => {
                 ak.add_action(AkAction::Focus);
@@ -315,7 +393,190 @@ pub fn from_action_request(req: ActionRequest) -> Option<InputEvent> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use uicraft_behaviors::Rect;
+    use uicraft_behaviors::{Rect, audit_semantics_tree};
+
+    #[test]
+    fn busy_region_maps_to_native_accessibility() {
+        let region = SemanticsNode::new(NodeId(1), Role::Region, "Model details");
+        assert!(!build_ak_node(&region, 1.0).is_busy());
+        let region = region.with_busy(true);
+        assert!(build_ak_node(&region, 1.0).is_busy());
+        assert!(!build_ak_node(&region.with_busy(false), 1.0).is_busy());
+    }
+
+    #[test]
+    fn static_separator_has_orientation_and_no_actions() {
+        let node = SemanticsNode::new(NodeId(1), Role::Separator, "")
+            .with_orientation(Orientation::Vertical);
+        let native = build_ak_node(&node, 1.0);
+        assert_eq!(native.role(), AkRole::Splitter);
+        assert_eq!(native.orientation(), Some(AkOrientation::Vertical));
+        assert!(native.numeric_value().is_none());
+        assert!(!native.supports_action(AkAction::Focus));
+        assert!(!native.supports_action(AkAction::SetValue));
+    }
+
+    #[test]
+    fn read_only_spinbutton_exposes_focus_and_value_without_edit_actions() {
+        let spin = SemanticsNode::new(NodeId(1), Role::SpinButton, "Hour")
+            .with_numeric(9.0, 0.0, 23.0, 1.0);
+        let editable = build_ak_node(&spin, 1.0);
+        let read_only = build_ak_node(&spin.with_read_only(true), 1.0);
+        assert_eq!(read_only.numeric_value(), Some(9.0));
+        assert!(read_only.supports_action(AkAction::Focus));
+        for action in [AkAction::Increment, AkAction::Decrement, AkAction::SetValue] {
+            assert!(editable.supports_action(action));
+            assert!(!read_only.supports_action(action));
+        }
+    }
+
+    #[test]
+    fn editable_combobox_exposes_text_editing_to_accesskit() {
+        let trigger = SemanticsNode::new(NodeId(1), Role::ComboBox, "Choose a date")
+            .with_value_text("2026-12-04");
+        let native_trigger = build_ak_node(&trigger, 1.0);
+        assert_eq!(native_trigger.role(), AkRole::ComboBox);
+        assert!(native_trigger.supports_action(AkAction::Click));
+        assert!(!native_trigger.supports_action(AkAction::SetValue));
+
+        let input = SemanticsNode::new(NodeId(2), Role::ComboBox, "Search commands")
+            .with_text_value("open");
+        let native_input = build_ak_node(&input, 1.0);
+        assert_eq!(native_input.role(), AkRole::EditableComboBox);
+        assert_eq!(native_input.value(), Some("open"));
+        assert!(native_input.supports_action(AkAction::Focus));
+        assert!(native_input.supports_action(AkAction::SetValue));
+        assert!(
+            !build_ak_node(&input.with_read_only(true), 1.0).supports_action(AkAction::SetValue)
+        );
+    }
+
+    #[test]
+    fn role_description_maps_to_accesskit_independently_of_the_label() {
+        let region = SemanticsNode::new(NodeId(1), Role::Region, "Release highlights");
+        let native = build_ak_node(&region.clone().with_role_description("carousel"), 1.0);
+        assert_eq!(native.role(), AkRole::Region);
+        assert_eq!(native.label(), Some("Release highlights"));
+        assert_eq!(native.role_description(), Some("carousel"));
+        assert_eq!(
+            build_ak_node(&region.with_role_description(" "), 1.0).role_description(),
+            None
+        );
+    }
+
+    #[test]
+    fn explicitly_focusable_tab_panel_exposes_focus_without_click() {
+        let panel = SemanticsNode::new(NodeId(1), Role::TabPanel, "Rendering");
+        assert!(!build_ak_node(&panel, 1.0).supports_action(AkAction::Focus));
+        let native = build_ak_node(&panel.with_focusable(true), 1.0);
+        assert!(native.supports_action(AkAction::Focus));
+        assert!(!native.supports_action(AkAction::Click));
+    }
+
+    #[test]
+    fn current_page_maps_to_accesskit_without_toggle_or_selection_state() {
+        let node = SemanticsNode::new(NodeId(1), Role::Button, "Page 3").with_current_page(true);
+        let native = build_ak_node(&node, 1.0);
+        assert_eq!(native.label(), Some("Page 3"));
+        assert_eq!(native.aria_current(), Some(AriaCurrent::Page));
+        #[cfg(not(target_os = "windows"))]
+        assert_eq!(native.description(), Some("Current page"));
+        assert!(native.is_selected().is_none());
+        assert!(native.toggled().is_none());
+        assert!(native.supports_action(AkAction::Focus));
+        assert!(native.supports_action(AkAction::Click));
+        assert!(
+            build_ak_node(&node.with_current_page(false), 1.0)
+                .aria_current()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn current_step_maps_to_accesskit_without_toggle_or_selection_state() {
+        let node = SemanticsNode::new(NodeId(1), Role::Button, "Workspace").with_current_step(true);
+        let native = build_ak_node(&node, 1.0);
+        assert_eq!(native.label(), Some("Workspace"));
+        assert_eq!(native.aria_current(), Some(AriaCurrent::Step));
+        #[cfg(not(target_os = "windows"))]
+        assert_eq!(native.description(), Some("Current step"));
+        assert!(native.is_selected().is_none());
+        assert!(native.toggled().is_none());
+        assert!(native.supports_action(AkAction::Focus));
+        assert!(native.supports_action(AkAction::Click));
+        assert!(
+            build_ak_node(&node.with_current_step(false), 1.0)
+                .aria_current()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn static_grid_headers_expose_no_actions_but_sortable_headers_do() {
+        let header = SemanticsNode::new(NodeId(1), Role::ColumnHeader, "Monday");
+        let native = build_ak_node(&header, 1.0);
+        assert!(!native.supports_action(AkAction::Focus));
+        assert!(!native.supports_action(AkAction::Click));
+
+        let sortable = build_ak_node(&header.with_focusable(true), 1.0);
+        assert!(sortable.supports_action(AkAction::Focus));
+        assert!(sortable.supports_action(AkAction::Click));
+    }
+
+    #[test]
+    fn calendar_date_exposes_today_and_its_column_independently_of_selection() {
+        let day = SemanticsNode::new(NodeId(1), Role::GridCell, "Wednesday, November 25, 2026")
+            .with_current_date(true)
+            .with_column_index(4)
+            .with_selected(false);
+        let native = build_ak_node(&day, 1.0);
+        assert_eq!(native.aria_current(), Some(AriaCurrent::Date));
+        assert_eq!(native.column_index(), Some(3));
+        assert_eq!(native.is_selected(), Some(false));
+        #[cfg(not(target_os = "windows"))]
+        assert_eq!(native.description(), Some("Today"));
+    }
+
+    #[test]
+    fn menu_button_exposes_popup_type_when_collapsed() {
+        let trigger = SemanticsNode::new(NodeId(1), Role::Button, "Actions")
+            .with_has_popup(PopupKind::Menu)
+            .with_expanded(false);
+        let native = build_ak_node(&trigger, 1.0);
+        assert_eq!(native.has_popup(), Some(HasPopup::Menu));
+        assert_eq!(native.is_expanded(), Some(false));
+    }
+
+    #[test]
+    fn focusable_disabled_button_exposes_focus_without_click() {
+        let [root, locked, disabled] = [NodeId(0), NodeId(1), NodeId(2)];
+        let mut tree = SemanticsTree::new(root).with_focus(Some(locked));
+        tree.push(
+            SemanticsNode::new(root, Role::Window, "Accordion").with_children([locked, disabled]),
+        );
+        tree.push(
+            SemanticsNode::new(locked, Role::Button, "Expanded section")
+                .with_disabled(true)
+                .with_focusable_when_disabled(true)
+                .with_expanded(true),
+        );
+        tree.push(SemanticsNode::new(disabled, Role::Button, "Unavailable").with_disabled(true));
+        assert!(audit_semantics_tree(&tree).is_empty());
+        let update = to_tree_update(&tree, 1.0);
+        assert_eq!(update.focus, AkNodeId(locked.0));
+        for (id, node) in update
+            .nodes
+            .iter()
+            .filter(|(id, _)| *id != AkNodeId(root.0))
+        {
+            assert!(node.is_disabled());
+            assert_eq!(
+                node.supports_action(AkAction::Focus),
+                *id == AkNodeId(locked.0)
+            );
+            assert!(!node.supports_action(AkAction::Click));
+        }
+    }
 
     #[test]
     fn converts_semantics_tree_with_hidpi_scaling_and_focus_fallback() {

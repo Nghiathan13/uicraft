@@ -57,7 +57,7 @@ jobs:
         run: |
           cargo test -p uicraft-behaviors -p uicraft-primitives -p uicraft-agent -p uicraft-cli -p uicraft
           cargo test -p uicraft-runtime --no-default-features --features software
-          cargo test -p studio
+          cargo test -p uicraft-components -p studio
 
       - name: Build documentation
         if: runner.os == 'Linux'

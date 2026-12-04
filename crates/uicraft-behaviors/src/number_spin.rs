@@ -64,13 +64,23 @@ impl NumberSpin {
     }
 
     pub fn increment(&mut self, large: bool) -> Vec<Effect> {
-        let delta = if large { self.large_step } else { self.step };
-        self.set_value(self.value + delta)
+        self.increment_from(self.value, large)
     }
 
     pub fn decrement(&mut self, large: bool) -> Vec<Effect> {
+        self.decrement_from(self.value, large)
+    }
+
+    /// Apply one increment to a draft value and emit the final value only.
+    pub fn increment_from(&mut self, base: f64, large: bool) -> Vec<Effect> {
         let delta = if large { self.large_step } else { self.step };
-        self.set_value(self.value - delta)
+        self.set_value(self.normalize(base) + delta)
+    }
+
+    /// Apply one decrement to a draft value and emit the final value only.
+    pub fn decrement_from(&mut self, base: f64, large: bool) -> Vec<Effect> {
+        let delta = if large { self.large_step } else { self.step };
+        self.set_value(self.normalize(base) - delta)
     }
 
     pub fn set_min(&mut self) -> Vec<Effect> {

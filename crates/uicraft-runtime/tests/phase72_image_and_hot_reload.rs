@@ -304,6 +304,10 @@ bg = "$accent"
     let mut reloader = StyleHotReloader::new(&toml_path).expect("load v1");
     assert_eq!(reloader.sheet().name(), Some("v1"));
     assert_eq!(
+        reloader.source(),
+        Some(fs::read_to_string(&toml_path).unwrap().as_str())
+    );
+    assert_eq!(
         reloader.sheet().color("accent"),
         Some(Color::from_rgb8(37, 99, 235))
     );
@@ -324,6 +328,8 @@ bg = "$accent"
     assert!(reloader.poll_reload().unwrap());
     assert_eq!(reloader.reload_count(), 1);
     assert_eq!(reloader.sheet().name(), Some("v2"));
+    let loaded_source = fs::read_to_string(&toml_path).unwrap();
+    assert_eq!(reloader.source(), Some(loaded_source.as_str()));
     assert_eq!(
         reloader.sheet().color("accent"),
         Some(Color::from_rgb8(16, 185, 129))
@@ -333,6 +339,7 @@ bg = "$accent"
     fs::write(&toml_path, "this is broken toml without equals").unwrap();
     assert!(reloader.poll_reload().is_err());
     assert_eq!(reloader.sheet().name(), Some("v2"));
+    assert_eq!(reloader.source(), Some(loaded_source.as_str()));
     assert_eq!(
         reloader.sheet().color("accent"),
         Some(Color::from_rgb8(16, 185, 129))
@@ -346,6 +353,10 @@ bg = "$accent"
     .unwrap();
     reloader.switch_file(&json_path).expect("switch to json");
     assert_eq!(reloader.sheet().name(), Some("v3-json"));
+    assert_eq!(
+        reloader.source(),
+        Some(fs::read_to_string(&json_path).unwrap().as_str())
+    );
     assert_eq!(
         reloader.sheet().color("accent"),
         Some(Color::from_rgb8(244, 63, 94))

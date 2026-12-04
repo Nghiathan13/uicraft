@@ -66,6 +66,10 @@ impl RovingFocus {
         self.focused
     }
 
+    pub fn set_loop_navigation(&mut self, loop_navigation: bool) {
+        self.options.loop_navigation = loop_navigation;
+    }
+
     /// Đặt mục focus và ghi `Effect` vào buffer `out` tái sử dụng (0 heap alloc).
     pub fn set_focused_into(&mut self, target: Option<NodeId>, out: &mut Vec<Effect>) {
         let valid = target.filter(|id| self.is_enabled(*id));

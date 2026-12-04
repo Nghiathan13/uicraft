@@ -156,7 +156,7 @@ fn apg_dropdown_menu_keyboard_opening_and_dismiss_rules() {
     assert!(!dd.is_open());
     assert!(esc.contains(&Effect::SetFocus(NodeId(10))));
 
-    // ArrowUp trên trigger mở menu ở item hợp lệ CUỐI CÙNG (Paste).
+    // ArrowUp trên trigger mở menu ở item cuối cùng (Paste).
     dd.handle_event(&key_down(Key::ArrowUp), Timestamp(30));
     assert!(dd.is_open());
     assert!(dd.is_item_focused(NodeId(3)));

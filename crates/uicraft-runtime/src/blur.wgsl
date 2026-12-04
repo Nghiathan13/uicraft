@@ -8,6 +8,7 @@ struct BlurUniforms {
     direction: vec2<f32>,   // (1/w, 0) cho ngang; (0, 1/h) cho dọc
     rect_px: vec4<f32>,     // x, y, w, h (physical px)
     clip_rect: vec4<f32>,   // x0, y0, x1, y1 (physical px)
+    rounded_clip: vec4<f32>,
     tint: vec4<f32>,        // straight RGBA [0..1]
     params: vec4<f32>,      // radius_px, blur_step_px, clip_radius_px, reserved
 };
@@ -105,8 +106,8 @@ fn fs_composite(in: VertexOut) -> @location(0) vec4<f32> {
     var clip_cov = 1.0;
     let clip_radius = u.params.z;
     if (clip_radius > 0.0) {
-        let clip_half = (u.clip_rect.zw - u.clip_rect.xy) * 0.5;
-        let clip_center = (u.clip_rect.xy + u.clip_rect.zw) * 0.5;
+        let clip_half = (u.rounded_clip.zw - u.rounded_clip.xy) * 0.5;
+        let clip_center = (u.rounded_clip.xy + u.rounded_clip.zw) * 0.5;
         let clip_dist = rounded_box_sdf(in.frag_px - clip_center, clip_half, clip_radius);
         clip_cov = 1.0 - smoothstep(-0.5, 0.5, clip_dist);
         if (clip_cov <= 0.001) {

@@ -1,376 +1,423 @@
-//! Danh mục Behavior-First: ánh xạ đủ **27 Behaviors (`uicraft-behaviors`) → 51 Primitives (`uicraft-primitives`)**
-//! vào 9 nhóm tương tác rõ ràng cho ứng dụng `examples/studio`.
+//! Danh mục 75 recipe của `uicraft-components` — mỗi component là 1 màn hình Studio.
+//! Metadata ở đây là nguồn duy nhất cho sidebar, gallery và code panel.
+
+use uicraft_behaviors::Role;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum BehaviorGroup {
-    FocusPress,
-    Selection,
-    Overlays,
-    HoverPolygon,
-    Inputs,
-    DragSpinColor,
-    GridCalendar,
-    DndFiles,
-    ScrollTreeAnim,
-}
-
-impl BehaviorGroup {
-    pub const ALL: &'static [Self] = &[
-        Self::FocusPress,
-        Self::Selection,
-        Self::Overlays,
-        Self::HoverPolygon,
-        Self::Inputs,
-        Self::DragSpinColor,
-        Self::GridCalendar,
-        Self::DndFiles,
-        Self::ScrollTreeAnim,
-    ];
-
-    pub const fn title(self) -> &'static str {
-        match self {
-            Self::FocusPress => "1. Focus & Press",
-            Self::Selection => "2. Selection & Search",
-            Self::Overlays => "3. Overlays & Trap",
-            Self::HoverPolygon => "4. Hover & Polygon",
-            Self::Inputs => "5. Text & Forms",
-            Self::DragSpinColor => "6. Drag, Spin & Color",
-            Self::GridCalendar => "7. Grid & Calendar",
-            Self::DndFiles => "8. DnD & Files",
-            Self::ScrollTreeAnim => "9. Scroll, Anim & AI",
-        }
-    }
-
-    pub const fn behaviors_summary(self) -> &'static str {
-        match self {
-            Self::FocusPress => "RovingFocus · PressBehavior · ToggleBehavior · FocusVisible",
-            Self::Selection => "SelectionModel · Typeahead · Disclosure · ShortcutRegistry",
-            Self::Overlays => "Disclosure · FocusTrap · FocusRecovery · LayerStack · Spring",
-            Self::HoverPolygon => "HoverIntent · SkipDelayGroup · SafePolygon · PopupPlacement",
-            Self::Inputs => "TextBuffer · History (Undo/Redo) · FormField · AgentMark",
-            Self::DragSpinColor => "DragBehavior · NumberSpin · ResizableBehavior · Color2D/HSV",
-            Self::GridCalendar => "GridFocus (2D) · ScrollModel · virtual_visible_range O(1)",
-            Self::DndFiles => "ReorderBehavior · CrossContainerDnd · PressBehavior",
-            Self::ScrollTreeAnim => {
-                "ScrollModel · TreeModel · PaginationModel · Tween/Spring · Agent"
-            }
-        }
-    }
-
-    pub const fn demos(self) -> &'static [PrimitiveDemo] {
-        match self {
-            Self::FocusPress => &[
-                PrimitiveDemo::Buttons,
-                PrimitiveDemo::Toolbar,
-                PrimitiveDemo::Tabs,
-                PrimitiveDemo::RadioGroup,
-                PrimitiveDemo::CheckboxSwitch,
-                PrimitiveDemo::Breadcrumb,
-                PrimitiveDemo::Stepper,
-                PrimitiveDemo::Carousel,
-            ],
-            Self::Selection => &[
-                PrimitiveDemo::Listbox,
-                PrimitiveDemo::Select,
-                PrimitiveDemo::Combobox,
-                PrimitiveDemo::Dropdown,
-                PrimitiveDemo::CommandPalette,
-            ],
-            Self::Overlays => &[
-                PrimitiveDemo::Dialog,
-                PrimitiveDemo::AlertDialog,
-                PrimitiveDemo::Sheet,
-                PrimitiveDemo::Popover,
-                PrimitiveDemo::AccordionCollapsible,
-            ],
-            Self::HoverPolygon => &[
-                PrimitiveDemo::Tooltip,
-                PrimitiveDemo::HoverCard,
-                PrimitiveDemo::NavigationMenu,
-                PrimitiveDemo::MenuBarContext,
-            ],
-            Self::Inputs => &[
-                PrimitiveDemo::TextInputArea,
-                PrimitiveDemo::CodeEditorLab,
-                PrimitiveDemo::PasswordInput,
-                PrimitiveDemo::Editable,
-                PrimitiveDemo::TagsInput,
-                PrimitiveDemo::OtpInput,
-            ],
-            Self::DragSpinColor => &[
-                PrimitiveDemo::Sliders,
-                PrimitiveDemo::NumberInput,
-                PrimitiveDemo::TimeField,
-                PrimitiveDemo::RatingGroup,
-                PrimitiveDemo::Resizable,
-                PrimitiveDemo::ColorPicker,
-            ],
-            Self::GridCalendar => &[
-                PrimitiveDemo::Calendar,
-                PrimitiveDemo::DatePicker,
-                PrimitiveDemo::DateRangePicker,
-                PrimitiveDemo::DataGrid,
-            ],
-            Self::DndFiles => &[
-                PrimitiveDemo::SortableList,
-                PrimitiveDemo::KanbanBoard,
-                PrimitiveDemo::FileDropZone,
-            ],
-            Self::ScrollTreeAnim => &[
-                PrimitiveDemo::ScrollArea,
-                PrimitiveDemo::Tree,
-                PrimitiveDemo::Pagination,
-                PrimitiveDemo::ProgressMeter,
-                PrimitiveDemo::ToastQueue,
-                PrimitiveDemo::AnimationLab,
-                PrimitiveDemo::AgentGuardrails,
-                PrimitiveDemo::EngineLab,
-            ],
-        }
-    }
-}
-
-/// Toàn bộ 40 màn hình tương tác phủ kín **51/51 Primitives + Animation + Agent Guardrails**.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum PrimitiveDemo {
-    // 1. Focus & Press
-    Buttons,
-    Toolbar,
-    Tabs,
-    RadioGroup,
-    CheckboxSwitch,
-    Breadcrumb,
-    Stepper,
-    Carousel,
-    // 2. Selection & Typeahead
-    Listbox,
-    Select,
-    Combobox,
-    Dropdown,
-    CommandPalette,
-    // 3. Overlays & FocusTrap
+pub enum RegistryComponent {
+    Button,
+    Input,
+    Switch,
+    Badge,
+    Card,
     Dialog,
+    Tabs,
+    Select,
+    Command,
+    CodeEditor,
+    Checkbox,
+    RadioGroup,
+    Toggle,
+    ToggleGroup,
+    Slider,
+    RangeSlider,
+    Textarea,
+    PasswordInput,
+    NumberInput,
+    OtpInput,
+    TagsInput,
+    Field,
+    Editable,
+    SegmentedControl,
+    Rating,
+    TimeField,
     AlertDialog,
     Sheet,
     Popover,
-    AccordionCollapsible,
-    // 4. Hover & SafePolygon
     Tooltip,
     HoverCard,
+    Dropdown,
+    ContextMenu,
+    Menubar,
     NavigationMenu,
-    MenuBarContext,
-    // 5. Text & Forms
-    TextInputArea,
-    CodeEditorLab,
-    PasswordInput,
-    Editable,
-    TagsInput,
-    OtpInput,
-    // 6. Drag, Spin & Color
-    Sliders,
-    NumberInput,
-    TimeField,
-    RatingGroup,
-    Resizable,
-    ColorPicker,
-    // 7. Grid & Calendar
+    Accordion,
+    Collapsible,
+    Toolbar,
+    Breadcrumb,
+    Pagination,
+    Stepper,
+    Toast,
+    Listbox,
+    Combobox,
     Calendar,
     DatePicker,
     DateRangePicker,
+    ColorPicker,
     DataGrid,
-    // 8. DnD & Files
-    SortableList,
-    KanbanBoard,
-    FileDropZone,
-    // 9. Scroll, Tree, Animation & Agent
-    ScrollArea,
+    VirtualList,
     Tree,
-    Pagination,
-    ProgressMeter,
-    ToastQueue,
-    AnimationLab,
-    AgentGuardrails,
-    EngineLab,
+    ScrollArea,
+    Resizable,
+    Carousel,
+    SortableList,
+    Kanban,
+    FileDropZone,
+    Progress,
+    Meter,
+    Avatar,
+    Separator,
+    Timeline,
+    Alert,
+    Kbd,
+    Titlebar,
+    Spinner,
+    Skeleton,
+    Sidebar,
+    StatusBar,
+    EmptyState,
+    ButtonGroup,
+    InputGroup,
+    AvatarGroup,
+    CopyButton,
+    DescriptionList,
 }
 
-impl PrimitiveDemo {
-    pub const fn label(self) -> &'static str {
+impl RegistryComponent {
+    pub const ALL: &'static [Self] = &[
+        Self::Button,
+        Self::Input,
+        Self::Switch,
+        Self::Badge,
+        Self::Card,
+        Self::Dialog,
+        Self::Tabs,
+        Self::Select,
+        Self::Command,
+        Self::CodeEditor,
+        Self::Checkbox,
+        Self::RadioGroup,
+        Self::Toggle,
+        Self::ToggleGroup,
+        Self::Slider,
+        Self::RangeSlider,
+        Self::Textarea,
+        Self::PasswordInput,
+        Self::NumberInput,
+        Self::OtpInput,
+        Self::TagsInput,
+        Self::Field,
+        Self::Editable,
+        Self::SegmentedControl,
+        Self::Rating,
+        Self::TimeField,
+        Self::AlertDialog,
+        Self::Sheet,
+        Self::Popover,
+        Self::Tooltip,
+        Self::HoverCard,
+        Self::Dropdown,
+        Self::ContextMenu,
+        Self::Menubar,
+        Self::NavigationMenu,
+        Self::Accordion,
+        Self::Collapsible,
+        Self::Toolbar,
+        Self::Breadcrumb,
+        Self::Pagination,
+        Self::Stepper,
+        Self::Toast,
+        Self::Listbox,
+        Self::Combobox,
+        Self::Calendar,
+        Self::DatePicker,
+        Self::DateRangePicker,
+        Self::ColorPicker,
+        Self::DataGrid,
+        Self::VirtualList,
+        Self::Tree,
+        Self::ScrollArea,
+        Self::Resizable,
+        Self::Carousel,
+        Self::SortableList,
+        Self::Kanban,
+        Self::FileDropZone,
+        Self::Progress,
+        Self::Meter,
+        Self::Avatar,
+        Self::Separator,
+        Self::Timeline,
+        Self::Alert,
+        Self::Kbd,
+        Self::Titlebar,
+        Self::Spinner,
+        Self::Skeleton,
+        Self::Sidebar,
+        Self::StatusBar,
+        Self::EmptyState,
+        Self::ButtonGroup,
+        Self::InputGroup,
+        Self::AvatarGroup,
+        Self::CopyButton,
+        Self::DescriptionList,
+    ];
+
+    /// Tên CLI (`kebab-case`), khớp `crates/uicraft-components/src/<module>.rs`.
+    pub const fn name(self) -> &'static str {
         match self {
-            Self::Buttons => "Button / Toggle",
-            Self::Toolbar => "Toolbar",
-            Self::Tabs => "Tabs",
-            Self::RadioGroup => "RadioGroup",
-            Self::CheckboxSwitch => "Checkbox / Switch",
-            Self::Breadcrumb => "Breadcrumb",
-            Self::Stepper => "Stepper",
-            Self::Carousel => "Carousel",
-            Self::Listbox => "Listbox",
-            Self::Select => "Select",
-            Self::Combobox => "Combobox (Tags)",
-            Self::Dropdown => "Dropdown",
-            Self::CommandPalette => "CommandPalette",
-            Self::Dialog => "Dialog",
-            Self::AlertDialog => "AlertDialog",
-            Self::Sheet => "Sheet (Spring)",
-            Self::Popover => "Popover",
-            Self::AccordionCollapsible => "Accordion",
-            Self::Tooltip => "Tooltip",
-            Self::HoverCard => "HoverCard",
-            Self::NavigationMenu => "NavigationMenu",
-            Self::MenuBarContext => "MenuBar / Context",
-            Self::TextInputArea => "TextInput / Area",
-            Self::CodeEditorLab => "RichText & Editor",
-            Self::PasswordInput => "PasswordInput",
-            Self::Editable => "Editable",
-            Self::TagsInput => "TagsInput",
-            Self::OtpInput => "OtpInput",
-            Self::Sliders => "Slider / Range",
-            Self::NumberInput => "NumberInput",
-            Self::TimeField => "TimeField",
-            Self::RatingGroup => "RatingGroup",
-            Self::Resizable => "Resizable",
-            Self::ColorPicker => "ColorPicker",
-            Self::Calendar => "Calendar",
-            Self::DatePicker => "DatePicker",
-            Self::DateRangePicker => "DateRangePicker",
-            Self::DataGrid => "DataGrid (100k)",
-            Self::SortableList => "SortableList",
-            Self::KanbanBoard => "KanbanBoard",
-            Self::FileDropZone => "FileDropZone",
-            Self::ScrollArea => "ScrollArea",
-            Self::Tree => "Tree (Tri-state)",
-            Self::Pagination => "Pagination",
-            Self::ProgressMeter => "Progress / Meter",
-            Self::ToastQueue => "ToastQueue",
-            Self::AnimationLab => "Tween & Spring",
-            Self::AgentGuardrails => "Agent Guardrails",
-            Self::EngineLab => "Wave 9 Engine Lab",
+            Self::Button => "button",
+            Self::Input => "input",
+            Self::Switch => "switch",
+            Self::Badge => "badge",
+            Self::Card => "card",
+            Self::Dialog => "dialog",
+            Self::Tabs => "tabs",
+            Self::Select => "select",
+            Self::Command => "command",
+            Self::CodeEditor => "code-editor",
+            Self::Checkbox => "checkbox",
+            Self::RadioGroup => "radio-group",
+            Self::Toggle => "toggle",
+            Self::ToggleGroup => "toggle-group",
+            Self::Slider => "slider",
+            Self::RangeSlider => "range-slider",
+            Self::Textarea => "textarea",
+            Self::PasswordInput => "password-input",
+            Self::NumberInput => "number-input",
+            Self::OtpInput => "otp-input",
+            Self::TagsInput => "tags-input",
+            Self::Field => "field",
+            Self::Editable => "editable",
+            Self::SegmentedControl => "segmented-control",
+            Self::Rating => "rating",
+            Self::TimeField => "time-field",
+            Self::AlertDialog => "alert-dialog",
+            Self::Sheet => "sheet",
+            Self::Popover => "popover",
+            Self::Tooltip => "tooltip",
+            Self::HoverCard => "hover-card",
+            Self::Dropdown => "dropdown",
+            Self::ContextMenu => "context-menu",
+            Self::Menubar => "menubar",
+            Self::NavigationMenu => "navigation-menu",
+            Self::Accordion => "accordion",
+            Self::Collapsible => "collapsible",
+            Self::Toolbar => "toolbar",
+            Self::Breadcrumb => "breadcrumb",
+            Self::Pagination => "pagination",
+            Self::Stepper => "stepper",
+            Self::Toast => "toast",
+            Self::Listbox => "listbox",
+            Self::Combobox => "combobox",
+            Self::Calendar => "calendar",
+            Self::DatePicker => "date-picker",
+            Self::DateRangePicker => "date-range-picker",
+            Self::ColorPicker => "color-picker",
+            Self::DataGrid => "data-grid",
+            Self::VirtualList => "virtual-list",
+            Self::Tree => "tree",
+            Self::ScrollArea => "scroll-area",
+            Self::Resizable => "resizable",
+            Self::Carousel => "carousel",
+            Self::SortableList => "sortable-list",
+            Self::Kanban => "kanban",
+            Self::FileDropZone => "file-drop-zone",
+            Self::Progress => "progress",
+            Self::Meter => "meter",
+            Self::Avatar => "avatar",
+            Self::Separator => "separator",
+            Self::Timeline => "timeline",
+            Self::Alert => "alert",
+            Self::Kbd => "kbd",
+            Self::Titlebar => "titlebar",
+            Self::Spinner => "spinner",
+            Self::Skeleton => "skeleton",
+            Self::Sidebar => "sidebar",
+            Self::StatusBar => "status-bar",
+            Self::EmptyState => "empty-state",
+            Self::ButtonGroup => "button-group",
+            Self::InputGroup => "input-group",
+            Self::AvatarGroup => "avatar-group",
+            Self::CopyButton => "copy-button",
+            Self::DescriptionList => "description-list",
         }
     }
 
-    pub const fn hint(self) -> &'static str {
+    /// File stem trong `src/ui/` sau khi `uicraft add`.
+    pub const fn module(self) -> &'static str {
         match self {
-            Self::Buttons => {
-                "Click hoặc Enter/Space trên Button, ToggleButton (aria-pressed), ToggleGroup (←/→)."
-            }
-            Self::Toolbar => "Điều hướng 4 nút bằng ←/→/Home/End (bỏ qua nút disabled).",
-            Self::Tabs => "Chuyển Tab bằng click hoặc ←/→/Home/End (Automatic activation).",
-            Self::RadioGroup => "Chọn Radio bằng click hoặc ↑/↓/←/→ (tự bỏ qua mục bị khóa).",
-            Self::CheckboxSwitch => {
-                "Checkbox 3 trạng thái (Space), Switch 2 trạng thái (Enter/Space)."
-            }
-            Self::Breadcrumb => "Click từng cấp đường dẫn để chuyển vị trí hiện tại.",
-            Self::Stepper => {
-                "Wizard 3 bước tuyến tính: bấm Next để hoàn thành bước và mở khóa bước kế."
-            }
-            Self::Carousel => "Trượt slide bằng Prev/Next/Dots (tự dừng autoplay khi hover/focus).",
-            Self::Listbox => "Chọn mục hoặc gõ chữ cái đầu (Typeahead 500ms) để nhảy nhanh.",
-            Self::Select => "Click hoặc Space/ArrowDown mở danh sách; gõ chữ ngay cả khi đóng!",
-            Self::Combobox => "Gõ lọc danh sách, Enter thêm chip đa chọn, Backspace xóa chip cuối.",
-            Self::Dropdown => {
-                "Mở menu nổi auto-flip theo mép cửa sổ, chọn bằng ↑/↓/Enter hoặc Esc."
-            }
-            Self::CommandPalette => {
-                "Bấm nút hoặc Ctrl+K mở hộp lệnh nhanh, lọc theo từ khóa và Enter chạy."
-            }
-            Self::Dialog => {
-                "Modal khóa Tab (FocusTrap), Esc hoặc click Confirm/Cancel trả focus về nút mở."
-            }
-            Self::AlertDialog => {
-                "Hộp thoại cảnh báo bắt buộc xác nhận tường minh (chặn click nền & Esc)."
-            }
-            Self::Sheet => "Ngăn kéo trượt cạnh phải điều khiển bởi vật lý lò xo Spring (0..1).",
-            Self::Popover => "Mở khung nổi cạnh nút trigger, Esc hoặc click ngoài để đóng.",
-            Self::AccordionCollapsible => {
-                "Mở/thu từng mục Accordion (Single) & Collapsible độc lập."
-            }
-            Self::Tooltip => {
-                "Rê chuột vào 2 nút để thấy HoverIntent delay & SkipDelayGroup mở tức thì."
-            }
-            Self::HoverCard => {
-                "Rê chuột vào trigger và đi chéo vào thẻ: SafePolygon giữ thẻ không đóng!"
-            }
-            Self::NavigationMenu => {
-                "Mega-Menu ngang: rê chuyển mục 0ms delay + SafePolygon vào nội dung."
-            }
-            Self::MenuBarContext => {
-                "MenuBar đa cấp + Checkbox/Radio item & ContextMenu chuột phải."
-            }
-            Self::TextInputArea => {
-                "Hỗ trợ IME, Ctrl+A/Z/Shift+Z, nhảy từ, TextInput 1 dòng & TextArea."
-            }
-            Self::CodeEditorLab => {
-                "Wave 8 Lab: Rich Text + Color Emoji + Subpixel AA + Rope 100k dòng, Multi-Cursor & Rust Syntax!"
-            }
-            Self::PasswordInput => {
-                "Mật khẩu ẩn chấm tròn + nút hiện/ẩn; tự gắn secret guardrail cho AI Agent!"
-            }
-            Self::Editable => {
-                "Click để chuyển từ Preview sang Edit; Enter lưu, Esc hoàn tác bản cũ."
-            }
-            Self::TagsInput => {
-                "Gõ tag + Enter hoặc dấu phẩy `,`; Backspace 2 nhịp để xóa tag cuối."
-            }
-            Self::OtpInput => {
-                "6 ô mã OTP: gõ số tự nhảy ô kế, Backspace lùi ô, hỗ trợ dán cả chuỗi."
-            }
-            Self::Sliders => {
-                "Kéo chuột (PointerCapture) hoặc ←/→ trên Slider đơn & RangeSlider 2 đầu."
-            }
-            Self::NumberInput => {
-                "Nút +/- hoặc ↑/↓ (Shift tăng bước x10), tự kẹp min..max không trôi float."
-            }
-            Self::TimeField => {
-                "Chọn segment giờ/phút/giây bằng ←/→, tăng giảm ↑/↓ hoặc gõ số trực tiếp."
-            }
-            Self::RatingGroup => "Rê chuột xem trước nửa sao 0.5, click hoặc bấm ←/→/phím 1..5.",
-            Self::Resizable => "Kéo thanh chia (Split Pane) hoặc ←/→/Enter để gập/mở panel.",
-            Self::ColorPicker => {
-                "Kéo ô 2D Saturation/Value + thanh Hue + Alpha cập nhật mã HEX tức thì."
-            }
-            Self::Calendar => {
-                "Lịch tháng 2D (←/→/↑/↓, PageUp/PageDown đổi tháng, tự tính năm nhuận)."
-            }
-            Self::DatePicker => {
-                "Click trigger mở lịch nổi, chọn ngày xong tự đóng & trả focus về trigger."
-            }
-            Self::DateRangePicker => {
-                "Click ngày bắt đầu, rê chuột xem preview, click ngày kết thúc để chốt!"
-            }
-            Self::DataGrid => {
-                "Bảng ảo hóa O(1) 100.000 dòng × 4 cột: click tiêu đề sort, cuộn wheel, ↑/↓/←/→."
-            }
-            Self::SortableList => {
-                "Kéo chuột hoặc bấm Space → ↑/↓ → Enter để đổi thứ tự danh sách (Esc hủy)."
-            }
-            Self::KanbanBoard => {
-                "Kéo thẻ giữa các cột Todo / Doing / Done bằng chuột hoặc bàn phím!"
-            }
-            Self::FileDropZone => {
-                "Bấm thử thả file giả lập để xem kiểm duyệt MIME, kích thước & số lượng."
-            }
-            Self::ScrollArea => {
-                "Cuộn mượt 200 dòng ảo hóa O(1) bằng con lăn chuột hoặc kéo thanh cuộn."
-            }
-            Self::Tree => {
-                "Cây thư mục thu/mở nhánh (←/→) và chọn checkbox 3 trạng thái tự lan truyền."
-            }
-            Self::Pagination => "Chuyển trang 1..50 tự rút gọn dấu `...` bằng PaginationModel.",
-            Self::ProgressMeter => {
-                "Thanh tiến trình Progress & đồng hồ đo ngưỡng Meter (Optimal/Suboptimal/Critical)."
-            }
-            Self::ToastQueue => {
-                "Bấm thêm Toast thông báo tự hết hạn bằng đồng hồ ảo (tự dừng khi hover)."
-            }
-            Self::AnimationLab => {
-                "Bấm chạy thử đường cong CubicBezier Tween & vật lý lò xo Spring real-time!"
-            }
-            Self::AgentGuardrails => {
-                "Thử 3 Guardrail: secret (ẩn mật khẩu), off_limits (ẩn nhánh), confirm (xác nhận)."
-            }
-            Self::EngineLab => {
-                "Wave 9 Desktop Engine: BackdropBlur (Glassmorphism), 2D Vector Path, 0-dep SvgIcon & Custom WGSL Shader!"
-            }
+            Self::Button => "button",
+            Self::Input => "input",
+            Self::Switch => "switch",
+            Self::Badge => "badge",
+            Self::Card => "card",
+            Self::Dialog => "dialog",
+            Self::Tabs => "tabs",
+            Self::Select => "select",
+            Self::Command => "command",
+            Self::CodeEditor => "code_editor",
+            Self::Checkbox => "checkbox",
+            Self::RadioGroup => "radio_group",
+            Self::Toggle => "toggle",
+            Self::ToggleGroup => "toggle_group",
+            Self::Slider => "slider",
+            Self::RangeSlider => "range_slider",
+            Self::Textarea => "textarea",
+            Self::PasswordInput => "password_input",
+            Self::NumberInput => "number_input",
+            Self::OtpInput => "otp_input",
+            Self::TagsInput => "tags_input",
+            Self::Field => "field",
+            Self::Editable => "editable",
+            Self::SegmentedControl => "segmented_control",
+            Self::Rating => "rating",
+            Self::TimeField => "time_field",
+            Self::AlertDialog => "alert_dialog",
+            Self::Sheet => "sheet",
+            Self::Popover => "popover",
+            Self::Tooltip => "tooltip",
+            Self::HoverCard => "hover_card",
+            Self::Dropdown => "dropdown",
+            Self::ContextMenu => "context_menu",
+            Self::Menubar => "menubar",
+            Self::NavigationMenu => "navigation_menu",
+            Self::Accordion => "accordion",
+            Self::Collapsible => "collapsible",
+            Self::Toolbar => "toolbar",
+            Self::Breadcrumb => "breadcrumb",
+            Self::Pagination => "pagination",
+            Self::Stepper => "stepper",
+            Self::Toast => "toast",
+            Self::Listbox => "listbox",
+            Self::Combobox => "combobox",
+            Self::Calendar => "calendar",
+            Self::DatePicker => "date_picker",
+            Self::DateRangePicker => "date_range_picker",
+            Self::ColorPicker => "color_picker",
+            Self::DataGrid => "data_grid",
+            Self::VirtualList => "virtual_list",
+            Self::Tree => "tree",
+            Self::ScrollArea => "scroll_area",
+            Self::Resizable => "resizable",
+            Self::Carousel => "carousel",
+            Self::SortableList => "sortable_list",
+            Self::Kanban => "kanban",
+            Self::FileDropZone => "file_drop_zone",
+            Self::Progress => "progress",
+            Self::Meter => "meter",
+            Self::Avatar => "avatar",
+            Self::Separator => "separator",
+            Self::Timeline => "timeline",
+            Self::Alert => "alert",
+            Self::Kbd => "kbd",
+            Self::Titlebar => "titlebar",
+            Self::Spinner => "spinner",
+            Self::Skeleton => "skeleton",
+            Self::Sidebar => "sidebar",
+            Self::StatusBar => "status_bar",
+            Self::EmptyState => "empty_state",
+            Self::ButtonGroup => "button_group",
+            Self::InputGroup => "input_group",
+            Self::AvatarGroup => "avatar_group",
+            Self::CopyButton => "copy_button",
+            Self::DescriptionList => "description_list",
+        }
+    }
+
+    /// `[parts.<role>]` điều khiển component này.
+    pub const fn role(self) -> &'static str {
+        match self {
+            Self::Button => "button",
+            Self::Input => "input",
+            Self::Switch => "switch",
+            Self::Badge => "badge",
+            Self::Card => "card",
+            Self::Dialog => "dialog",
+            Self::Tabs => "tabs",
+            Self::Select => "button",
+            Self::Command => "dialog",
+            Self::CodeEditor => "input",
+            Self::Checkbox => "switch",
+            Self::RadioGroup => "switch",
+            Self::Toggle => "button",
+            Self::ToggleGroup => "button",
+            Self::Slider => "slider",
+            Self::RangeSlider => "slider",
+            Self::Textarea => "input",
+            Self::PasswordInput => "input",
+            Self::NumberInput => "input",
+            Self::OtpInput => "input",
+            Self::TagsInput => "input",
+            Self::Field => "input",
+            Self::Editable => "input",
+            Self::SegmentedControl => "segmented_control",
+            Self::Rating => "button",
+            Self::TimeField => "input",
+            Self::AlertDialog => "dialog",
+            Self::Sheet => "dialog",
+            Self::Popover => "dialog",
+            Self::Tooltip => "dialog",
+            Self::HoverCard => "dialog",
+            Self::Dropdown => "button",
+            Self::ContextMenu => "button",
+            Self::Menubar => "button",
+            Self::NavigationMenu => "button",
+            Self::Accordion => "button",
+            Self::Collapsible => "button",
+            Self::Toolbar => "button",
+            Self::Breadcrumb => "breadcrumb",
+            Self::Pagination => "button",
+            Self::Stepper => "button",
+            Self::Toast => "dialog",
+            Self::Listbox => "button",
+            Self::Combobox => "input",
+            Self::Calendar => "button",
+            Self::DatePicker => "input",
+            Self::DateRangePicker => "input",
+            Self::ColorPicker => "button",
+            Self::DataGrid => "button",
+            Self::VirtualList => "button",
+            Self::Tree => "button",
+            Self::ScrollArea => "button",
+            Self::Resizable => "button",
+            Self::Carousel => "button",
+            Self::SortableList => "button",
+            Self::Kanban => "card",
+            Self::FileDropZone => "card",
+            Self::Progress => "button",
+            Self::Meter => "meter",
+            Self::Avatar => "avatar",
+            Self::Separator => "separator",
+            Self::Timeline => "timeline",
+            Self::Alert => "alert",
+            Self::Kbd => "kbd",
+            Self::Titlebar => "titlebar",
+            Self::Spinner => "spinner",
+            Self::Skeleton => "skeleton",
+            Self::Sidebar => "sidebar",
+            Self::StatusBar => "status_bar",
+            Self::EmptyState => "card",
+            Self::ButtonGroup => "button_group",
+            Self::InputGroup => "input",
+            Self::AvatarGroup => "avatar_group",
+            Self::CopyButton => "button",
+            Self::DescriptionList => "card",
+        }
+    }
+
+    /// WAI-ARIA ancestor chain bắt buộc (rỗng = đứng độc lập được).
+    pub const fn context_roles(self) -> &'static [Role] {
+        match self {
+            Self::Tabs => &[Role::TabList],
+            Self::RadioGroup => &[Role::RadioGroup],
+            Self::ContextMenu => &[Role::Menu],
+            Self::Menubar => &[Role::MenuBar],
+            Self::Listbox => &[Role::Listbox],
+            Self::Calendar => &[Role::Grid],
+            Self::DataGrid => &[Role::Grid, Role::GridRow],
+            Self::VirtualList => &[Role::Listbox],
+            Self::Tree => &[Role::Tree],
+            Self::SortableList => &[Role::Listbox],
+            _ => &[],
         }
     }
 }

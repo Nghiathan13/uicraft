@@ -1,6 +1,4 @@
-//! Primitive `Separator` (Đường ngăn cách ngang/dọc chuẩn WAI-ARIA — tương đương Radix / UI SDK):
-//! - Hỗ trợ `Orientation::Horizontal` / `Vertical`.
-//! - Khi `decorative == true`, tự động trả về `None` từ `semantics_node` (không gây nhiễu Screen Reader).
+//! Static horizontal or vertical divider (WAI-ARIA 1.2 `separator`).
 //!
 //! Spec: W3C WAI-ARIA 1.2 `separator` + Radix `Separator`
 
@@ -49,7 +47,7 @@ impl Separator {
         self.decorative
     }
 
-    /// Trả về `None` nếu `decorative == true` (ẩn khỏi cây Accessibility), ngược lại xuất `SemanticsNode`.
+    /// Provide an optional name for a structural separator. Decorative lines are omitted.
     pub fn semantics_node(
         &self,
         label: impl Into<Cow<'static, str>>,
@@ -59,10 +57,40 @@ impl Separator {
             None
         } else {
             Some(
-                SemanticsNode::new(self.id, Role::Group, label)
+                SemanticsNode::new(self.id, Role::Separator, label)
                     .with_orientation(self.orientation)
                     .with_bounds(bounds),
             )
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn static_separator_preserves_orientation_and_can_be_decorative() {
+        for (separator, orientation) in [
+            (Separator::horizontal(NodeId(1)), Orientation::Horizontal),
+            (Separator::vertical(NodeId(2)), Orientation::Vertical),
+        ] {
+            let bounds = Rect {
+                width: 10.0,
+                height: 10.0,
+                ..Rect::default()
+            };
+            let node = separator.semantics_node("", bounds).unwrap();
+            assert_eq!(node.role, Role::Separator);
+            assert_eq!(node.orientation, Some(orientation));
+            assert_eq!(node.bounds, bounds);
+            assert!(!node.focusable);
+            assert!(
+                separator
+                    .with_decorative(true)
+                    .semantics_node("", bounds)
+                    .is_none()
+            );
         }
     }
 }

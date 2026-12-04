@@ -61,7 +61,10 @@ pub use alert_dialog::AlertDialog;
 pub use avatar::{Avatar, AvatarStatus};
 pub use breadcrumb::{Breadcrumb, BreadcrumbItem};
 pub use button::{Button, ToggleButton, ToggleGroup, ToggleGroupItem};
-pub use calendar::{Calendar, CalendarDate, CalendarSelectionMode, days_in_month, is_leap_year};
+pub use calendar::{
+    Calendar, CalendarDate, CalendarLocale, CalendarSelectionError, CalendarSelectionMode,
+    days_in_month, is_leap_year,
+};
 pub use carousel::Carousel;
 pub use checkbox::Checkbox;
 pub use code_editor::{
@@ -83,7 +86,7 @@ pub use hover_card::HoverCard;
 pub use kanban::{KanbanBoard, KanbanCard, KanbanColumn, SortableItem, SortableList};
 pub use listbox::{Listbox, ListboxItem};
 pub use menu::{ContextMenu, MenuBar, MenuBarEntry, MenuItem, MenuItemKind};
-pub use navigation_menu::{NavMenuItem, NavigationMenu};
+pub use navigation_menu::{NavMenuItem, NavMenuLink, NavigationMenu};
 pub use number_input::NumberInput;
 pub use otp_input::OtpInput;
 pub use pagination::Pagination;
@@ -103,11 +106,11 @@ pub use slider::Slider;
 pub use stepper::{StepItem, StepStatus, Stepper};
 pub use switch::Switch;
 pub use tabs::{Tabs, TabsActivationMode};
-pub use tags_input::{TagItem, TagsInput};
-pub use text_input::{TextArea, TextInput};
+pub use tags_input::{TagItem, TagRejection, TagsInput};
+pub use text_input::{AutoSize, TextArea, TextInput, ValidationState};
 pub use time_field::{HourCycle, TimeField, TimeSegment, TimeValue};
 pub use timeline::{Timeline, TimelineItem, TimelineStatus};
-pub use toast::{ToastItem, ToastQueue};
+pub use toast::{ToastItem, ToastQueue, ToastTone};
 pub use toolbar::Toolbar;
 pub use tooltip::Tooltip;
 pub use tree::Tree;

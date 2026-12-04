@@ -7,7 +7,7 @@
 
 use uicraft_behaviors::{
     Effect, FocusItem, InputEvent, Key, NodeId, Orientation, PointerButton, PressBehavior,
-    RovingFocus, RovingFocusOptions, SelectionMode, SelectionModel,
+    RovingFocus, RovingFocusOptions, SelectionMode, SelectionModel, SemanticAction,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +24,7 @@ pub struct Tabs {
     selection: SelectionModel,
     activation: TabsActivationMode,
     orientation: Orientation,
+    host_managed_focus: bool,
 }
 
 impl Tabs {
@@ -65,7 +66,15 @@ impl Tabs {
             selection: SelectionModel::new(SelectionMode::Single, false).with_initial(initial),
             activation,
             orientation,
+            host_managed_focus: false,
         }
+    }
+
+    /// Let the host place sequential focus on the selected tab and move it out of the tab list.
+    /// Arrow keys and activation keys still operate within the focused tab list.
+    pub fn with_host_focus_management(mut self) -> Self {
+        self.host_managed_focus = true;
+        self
     }
 
     pub fn contains(&self, id: NodeId) -> bool {
@@ -148,6 +157,15 @@ impl Tabs {
                 repeat,
                 modifiers,
             } => {
+                if self.host_managed_focus
+                    && (self.focused().is_none()
+                        || *key == Key::Tab
+                        || modifiers.ctrl
+                        || modifiers.alt
+                        || modifiers.meta)
+                {
+                    return Vec::new();
+                }
                 let is_nav_key = match self.orientation {
                     Orientation::Horizontal => {
                         matches!(key, Key::ArrowLeft | Key::ArrowRight | Key::Home | Key::End)
@@ -208,6 +226,23 @@ impl Tabs {
                 self.select_if_activated(&mut effects);
                 effects
             }
+            InputEvent::SemanticAction { target, action } if self.contains(*target) => match action
+            {
+                SemanticAction::Focus => {
+                    let mut effects = self.set_focused(Some(*target));
+                    if self.activation == TabsActivationMode::Automatic {
+                        effects.extend(self.select(*target));
+                    }
+                    effects
+                }
+                SemanticAction::Click => {
+                    let mut effects = self.set_focused(Some(*target));
+                    effects.push(Effect::Activated(*target));
+                    effects.extend(self.select(*target));
+                    effects
+                }
+                _ => Vec::new(),
+            },
             InputEvent::WindowFocused(false) => self.press.cancel(),
             _ => Vec::new(),
         }
@@ -385,5 +420,77 @@ mod tests {
             modifiers: uicraft_behaviors::Modifiers::default(),
         });
         assert_eq!(tabs.selected(), Some(NodeId(11)));
+    }
+
+    #[test]
+    fn host_managed_tabs_leave_sequential_focus_to_the_host_in_both_modes() {
+        let [first, last] = [NodeId(1), NodeId(2)];
+        let key_down = |key| InputEvent::KeyDown {
+            key,
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        for mode in [TabsActivationMode::Automatic, TabsActivationMode::Manual] {
+            for (orientation, previous, wrong_axis) in [
+                (Orientation::Horizontal, Key::ArrowLeft, Key::ArrowUp),
+                (Orientation::Vertical, Key::ArrowUp, Key::ArrowLeft),
+            ] {
+                let mut tabs =
+                    Tabs::new([first, last], orientation, mode).with_host_focus_management();
+                assert!(tabs.handle_event(&key_down(previous.clone())).is_empty());
+                assert!(tabs.handle_event(&key_down(Key::Tab)).is_empty());
+                assert_eq!(tabs.focused(), None);
+                tabs.set_focused(tabs.selected());
+                assert!(tabs.handle_event(&key_down(wrong_axis)).is_empty());
+                tabs.handle_event(&key_down(previous));
+                assert_eq!(tabs.focused(), Some(last));
+                assert!(tabs.handle_event(&key_down(Key::Tab)).is_empty());
+                assert!(
+                    tabs.handle_event(&InputEvent::KeyDown {
+                        key: Key::Tab,
+                        repeat: false,
+                        modifiers: uicraft_behaviors::Modifiers {
+                            shift: true,
+                            ..Default::default()
+                        },
+                    })
+                    .is_empty()
+                );
+                if mode == TabsActivationMode::Manual {
+                    assert_eq!(tabs.selected(), Some(first));
+                    tabs.handle_event(&key_down(Key::Space));
+                    assert_eq!(tabs.selected(), Some(first));
+                    tabs.handle_event(&InputEvent::KeyUp { key: Key::Space });
+                }
+                assert_eq!(tabs.selected(), Some(last));
+                tabs.set_focused(None);
+                assert_eq!(tabs.focused(), None);
+                assert_eq!(tabs.selected(), Some(last));
+            }
+        }
+    }
+
+    #[test]
+    fn semantic_focus_only_selects_automatically_and_click_selects_in_manual_mode() {
+        let [first, last] = [NodeId(1), NodeId(2)];
+        let focus = InputEvent::SemanticAction {
+            target: last,
+            action: SemanticAction::Focus,
+        };
+        let mut automatic = Tabs::horizontal([first, last], TabsActivationMode::Automatic);
+        automatic.handle_event(&focus);
+        assert_eq!(automatic.focused(), Some(last));
+        assert_eq!(automatic.selected(), Some(last));
+
+        let mut manual = Tabs::horizontal([first, last], TabsActivationMode::Manual);
+        manual.handle_event(&focus);
+        assert_eq!(manual.focused(), Some(last));
+        assert_eq!(manual.selected(), Some(first));
+        let effects = manual.handle_event(&InputEvent::SemanticAction {
+            target: last,
+            action: SemanticAction::Click,
+        });
+        assert!(effects.contains(&Effect::Activated(last)));
+        assert_eq!(manual.selected(), Some(last));
     }
 }

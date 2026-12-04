@@ -7,7 +7,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
-use cosmic_text::CacheKey;
+use cosmic_text::{CacheKey, SubpixelBin};
 use winit::window::Window;
 
 use crate::damage::{DamageRect, DamageReport, cmd_visual_bounds, text_visual_bounds};
@@ -15,9 +15,11 @@ use crate::gpu_blur::{BlurOp, GpuBlurState};
 use crate::gpu_path::GpuVectorCache;
 use crate::gpu_shader::{CustomShaderOp, GpuCustomShaderState};
 use crate::image::{ImageData, ImageId};
-use crate::scene::{DrawCmd, Scene, intersect_clip};
+use crate::raster::{RasterClip, RasterRoundedRect, snap_text_clip};
+use crate::scene::{Color, DrawCmd, Scene, intersect_clip};
 use crate::text::{
     DecorationRect, GlyphBitmap, GlyphContent, PositionedGlyph, SubpixelMode, TextEngine,
+    grayscale_glyph_params, text_origin_px,
 };
 
 const ATLAS_SIZE: u32 = 1024;
@@ -43,6 +45,7 @@ struct GpuQuad {
     params: [f32; 4],
     color2: [f32; 4],
     clip_extra: [f32; 4],
+    rounded_clip: [f32; 4],
 }
 
 #[derive(Clone, Copy)]
@@ -511,6 +514,7 @@ struct GpuCore {
     uniform_buf: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     atlas: GlyphAtlas,
+    font_generation: u64,
     image_atlas: ImageAtlas,
     rgba_glyph_cache: HashMap<(CacheKey, SubpixelMode), Option<RgbaGlyphEntry>>,
     rgba_glyph_gen: u64,
@@ -522,10 +526,10 @@ struct GpuCore {
     scratch_glyphs: Vec<PositionedGlyph>,
     scratch_bgs: Vec<DecorationRect>,
     scratch_decs: Vec<DecorationRect>,
-    clip_stack: Vec<([f32; 4], f32)>,
+    clip_stack: Vec<RasterClip>,
 }
 
-const INSTANCE_ATTRS: [wgpu::VertexAttribute; 7] = [
+const INSTANCE_ATTRS: [wgpu::VertexAttribute; 8] = [
     wgpu::VertexAttribute {
         offset: 0,
         shader_location: 0,
@@ -559,6 +563,11 @@ const INSTANCE_ATTRS: [wgpu::VertexAttribute; 7] = [
     wgpu::VertexAttribute {
         offset: 96,
         shader_location: 6,
+        format: wgpu::VertexFormat::Float32x4,
+    },
+    wgpu::VertexAttribute {
+        offset: 112,
+        shader_location: 7,
         format: wgpu::VertexFormat::Float32x4,
     },
 ];
@@ -753,6 +762,7 @@ impl GpuCore {
             uniform_buf,
             bind_group,
             atlas,
+            font_generation: 0,
             image_atlas,
             rgba_glyph_cache: HashMap::new(),
             rgba_glyph_gen: 0,
@@ -862,6 +872,45 @@ impl GpuCore {
     }
 
     #[inline]
+    fn push_rounded_shape(
+        &mut self,
+        region: DamageRect,
+        shape: RasterRoundedRect,
+        color: Color,
+        clip: RasterClip,
+    ) {
+        let bounds = shape.paint_bounds();
+        let pad = shape.aa_outset;
+        self.push_quad(
+            region,
+            BatchPipeline::Main,
+            GpuQuad {
+                pos_size: [
+                    bounds[0],
+                    bounds[1],
+                    shape.outer.width as f32 + 2.0 * pad,
+                    shape.outer.height as f32 + 2.0 * pad,
+                ],
+                clip_rect: if clip.radius > 0.0 {
+                    clip.bounds
+                } else {
+                    clip.bounds.map(f32::round)
+                },
+                color: color.to_f32_rgba(),
+                uv_rect: [0.0; 4],
+                params: [
+                    shape.radius,
+                    shape.width,
+                    pad,
+                    if shape.width > 0.0 { 1.0 } else { 0.0 },
+                ],
+                color2: [0.0; 4],
+                clip_extra: [clip.radius, 0.0, 0.0, 0.0],
+                rounded_clip: clip.rounded_bounds,
+            },
+        );
+    }
+
     fn push_quad(&mut self, region: DamageRect, pipeline: BatchPipeline, quad: GpuQuad) {
         let idx = self.quads.len() as u32;
         self.quads.push(quad);
@@ -944,10 +993,12 @@ impl GpuCore {
         region: DamageRect,
         origin_x: f32,
         origin_y: f32,
-        active_clip: [f32; 4],
-        active_clip_radius: f32,
+        clip: RasterClip,
         text_engine: &mut TextEngine,
     ) {
+        let active_clip = snap_text_clip(clip.bounds);
+        let active_clip_radius = clip.radius;
+        let rounded_clip = snap_text_clip(clip.rounded_bounds);
         for i in 0..self.scratch_bgs.len() {
             let bg = self.scratch_bgs[i];
             self.push_quad(
@@ -966,12 +1017,15 @@ impl GpuCore {
                     params: [0.0, 0.0, 0.0, 0.0],
                     color2: [0.0; 4],
                     clip_extra: [active_clip_radius, 0.0, 0.0, 0.0],
+                    rounded_clip,
                 },
             );
         }
 
+        let (glyph_x, phase) = SubpixelBin::new(origin_x);
+        let glyph_x = glyph_x as f32;
         for i in 0..self.scratch_glyphs.len() {
-            let g = self.scratch_glyphs[i];
+            let g = self.scratch_glyphs[i].with_x_phase(phase);
             let rgba = [
                 g.rgb.0 as f32 / 255.0,
                 g.rgb.1 as f32 / 255.0,
@@ -991,7 +1045,7 @@ impl GpuCore {
                         pipe,
                         GpuQuad {
                             pos_size: [
-                                origin_x + g.rel_x as f32 + entry.left,
+                                glyph_x + g.rel_x as f32 + entry.left,
                                 origin_y + g.rel_y as f32 - entry.top,
                                 entry.width,
                                 entry.height,
@@ -1002,6 +1056,7 @@ impl GpuCore {
                             params: [0.0, 0.0, 0.0, mode],
                             color2: [0.0; 4],
                             clip_extra: [active_clip_radius, 0.0, 0.0, 0.0],
+                            rounded_clip,
                         },
                     );
                 }
@@ -1017,7 +1072,7 @@ impl GpuCore {
                         BatchPipeline::Main,
                         GpuQuad {
                             pos_size: [
-                                origin_x + g.rel_x as f32 + entry.left,
+                                glyph_x + g.rel_x as f32 + entry.left,
                                 origin_y + g.rel_y as f32 - entry.top,
                                 entry.width,
                                 entry.height,
@@ -1025,9 +1080,10 @@ impl GpuCore {
                             clip_rect: active_clip,
                             color: rgba,
                             uv_rect: [entry.u0, entry.v0, entry.u1, entry.v1],
-                            params: [0.0, 0.0, 0.0, 3.0],
+                            params: grayscale_glyph_params(g.rgb),
                             color2: [0.0; 4],
                             clip_extra: [active_clip_radius, 0.0, 0.0, 0.0],
+                            rounded_clip,
                         },
                     );
                 }
@@ -1053,7 +1109,7 @@ impl GpuCore {
                         pipe,
                         GpuQuad {
                             pos_size: [
-                                origin_x + g.rel_x as f32 + entry.left,
+                                glyph_x + g.rel_x as f32 + entry.left,
                                 origin_y + g.rel_y as f32 - entry.top,
                                 entry.width,
                                 entry.height,
@@ -1064,6 +1120,7 @@ impl GpuCore {
                             params: [0.0, 0.0, 0.0, mode],
                             color2: [0.0; 4],
                             clip_extra: [active_clip_radius, 0.0, 0.0, 0.0],
+                            rounded_clip,
                         },
                     );
                 }
@@ -1085,7 +1142,7 @@ impl GpuCore {
                             BatchPipeline::Main,
                             GpuQuad {
                                 pos_size: [
-                                    origin_x + g.rel_x as f32 + entry.left,
+                                    glyph_x + g.rel_x as f32 + entry.left,
                                     origin_y + g.rel_y as f32 - entry.top,
                                     entry.width,
                                     entry.height,
@@ -1093,9 +1150,10 @@ impl GpuCore {
                                 clip_rect: active_clip,
                                 color: rgba,
                                 uv_rect: [entry.u0, entry.v0, entry.u1, entry.v1],
-                                params: [0.0, 0.0, 0.0, 3.0],
+                                params: grayscale_glyph_params(g.rgb),
                                 color2: [0.0; 4],
                                 clip_extra: [active_clip_radius, 0.0, 0.0, 0.0],
+                                rounded_clip,
                             },
                         );
                     }
@@ -1142,7 +1200,7 @@ impl GpuCore {
                             pipe,
                             GpuQuad {
                                 pos_size: [
-                                    origin_x + g.rel_x as f32 + entry.left,
+                                    glyph_x + g.rel_x as f32 + entry.left,
                                     origin_y + g.rel_y as f32 - entry.top,
                                     entry.width,
                                     entry.height,
@@ -1153,6 +1211,7 @@ impl GpuCore {
                                 params: [0.0, 0.0, 0.0, mode],
                                 color2: [0.0; 4],
                                 clip_extra: [active_clip_radius, 0.0, 0.0, 0.0],
+                                rounded_clip,
                             },
                         );
                     }
@@ -1178,6 +1237,7 @@ impl GpuCore {
                     params: [0.0, 0.0, 0.0, 0.0],
                     color2: [0.0; 4],
                     clip_extra: [active_clip_radius, 0.0, 0.0, 0.0],
+                    rounded_clip,
                 },
             );
         }
@@ -1219,35 +1279,24 @@ impl GpuCore {
                     params: [0.0, 0.0, 0.0, 0.0],
                     color2: [0.0; 4],
                     clip_extra: [0.0; 4],
+                    rounded_clip: [0.0; 4],
                 },
             );
         }
 
         self.clip_stack.clear();
-        self.clip_stack.push((full_clip, 0.0));
+        let root_clip = RasterClip::root(full_clip);
+        self.clip_stack.push(root_clip);
         for cmd in scene.commands() {
             match cmd {
                 DrawCmd::Clear { .. } => {}
                 DrawCmd::PushClip { rect } => {
-                    let (cur, _) = *self.clip_stack.last().unwrap_or(&(full_clip, 0.0));
-                    let next = [
-                        rect.x as f32 * scale_f,
-                        rect.y as f32 * scale_f,
-                        (rect.x + rect.width) as f32 * scale_f,
-                        (rect.y + rect.height) as f32 * scale_f,
-                    ];
-                    self.clip_stack.push((intersect_clip(cur, next), 0.0));
+                    let parent = *self.clip_stack.last().unwrap_or(&root_clip);
+                    self.clip_stack.push(parent.push(*rect, 0.0, scale_f));
                 }
                 DrawCmd::PushRoundedClip { rect, radius } => {
-                    let (cur, _) = *self.clip_stack.last().unwrap_or(&(full_clip, 0.0));
-                    let next = [
-                        rect.x as f32 * scale_f,
-                        rect.y as f32 * scale_f,
-                        (rect.x + rect.width) as f32 * scale_f,
-                        (rect.y + rect.height) as f32 * scale_f,
-                    ];
-                    self.clip_stack
-                        .push((intersect_clip(cur, next), radius.max(0.0) * scale_f));
+                    let parent = *self.clip_stack.last().unwrap_or(&root_clip);
+                    self.clip_stack.push(parent.push(*rect, *radius, scale_f));
                 }
                 DrawCmd::PopClip => {
                     if self.clip_stack.len() > 1 {
@@ -1255,8 +1304,10 @@ impl GpuCore {
                     }
                 }
                 _ => {
-                    let (active_clip, active_clip_radius) =
-                        *self.clip_stack.last().unwrap_or(&(full_clip, 0.0));
+                    let clip = *self.clip_stack.last().unwrap_or(&root_clip);
+                    let active_clip = clip.bounds;
+                    let active_clip_radius = clip.radius;
+                    let rounded_clip = clip.rounded_bounds;
                     let cull_clip = if is_full_frame {
                         active_clip
                     } else {
@@ -1278,6 +1329,12 @@ impl GpuCore {
                             radius,
                             color,
                         } => {
+                            if let Some(circle) =
+                                RasterRoundedRect::filled_circle(*rect, *radius, scale_f)
+                            {
+                                self.push_rounded_shape(region, circle, *color, clip);
+                                continue;
+                            }
                             if rect.width <= 0.0 || rect.height <= 0.0 {
                                 continue;
                             }
@@ -1297,6 +1354,7 @@ impl GpuCore {
                                     params: [*radius * scale_f, 0.0, 0.0, 0.0],
                                     color2: [0.0; 4],
                                     clip_extra: [active_clip_radius, 0.0, 0.0, 0.0],
+                                    rounded_clip,
                                 },
                             );
                         }
@@ -1331,6 +1389,7 @@ impl GpuCore {
                                         angle_rad.sin(),
                                         0.0,
                                     ],
+                                    rounded_clip,
                                 },
                             );
                         }
@@ -1360,6 +1419,7 @@ impl GpuCore {
                                     params: [*radius * scale_f, 0.0, 0.0, 5.0],
                                     color2: end_color.to_f32_rgba(),
                                     clip_extra: [active_clip_radius, center[0], center[1], 0.0],
+                                    rounded_clip,
                                 },
                             );
                         }
@@ -1369,27 +1429,11 @@ impl GpuCore {
                             width: stroke_w,
                             color,
                         } => {
-                            if rect.width <= 0.0 || rect.height <= 0.0 {
-                                continue;
+                            if let Some(border) =
+                                RasterRoundedRect::stroke(*rect, *radius, *stroke_w, scale_f)
+                            {
+                                self.push_rounded_shape(region, border, *color, clip);
                             }
-                            self.push_quad(
-                                region,
-                                BatchPipeline::Main,
-                                GpuQuad {
-                                    pos_size: [
-                                        rect.x as f32 * scale_f,
-                                        rect.y as f32 * scale_f,
-                                        rect.width as f32 * scale_f,
-                                        rect.height as f32 * scale_f,
-                                    ],
-                                    clip_rect: active_clip,
-                                    color: color.to_f32_rgba(),
-                                    uv_rect: [0.0; 4],
-                                    params: [*radius * scale_f, *stroke_w * scale_f, 0.0, 1.0],
-                                    color2: [0.0; 4],
-                                    clip_extra: [active_clip_radius, 0.0, 0.0, 0.0],
-                                },
-                            );
                         }
                         DrawCmd::BoxShadow {
                             rect,
@@ -1416,6 +1460,7 @@ impl GpuCore {
                                     params: [*radius * scale_f, 0.0, blur_px, 2.0],
                                     color2: [0.0; 4],
                                     clip_extra: [active_clip_radius, 0.0, 0.0, 0.0],
+                                    rounded_clip,
                                 },
                             );
                         }
@@ -1433,16 +1478,8 @@ impl GpuCore {
                             self.scratch_glyphs.extend_from_slice(&shaped.glyphs);
                             self.scratch_decs.clear();
                             self.scratch_decs.extend_from_slice(&shaped.decorations);
-                            let origin_x = (rect.x as f32 * scale_f).round();
-                            let origin_y = (rect.y as f32 * scale_f).round();
-                            self.emit_scratch_layout(
-                                region,
-                                origin_x,
-                                origin_y,
-                                active_clip,
-                                active_clip_radius,
-                                text_engine,
-                            );
+                            let [origin_x, origin_y] = text_origin_px(*rect, *align, scale_f);
+                            self.emit_scratch_layout(region, origin_x, origin_y, clip, text_engine);
                         }
                         DrawCmd::DrawRichText {
                             rect,
@@ -1461,16 +1498,8 @@ impl GpuCore {
                             self.scratch_glyphs.extend_from_slice(&shaped.glyphs);
                             self.scratch_decs.clear();
                             self.scratch_decs.extend_from_slice(&shaped.decorations);
-                            let origin_x = (rect.x as f32 * scale_f).round();
-                            let origin_y = (rect.y as f32 * scale_f).round();
-                            self.emit_scratch_layout(
-                                region,
-                                origin_x,
-                                origin_y,
-                                active_clip,
-                                active_clip_radius,
-                                text_engine,
-                            );
+                            let [origin_x, origin_y] = text_origin_px(*rect, *align, scale_f);
+                            self.emit_scratch_layout(region, origin_x, origin_y, clip, text_engine);
                         }
                         DrawCmd::DrawImage {
                             rect,
@@ -1501,6 +1530,7 @@ impl GpuCore {
                                         params: [*radius * scale_f, 0.0, 0.0, 6.0],
                                         color2: [0.0; 4],
                                         clip_extra: [active_clip_radius, 0.0, 0.0, 0.0],
+                                        rounded_clip,
                                     },
                                 );
                             }
@@ -1527,6 +1557,7 @@ impl GpuCore {
                                 tint: tint.to_f32_rgba(),
                                 clip_rect: active_clip,
                                 clip_radius: active_clip_radius,
+                                rounded_clip,
                             }));
                         }
                         DrawCmd::FillPath {
@@ -1564,6 +1595,7 @@ impl GpuCore {
                                             params: [0.0, 0.0, 0.0, 6.0],
                                             color2: [0.0; 4],
                                             clip_extra: [active_clip_radius, 0.0, 0.0, 0.0],
+                                            rounded_clip,
                                         },
                                     );
                                 }
@@ -1604,6 +1636,7 @@ impl GpuCore {
                                             params: [0.0, 0.0, 0.0, 6.0],
                                             color2: [0.0; 4],
                                             clip_extra: [active_clip_radius, 0.0, 0.0, 0.0],
+                                            rounded_clip,
                                         },
                                     );
                                 }
@@ -1642,6 +1675,7 @@ impl GpuCore {
                                             params: [0.0, 0.0, 0.0, 6.0],
                                             color2: [0.0; 4],
                                             clip_extra: [active_clip_radius, 0.0, 0.0, 0.0],
+                                            rounded_clip,
                                         },
                                     );
                                 }
@@ -1677,6 +1711,7 @@ impl GpuCore {
                                     scale: scale_f,
                                     clip_rect: active_clip,
                                     clip_radius: active_clip_radius,
+                                    rounded_clip,
                                     uniforms: packed,
                                 })));
                         }
@@ -1707,6 +1742,14 @@ impl GpuCore {
     ) -> usize {
         if damage.is_none() {
             return 0;
+        }
+
+        // Cosmic Text's font IDs are local to a font database.
+        let font_generation = text_engine.font_generation();
+        if self.font_generation != font_generation {
+            self.atlas.reset();
+            self.rgba_glyph_cache.clear();
+            self.font_generation = font_generation;
         }
 
         let scale_f = scale as f32;

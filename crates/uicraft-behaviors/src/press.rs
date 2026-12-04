@@ -7,19 +7,39 @@
 
 use crate::{Effect, Key, NodeId, PointerButton};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ActivationKey {
+    Enter,
+    Space,
+}
+
+impl ActivationKey {
+    fn from_key(key: &Key) -> Option<Self> {
+        match key {
+            Key::Enter => Some(Self::Enter),
+            Key::Space => Some(Self::Space),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Default, Clone)]
 pub struct PressBehavior {
     pressed_by_pointer: Option<NodeId>,
-    pressed_by_key: Option<NodeId>,
+    pressed_by_key: Option<(ActivationKey, NodeId)>,
 }
 
 impl PressBehavior {
-    pub fn new() -> Self {
-        Self::default()
+    pub const fn new() -> Self {
+        Self {
+            pressed_by_pointer: None,
+            pressed_by_key: None,
+        }
     }
 
     pub fn pressed(&self) -> Option<NodeId> {
-        self.pressed_by_pointer.or(self.pressed_by_key)
+        self.pressed_by_pointer
+            .or(self.pressed_by_key.map(|(_, target)| target))
     }
 
     pub fn is_pressed(&self, id: NodeId) -> bool {
@@ -81,13 +101,11 @@ impl PressBehavior {
         if repeat {
             return;
         }
-        let Some(target) = focused else {
+        let (Some(key), Some(target)) = (ActivationKey::from_key(key), focused) else {
             return;
         };
-        if matches!(key, Key::Space | Key::Enter) {
-            self.pressed_by_key = Some(target);
-            out.push(Effect::RequestRedraw);
-        }
+        self.pressed_by_key = Some((key, target));
+        out.push(Effect::RequestRedraw);
     }
 
     pub fn key_down(&mut self, key: &Key, repeat: bool, focused: Option<NodeId>) -> Vec<Effect> {
@@ -97,12 +115,13 @@ impl PressBehavior {
     }
 
     pub fn key_up_into(&mut self, key: &Key, out: &mut Vec<Effect>) {
-        if !matches!(key, Key::Space | Key::Enter) {
-            return;
-        }
-        let Some(started) = self.pressed_by_key.take() else {
+        let Some((pressed_key, started)) = self.pressed_by_key else {
             return;
         };
+        if ActivationKey::from_key(key) != Some(pressed_key) {
+            return;
+        }
+        self.pressed_by_key = None;
         out.push(Effect::RequestRedraw);
         out.push(Effect::Activated(started));
     }
@@ -164,6 +183,8 @@ mod tests {
         );
         assert!(press.is_pressed(NodeId(2)));
 
+        assert!(press.key_up(&Key::Enter).is_empty());
+        assert!(press.is_pressed(NodeId(2)));
         let effects = press.key_up(&Key::Space);
         assert!(effects.contains(&Effect::Activated(NodeId(2))));
         assert!(!press.is_pressed(NodeId(2)));

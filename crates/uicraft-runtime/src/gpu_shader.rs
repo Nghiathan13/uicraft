@@ -26,6 +26,7 @@ struct CustomShaderUniforms {
     _pad0: [f32; 2],
     rect_px: [f32; 4],
     clip_rect: [f32; 4],
+    rounded_clip: [f32; 4],
     params: [f32; 4], // radius_px, clip_radius_px, scale, _pad
     user_data: [[f32; 4]; MAX_USER_VEC4S],
 }
@@ -39,6 +40,7 @@ pub(crate) struct CustomShaderOp {
     pub(crate) radius_px: f32,
     pub(crate) scale: f32,
     pub(crate) clip_rect: [f32; 4],
+    pub(crate) rounded_clip: [f32; 4],
     pub(crate) clip_radius: f32,
     pub(crate) uniforms: [[f32; 4]; MAX_USER_VEC4S],
 }
@@ -49,6 +51,7 @@ struct CustomSysUniforms {
     _pad0: vec2<f32>,
     rect_px: vec4<f32>,
     clip_rect: vec4<f32>,
+    rounded_clip: vec4<f32>,
     params: vec4<f32>,
     user_data: array<vec4<f32>, 16>,
 };
@@ -105,8 +108,8 @@ fn fs_custom_entry(in: CustomIn) -> @location(0) vec4<f32> {
     var clip_cov = 1.0;
     let clip_radius = sys.params.y;
     if (clip_radius > 0.0) {
-        let clip_half = (sys.clip_rect.zw - sys.clip_rect.xy) * 0.5;
-        let clip_center = (sys.clip_rect.xy + sys.clip_rect.zw) * 0.5;
+        let clip_half = (sys.rounded_clip.zw - sys.rounded_clip.xy) * 0.5;
+        let clip_center = (sys.rounded_clip.xy + sys.rounded_clip.zw) * 0.5;
         let clip_dist = custom_rounded_box_sdf(in.frag_px - clip_center, clip_half, clip_radius);
         clip_cov = 1.0 - smoothstep(-0.5, 0.5, clip_dist);
         if (clip_cov <= 0.001) {
@@ -229,6 +232,7 @@ impl GpuCustomShaderState {
             _pad0: [0.0; 2],
             rect_px: op.rect_px,
             clip_rect: op.clip_rect,
+            rounded_clip: op.rounded_clip,
             params: [op.radius_px, op.clip_radius, op.scale, 0.0],
             user_data: op.uniforms,
         };

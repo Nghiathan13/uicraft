@@ -15,7 +15,7 @@ use uicraft_behaviors::{Point, Rect};
 use crate::scene::{Color, PaintCx, TextAlign};
 use crate::text::{
     DecorationRect, PositionedGlyph, RunKeyMeta, ShapedLayout, TextEngine, TextOverflow, TextRun,
-    TextStyle, hash_style_into, mix_fnv,
+    TextStyle, hash_style_into, mix_fnv, text_extent_px, text_origin_px,
 };
 
 pub(crate) const DEFAULT_MAX_CACHED_LINES: usize = 4096;
@@ -149,13 +149,13 @@ pub(crate) fn split_runs_by_newline<'a>(
 pub(crate) struct LineKeyMeta {
     pub max_width_px: Option<u32>,
     pub align: TextAlign,
-    pub scale_hundredths: u32,
-    pub base_line_height_tenths: u32,
+    pub scale_bits: u32,
+    pub base_line_height_bits: u32,
 }
 
 /// Dữ liệu đã shape của 1 dòng logic (các tọa độ `rel_y` / `top` / `baseline` tính từ `0.0`,
 /// dải byte `byte_start` / `byte_end` tính từ `0` của dòng logic đó).
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(crate) struct CachedLine {
     pub visual_lines: Vec<VisualLineLayout>,
     pub glyphs: Vec<PositionedGlyph>,
@@ -224,14 +224,15 @@ impl LineLayoutCache {
         self.tick
     }
 
-    pub fn lookup(
+    pub fn get_or_insert_with(
         &mut self,
         runs: &[(&str, TextStyle, Option<Color>)],
         meta: LineKeyMeta,
-    ) -> Option<&CachedLine> {
+        shape: impl FnOnce() -> CachedLine,
+    ) -> &CachedLine {
         let hash = hash_line_key(runs, meta);
         let tick = self.next_tick();
-        if let Some(bucket) = self.buckets.get_mut(&hash)
+        if let Some(bucket) = self.buckets.get(&hash)
             && let Some(idx) = bucket.iter().position(|e| {
                 e.meta == meta
                     && e.runs.len() == runs.len()
@@ -241,25 +242,15 @@ impl LineLayoutCache {
                         .all(|(k, &(txt, st, bg))| k.matches_run(txt, st, bg))
             })
         {
-            bucket[idx].last_used = tick;
+            let entry = &mut self.buckets.get_mut(&hash).expect("cached bucket")[idx];
+            entry.last_used = tick;
             self.hits += 1;
-            return Some(&bucket[idx].line);
+            return &entry.line;
         }
         self.misses += 1;
-        None
-    }
-
-    pub fn insert(
-        &mut self,
-        runs: &[(&str, TextStyle, Option<Color>)],
-        meta: LineKeyMeta,
-        line: CachedLine,
-    ) -> &CachedLine {
         if self.len >= self.max_entries {
             self.evict_coldest_quarter();
         }
-        let hash = hash_line_key(runs, meta);
-        let tick = self.next_tick();
         let key_runs = runs
             .iter()
             .map(|&(txt, st, bg)| RunKeyMeta::from_parts(txt, st, bg))
@@ -270,7 +261,7 @@ impl LineLayoutCache {
             runs: key_runs,
             meta,
             last_used: tick,
-            line,
+            line: shape(),
         });
         self.len += 1;
         &bucket[idx].line
@@ -335,8 +326,8 @@ fn hash_line_key(runs: &[(&str, TextStyle, Option<Color>)], meta: LineKeyMeta) -
             TextAlign::Justify => 3,
         }],
     );
-    mix_fnv(&mut h, &meta.scale_hundredths.to_le_bytes());
-    mix_fnv(&mut h, &meta.base_line_height_tenths.to_le_bytes());
+    mix_fnv(&mut h, &meta.scale_bits.to_le_bytes());
+    mix_fnv(&mut h, &meta.base_line_height_bits.to_le_bytes());
     h
 }
 
@@ -387,8 +378,9 @@ impl ShapedLayout {
             return 0;
         }
         let scale = scale.max(0.01);
-        let rel_x = (point.x - rect.x) as f32 * scale;
-        let rel_y = (point.y - rect.y) as f32 * scale;
+        let [origin_x, origin_y] = text_origin_px(rect, self.align, scale);
+        let rel_x = (point.x * f64::from(scale) - f64::from(origin_x)) as f32;
+        let rel_y = (point.y * f64::from(scale) - f64::from(origin_y)) as f32;
 
         // 1. Tìm dòng trực quan chứa `rel_y` (hoặc dòng đầu/cuối nếu bấm ngoài trục dọc).
         let line = if rel_y < self.lines[0].top {
@@ -498,12 +490,15 @@ impl ShapedLayout {
     ) -> Rect {
         let scale = scale.max(0.01);
         let inv = 1.0 / scale;
+        let [origin_x, origin_y] = text_origin_px(rect, self.align, scale)
+            .map(|coord| f64::from(coord) / f64::from(scale));
+        let width_px = text_extent_px(rect.width, scale);
         let idx = clamp_char_boundary(text, byte_idx);
 
         if self.lines.is_empty() {
             return Rect {
-                x: rect.x,
-                y: rect.y,
+                x: origin_x + f64::from(empty_line_x_px(width_px, align) * inv),
+                y: origin_y,
                 width: 2.0,
                 height: (self.default_line_height * inv).max(12.0) as f64,
             };
@@ -534,14 +529,14 @@ impl ShapedLayout {
 
         let clusters = &self.clusters[line.cluster_range.clone()];
         let caret_x_px = if clusters.is_empty() {
-            empty_line_x_px(rect.width as f32 * scale, align)
+            empty_line_x_px(width_px, align)
         } else {
             caret_x_in_clusters(clusters, idx, line.rtl)
         };
 
         Rect {
-            x: rect.x + (caret_x_px * inv) as f64,
-            y: rect.y + (line.top * inv) as f64,
+            x: origin_x + f64::from(caret_x_px * inv),
+            y: origin_y + f64::from(line.top * inv),
             width: 2.0,
             height: (line.height * inv) as f64,
         }
@@ -565,6 +560,8 @@ impl ShapedLayout {
 
         let scale = scale.max(0.01);
         let inv = 1.0 / scale;
+        let [origin_x, origin_y] = text_origin_px(rect, self.align, scale)
+            .map(|coord| f64::from(coord) / f64::from(scale));
         let empty_sel_w = (self.default_line_height * 0.35).max(4.0);
         let mut out = Vec::new();
         let mut intervals: Vec<(f32, f32)> = Vec::new();
@@ -574,10 +571,10 @@ impl ShapedLayout {
             if clusters.is_empty() {
                 // Dòng trống nằm trong vùng bôi đen (vd giữa "A\n\nB")
                 if start <= line.byte_start && line.byte_start < end {
-                    let x0 = empty_line_x_px(rect.width as f32 * scale, align);
+                    let x0 = empty_line_x_px(text_extent_px(rect.width, scale), align);
                     out.push(Rect {
-                        x: rect.x + (x0 * inv) as f64,
-                        y: rect.y + (line.top * inv) as f64,
+                        x: origin_x + f64::from(x0 * inv),
+                        y: origin_y + f64::from(line.top * inv),
                         width: (empty_sel_w * inv) as f64,
                         height: (line.height * inv) as f64,
                     });
@@ -619,8 +616,8 @@ impl ShapedLayout {
                     cur.1 = cur.1.max(x1);
                 } else {
                     out.push(Rect {
-                        x: rect.x + (cur.0 * inv) as f64,
-                        y: rect.y + (line.top * inv) as f64,
+                        x: origin_x + f64::from(cur.0 * inv),
+                        y: origin_y + f64::from(line.top * inv),
                         width: ((cur.1 - cur.0) * inv) as f64,
                         height: (line.height * inv) as f64,
                     });
@@ -628,8 +625,8 @@ impl ShapedLayout {
                 }
             }
             out.push(Rect {
-                x: rect.x + (cur.0 * inv) as f64,
-                y: rect.y + (line.top * inv) as f64,
+                x: origin_x + f64::from(cur.0 * inv),
+                y: origin_y + f64::from(line.top * inv),
                 width: ((cur.1 - cur.0) * inv) as f64,
                 height: (line.height * inv) as f64,
             });
@@ -715,9 +712,63 @@ impl TextEditPaintStyle {
     }
 }
 
+pub(crate) struct EditorComposition {
+    pub(crate) replaced: Range<usize>,
+    pub(crate) text: String,
+    pub(crate) runs: Vec<TextRun>,
+    pub(crate) caret: usize,
+}
+
+impl EditorComposition {
+    pub(crate) fn new(
+        text: &str,
+        cursor: usize,
+        selection: Option<(usize, usize)>,
+        preedit: Option<&str>,
+        style: TextEditPaintStyle,
+    ) -> Option<Self> {
+        let preedit = preedit.filter(|text| !text.is_empty())?;
+        let caret = clamp_char_boundary(text, cursor);
+        let replaced = selection
+            .map(|(start, end)| clamp_char_boundary(text, start)..clamp_char_boundary(text, end))
+            .filter(|range| !range.is_empty())
+            .unwrap_or(caret..caret);
+        let prefix = &text[..replaced.start];
+        let suffix = &text[replaced.end..];
+        let mut displayed = String::with_capacity(prefix.len() + preedit.len() + suffix.len());
+        displayed.push_str(prefix);
+        displayed.push_str(preedit);
+        displayed.push_str(suffix);
+
+        let mut preedit_style = style.text_style.underline(true);
+        if let Some(rgb) = style.preedit_color {
+            preedit_style.rgb = rgb;
+        }
+        let mut run = TextRun::new(preedit.to_owned(), preedit_style);
+        if let Some(bg) = style.preedit_bg {
+            run = run.with_bg(bg);
+        }
+        let mut runs = Vec::with_capacity(3);
+        if !prefix.is_empty() {
+            runs.push(TextRun::new(prefix.to_owned(), style.text_style));
+        }
+        runs.push(run);
+        if !suffix.is_empty() {
+            runs.push(TextRun::new(suffix.to_owned(), style.text_style));
+        }
+
+        Some(Self {
+            caret: replaced.start + preedit.len(),
+            replaced,
+            text: displayed,
+            runs,
+        })
+    }
+}
+
 /// Vẽ hoàn chỉnh một vùng nhập liệu (`TextInput` / `TextArea` / `Editable`) gồm:
 /// 1. Nền **Selection Highlight** đa dòng / BiDi (phía dưới chữ).
-/// 2. Văn bản + **IME Preedit Underline** chèn trực tiếp ngay tại vị trí con trỏ khi đang gõ Telex/VNI/CJK.
+/// 2. Văn bản + **IME Preedit Underline** thay đoạn được chọn hoặc chèn tại con trỏ khi soạn IME.
 /// 3. **Caret nhấp nháy** (chỉ 1 lệnh `FillRoundedRect` rộng `caret_width` → khi nhấp nháy,
 ///    `DamageTracker` chỉ vẽ lại đúng dải 2px của con trỏ!).
 ///
@@ -743,73 +794,68 @@ pub fn paint_text_editor(
         width: viewport_rect.width + scroll_offset.x,
         height: viewport_rect.height + scroll_offset.y,
     };
-
-    cx.push_clip(viewport_rect);
-
-    // 1. Nền bôi đen đa dòng (vẽ phía dưới chữ)
-    if let Some((start, end)) = selection
-        && start < end
-    {
-        for sr in engine.selection_rects(
+    let composition = EditorComposition::new(text, cursor, selection, preedit, style);
+    let shape = if let Some(composition) = &composition {
+        engine.layout_rich(
             content_rect,
-            text,
-            style.text_style,
+            &composition.runs,
             align,
-            start..end,
-            scale,
-        ) {
-            cx.fill_rounded_rect(sr, 2.0, style.selection_color);
-        }
-    }
-
-    // 2. Văn bản chính + IME Preedit Underline ngay tại vị trí con trỏ
-    let safe_cursor = clamp_char_boundary(text, cursor);
-    let active_preedit = preedit.filter(|p| !p.is_empty());
-
-    let caret_rect = if let Some(pre) = active_preedit {
-        let prefix = &text[..safe_cursor];
-        let suffix = &text[safe_cursor..];
-        let mut combined = String::with_capacity(text.len() + pre.len());
-        combined.push_str(prefix);
-        combined.push_str(pre);
-        combined.push_str(suffix);
-
-        let mut pre_style = style.text_style.underline(true);
-        if let Some(rgb) = style.preedit_color {
-            pre_style.rgb = rgb;
-        }
-        let mut runs = Vec::with_capacity(3);
-        if !prefix.is_empty() {
-            runs.push(TextRun::new(prefix.to_string(), style.text_style));
-        }
-        let mut pre_run = TextRun::new(pre.to_string(), pre_style);
-        if let Some(bg) = style.preedit_bg {
-            pre_run = pre_run.with_bg(bg);
-        }
-        runs.push(pre_run);
-        if !suffix.is_empty() {
-            runs.push(TextRun::new(suffix.to_string(), style.text_style));
-        }
-
-        cx.draw_rich_text(content_rect, runs, align, TextOverflow::Clip);
-        engine.caret_rect_for_index(
-            content_rect,
-            &combined,
-            style.text_style,
-            align,
-            safe_cursor + pre.len(),
+            TextOverflow::Clip,
             scale,
         )
     } else {
-        cx.draw_text_aligned(content_rect, text.to_string(), style.text_style, align);
-        engine.caret_rect_for_index(
+        engine.layout_single(content_rect, text, style.text_style, align, scale)
+    };
+
+    cx.push_clip(viewport_rect);
+    let caret = paint_editor_content(
+        cx,
+        shape,
+        content_rect,
+        text,
+        cursor,
+        selection,
+        composition,
+        caret_visible,
+        align,
+        style,
+        scale,
+    );
+    cx.pop_clip();
+    caret
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn paint_editor_content(
+    cx: &mut PaintCx<'_>,
+    shape: &ShapedLayout,
+    content_rect: Rect,
+    text: &str,
+    cursor: usize,
+    selection: Option<(usize, usize)>,
+    composition: Option<EditorComposition>,
+    caret_visible: bool,
+    align: TextAlign,
+    style: TextEditPaintStyle,
+    scale: f32,
+) -> Rect {
+    let caret_rect = if let Some(composition) = composition {
+        cx.draw_rich_text(content_rect, composition.runs, align, TextOverflow::Clip);
+        shape.caret_rect_for_index(
+            &composition.text,
             content_rect,
-            text,
-            style.text_style,
+            composition.caret,
             align,
-            safe_cursor,
             scale,
         )
+    } else {
+        if let Some((start, end)) = selection {
+            for rect in shape.selection_rects(text, content_rect, start..end, align, scale) {
+                cx.fill_rounded_rect(rect, 2.0, style.selection_color);
+            }
+        }
+        cx.draw_text_aligned(content_rect, text.to_string(), style.text_style, align);
+        shape.caret_rect_for_index(text, content_rect, cursor, align, scale)
     };
 
     // 3. Con trỏ văn bản (Exact Pixel Damage chỉ đánh bẩn đúng dải caret_width × line_height khi nhấp nháy!)
@@ -823,7 +869,6 @@ pub fn paint_text_editor(
         cx.fill_rounded_rect(caret_draw, 1.0, style.caret_color);
     }
 
-    cx.pop_clip();
     caret_draw
 }
 
@@ -850,6 +895,39 @@ pub struct VirtualCodePaintStyle {
     pub selection_color: Color,
     pub caret_color: Color,
     pub caret_width: f64,
+}
+
+impl VirtualCodePaintStyle {
+    fn line_number_width(self) -> f64 {
+        if self.show_line_numbers {
+            self.gutter_width.max(36.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// Logical bounds used to shape a code row. Unwrapped lines are clipped at paint time.
+    pub fn code_text_rect(self, viewport: Rect, soft_wrap: bool) -> Rect {
+        let gutter = self.line_number_width();
+        Rect {
+            x: viewport.x + gutter + 8.0,
+            width: if soft_wrap {
+                (viewport.width - gutter - 12.0).max(20.0)
+            } else {
+                1_000_000.0
+            },
+            ..viewport
+        }
+    }
+
+    pub fn row_text_style(self) -> TextStyle {
+        if self.font_style.line_height.is_some() {
+            self.font_style
+        } else {
+            self.font_style
+                .line_height((self.line_height as f32 / self.font_style.size.max(1.0)).max(1.0))
+        }
+    }
 }
 
 /// Thông số hình học của một dòng code sau khi layout/wrap (đơn vị **logical pixels**).
@@ -965,11 +1043,7 @@ pub fn paint_virtual_code_lines_wrapped(
 ) -> Vec<WrappedCodeLineMetrics> {
     cx.push_clip(viewport_rect);
 
-    let gutter_w = if style.show_line_numbers {
-        style.gutter_width.max(36.0)
-    } else {
-        0.0
-    };
+    let gutter_w = style.line_number_width();
     if gutter_w > 0.0 {
         cx.fill_rounded_rect(
             Rect {
@@ -983,17 +1057,10 @@ pub fn paint_virtual_code_lines_wrapped(
         );
     }
 
-    let code_x = viewport_rect.x + gutter_w + 8.0;
-    let code_w = (viewport_rect.width - gutter_w - 12.0).max(20.0);
-    // Khi tắt soft_wrap, truyền bề rộng không giới hạn (đã có `push_clip(viewport_rect)`) để dòng dài
-    // không bị gãy ẩn và kéo resize bề rộng không làm miss `LineLayoutCache`.
-    let layout_w = if soft_wrap { code_w } else { 1_000_000.0 };
+    let code_rect = style.code_text_rect(viewport_rect, soft_wrap);
+    let code_w = code_rect.width;
     let lh_mult = (style.line_height as f32 / style.font_style.size.max(1.0)).max(1.0);
-    let line_font_style = if style.font_style.line_height.is_some() {
-        style.font_style
-    } else {
-        style.font_style.line_height(lh_mult)
-    };
+    let line_font_style = style.row_text_style();
     let num_style = TextStyle::new(
         (style.font_style.size - 1.0).max(10.0),
         style.line_number_rgb,
@@ -1037,10 +1104,9 @@ pub fn paint_virtual_code_lines_wrapped(
         }
 
         let line_rect = Rect {
-            x: code_x,
             y: row_y,
-            width: layout_w,
             height: block_h,
+            ..code_rect
         };
 
         // 1. Nền dòng active phủ trọn toàn bộ khối (kể cả các dòng phụ khi wrap)

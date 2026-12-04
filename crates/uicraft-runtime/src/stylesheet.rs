@@ -208,6 +208,7 @@ impl StyleSheet {
 pub struct StyleHotReloader {
     path: PathBuf,
     sheet: StyleSheet,
+    source: Option<String>,
     last_modified: Option<SystemTime>,
     last_content_hash: u64,
     reload_count: u64,
@@ -224,6 +225,7 @@ impl StyleHotReloader {
         Ok(Self {
             path,
             sheet,
+            source: Some(content),
             last_modified,
             last_content_hash,
             reload_count: 0,
@@ -238,6 +240,11 @@ impl StyleHotReloader {
         &self.path
     }
 
+    /// Text of the last source successfully loaded from a file.
+    pub fn source(&self) -> Option<&str> {
+        self.source.as_deref()
+    }
+
     pub fn reload_count(&self) -> u64 {
         self.reload_count
     }
@@ -247,10 +254,22 @@ impl StyleHotReloader {
         let next = Self::new(new_path)?;
         self.path = next.path;
         self.sheet = next.sheet;
+        self.source = next.source;
         self.last_modified = next.last_modified;
         self.last_content_hash = next.last_content_hash;
         self.reload_count += 1;
         Ok(())
+    }
+
+    /// Thay `StyleSheet` đang dùng bằng một preset nhúng trong bộ nhớ (0 I/O — dùng cho
+    /// `include_str!` theme presets hoặc app đã đóng gói).
+    ///
+    /// Đường dẫn đang theo dõi không đổi: nếu user sửa file trên đĩa thì `poll_reload()`
+    /// vẫn nạp đè preset trong bộ nhớ như bình thường.
+    pub fn switch_sheet(&mut self, sheet: StyleSheet) {
+        self.sheet = sheet;
+        self.source = None;
+        self.reload_count += 1;
     }
 
     /// Kiểm tra xem file trên đĩa có đổi hay không.
@@ -267,6 +286,7 @@ impl StyleHotReloader {
         }
         let next_sheet = parse_by_ext(&self.path, &content)?;
         self.sheet = next_sheet;
+        self.source = Some(content);
         self.last_modified = modified;
         self.last_content_hash = hash;
         self.reload_count += 1;

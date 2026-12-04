@@ -6,8 +6,8 @@
 use std::borrow::Cow;
 
 use uicraft_behaviors::{
-    Effect, InputEvent, Key, NodeId, PaginationItem, PaginationModel, PressBehavior, Rect, Role,
-    SemanticAction, SemanticsNode,
+    Effect, InputEvent, Key, NodeId, PaginationItem, PaginationModel, PointerButton, PressBehavior,
+    Rect, Role, SemanticAction, SemanticsNode,
 };
 
 #[derive(Debug, Clone)]
@@ -19,6 +19,7 @@ pub struct Pagination {
     page_base_id: u64,
     model: PaginationModel,
     press: PressBehavior,
+    focused: Option<NodeId>,
 }
 
 impl Pagination {
@@ -37,6 +38,7 @@ impl Pagination {
             page_base_id,
             model: PaginationModel::new(total_pages, initial_page),
             press: PressBehavior::new(),
+            focused: None,
         }
     }
 
@@ -47,6 +49,7 @@ impl Pagination {
             sibling_count,
             boundary_count,
         );
+        self.recover_focus(&mut Vec::new());
         self
     }
 
@@ -67,7 +70,7 @@ impl Pagination {
     }
 
     pub fn page_from_node_id(&self, id: NodeId) -> Option<usize> {
-        let diff = id.0.checked_sub(self.page_base_id)? as usize;
+        let diff = usize::try_from(id.0.checked_sub(self.page_base_id)?).ok()?;
         (1..=self.model.total_pages())
             .contains(&diff)
             .then_some(diff)
@@ -93,43 +96,87 @@ impl Pagination {
         self.model.items()
     }
 
-    pub fn set_total_pages(&mut self, total_pages: usize) -> Vec<Effect> {
-        if self.model.set_total_pages(total_pages) {
-            self.emit_page_changed()
-        } else {
-            vec![Effect::RequestRedraw]
+    pub fn tab_order(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.can_prev()
+            .then_some(self.prev_id)
+            .into_iter()
+            .chain(self.page_buttons())
+            .chain(self.can_next().then_some(self.next_id))
+    }
+
+    fn page_buttons(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.items().into_iter().filter_map(|item| match item {
+            PaginationItem::Page(page) => Some(self.page_node_id(page)),
+            PaginationItem::Ellipsis => None,
+        })
+    }
+
+    pub fn is_visible_target(&self, id: NodeId) -> bool {
+        id == self.prev_id || id == self.next_id || self.page_buttons().any(|page| page == id)
+    }
+
+    pub const fn focused(&self) -> Option<NodeId> {
+        self.focused
+    }
+
+    pub fn pressed(&self) -> Option<NodeId> {
+        self.press.pressed()
+    }
+
+    pub fn set_focused(&mut self, target: Option<NodeId>) -> Vec<Effect> {
+        let target = target.filter(|id| self.is_enabled_target(*id));
+        if self.focused == target {
+            return Vec::new();
+        }
+        self.focused = target;
+        let mut effects = self.press.cancel();
+        effects.push(target.map_or(Effect::ClearFocus, Effect::SetFocus));
+        effects.push(Effect::RequestRedraw);
+        effects
+    }
+
+    fn recover_focus(&mut self, effects: &mut Vec<Effect>) {
+        if self.focused.is_some_and(|id| !self.is_enabled_target(id)) {
+            let current =
+                (self.current_page() != 0).then(|| self.page_node_id(self.current_page()));
+            effects.extend(self.set_focused(current));
         }
     }
 
-    fn emit_page_changed(&self) -> Vec<Effect> {
-        vec![
-            Effect::ValueChanged {
+    pub fn set_total_pages(&mut self, total_pages: usize) -> Vec<Effect> {
+        let changed = self.model.set_total_pages(total_pages);
+        let mut effects = Vec::new();
+        self.update_after_page_change(changed, &mut effects);
+        if !effects.contains(&Effect::RequestRedraw) {
+            effects.push(Effect::RequestRedraw);
+        }
+        effects
+    }
+
+    fn update_after_page_change(&mut self, changed: bool, effects: &mut Vec<Effect>) {
+        if changed {
+            self.press.cancel_into(effects);
+            effects.push(Effect::ValueChanged {
                 target: self.nav_id,
                 value: self.model.current_page() as f64,
-            },
-            Effect::RequestRedraw,
-        ]
+            });
+            if !effects.contains(&Effect::RequestRedraw) {
+                effects.push(Effect::RequestRedraw);
+            }
+        }
+        self.recover_focus(effects);
     }
 
-    fn activate_node(&mut self, id: NodeId) -> Vec<Effect> {
-        if id == self.prev_id {
-            if self.model.prev_page() {
-                return self.emit_page_changed();
-            }
-            return Vec::new();
-        }
-        if id == self.next_id {
-            if self.model.next_page() {
-                return self.emit_page_changed();
-            }
-            return Vec::new();
-        }
-        if let Some(page) = self.page_from_node_id(id)
-            && self.model.set_page(page)
-        {
-            return self.emit_page_changed();
-        }
-        Vec::new()
+    fn activate_node(&mut self, id: NodeId, effects: &mut Vec<Effect>) {
+        let changed = if id == self.prev_id {
+            self.model.prev_page()
+        } else if id == self.next_id {
+            self.model.next_page()
+        } else {
+            self.page_from_node_id(id)
+                .is_some_and(|page| self.model.set_page(page))
+        };
+        self.update_after_page_change(changed, effects);
     }
 
     fn is_enabled_target(&self, id: NodeId) -> bool {
@@ -139,98 +186,205 @@ impl Pagination {
         if id == self.next_id {
             return self.model.can_next();
         }
-        self.page_from_node_id(id).is_some()
+        self.is_visible_target(id)
     }
 
     pub fn handle_event(&mut self, event: &InputEvent) -> Vec<Effect> {
+        let mut effects = Vec::new();
         match event {
-            InputEvent::PointerDown { button, target, .. } => {
-                if let Some(id) = *target
-                    && self.is_enabled_target(id)
-                {
-                    return self.press.pointer_down(*button, Some(id));
-                }
-                Vec::new()
+            InputEvent::PointerDown { button, target, .. } if *button == PointerButton::Primary => {
+                let target = target.filter(|id| self.is_enabled_target(*id));
+                effects = self.set_focused(target);
+                self.press.pointer_down_into(*button, target, &mut effects);
             }
             InputEvent::PointerUp { button, target, .. } => {
-                let mut eff = self.press.pointer_up(*button, *target);
-                if let Some(id) = *target
-                    && eff.contains(&Effect::Activated(id))
-                {
-                    eff.extend(self.activate_node(id));
-                }
-                eff
+                self.press.pointer_up_into(*button, *target, &mut effects);
             }
-            InputEvent::KeyDown { key, .. } => {
+            InputEvent::KeyDown {
+                key,
+                repeat,
+                modifiers,
+            } if !modifiers.alt && !modifiers.ctrl && !modifiers.meta => {
                 let changed = match key {
                     Key::ArrowLeft => self.model.prev_page(),
                     Key::ArrowRight => self.model.next_page(),
                     Key::Home => self.model.first_page(),
                     Key::End => self.model.last_page(),
+                    Key::Enter | Key::Space => {
+                        self.press
+                            .key_down_into(key, *repeat, self.focused, &mut effects);
+                        false
+                    }
                     _ => false,
                 };
-                if changed {
-                    self.emit_page_changed()
-                } else {
-                    Vec::new()
+                self.update_after_page_change(changed, &mut effects);
+            }
+            InputEvent::KeyUp { key } => self.press.key_up_into(key, &mut effects),
+            InputEvent::SemanticAction { target, action } if self.is_enabled_target(*target) => {
+                match action {
+                    SemanticAction::Focus => return self.set_focused(Some(*target)),
+                    SemanticAction::Click => {
+                        self.press.cancel_into(&mut effects);
+                        self.activate_node(*target, &mut effects);
+                    }
+                    _ => {}
                 }
             }
-            InputEvent::SemanticAction { target, action } => {
-                if matches!(action, SemanticAction::Click) && self.is_enabled_target(*target) {
-                    self.activate_node(*target)
-                } else {
-                    Vec::new()
-                }
-            }
-            InputEvent::WindowFocused(false) => self.press.cancel(),
-            _ => Vec::new(),
+            InputEvent::WindowFocused(false) => self.press.cancel_into(&mut effects),
+            _ => {}
         }
+        if let Some(id) = effects.iter().find_map(|effect| match effect {
+            Effect::Activated(id) => Some(*id),
+            _ => None,
+        }) && self.is_enabled_target(id)
+        {
+            self.activate_node(id, &mut effects);
+        }
+        effects
     }
 
-    /// Xuất `SemanticsNode` chuẩn WAI-ARIA (`Role::Navigation` chứa nút `Previous`, các trang hiện thị, `Next`).
+    fn visible_buttons(&self) -> impl Iterator<Item = NodeId> + '_ {
+        std::iter::once(self.prev_id)
+            .chain(self.page_buttons())
+            .chain(std::iter::once(self.next_id))
+    }
+
+    pub fn navigation_semantics(
+        &self,
+        label: impl Into<Cow<'static, str>>,
+        bounds: Rect,
+    ) -> SemanticsNode {
+        SemanticsNode::new(self.nav_id, Role::Navigation, label)
+            .with_bounds(bounds)
+            .with_children(self.visible_buttons())
+    }
+
+    fn visible_button_semantics(&self, id: NodeId, bounds: Rect) -> SemanticsNode {
+        let (label, disabled, current): (Cow<'static, str>, _, _) = if id == self.prev_id {
+            ("Previous page".into(), !self.can_prev(), false)
+        } else if id == self.next_id {
+            ("Next page".into(), !self.can_next(), false)
+        } else {
+            let page = self.page_from_node_id(id).unwrap_or_default();
+            (
+                format!("Page {page}").into(),
+                false,
+                page == self.current_page(),
+            )
+        };
+        SemanticsNode::new(id, Role::Button, label)
+            .with_bounds(bounds)
+            .with_disabled(disabled)
+            .with_current_page(current)
+    }
+
+    pub fn button_semantics(&self, id: NodeId, bounds: Rect) -> Option<SemanticsNode> {
+        self.is_visible_target(id)
+            .then(|| self.visible_button_semantics(id, bounds))
+    }
+
     pub fn semantics_nodes(
         &self,
         nav_label: impl Into<Cow<'static, str>>,
         nav_bounds: Rect,
         node_bounds: impl Fn(NodeId) -> Rect,
     ) -> Vec<SemanticsNode> {
-        let items = self.model.items();
-        let mut child_ids = Vec::with_capacity(items.len() + 2);
-        child_ids.push(self.prev_id);
-        for item in &items {
-            if let PaginationItem::Page(p) = *item {
-                child_ids.push(self.page_node_id(p));
-            }
-        }
-        child_ids.push(self.next_id);
-
-        let mut nodes = Vec::with_capacity(child_ids.len() + 1);
-        nodes.push(
-            SemanticsNode::new(self.nav_id, Role::Navigation, nav_label)
-                .with_bounds(nav_bounds)
-                .with_children(child_ids),
+        let nav = self.navigation_semantics(nav_label, nav_bounds);
+        let mut nodes = Vec::with_capacity(nav.children.len() + 1);
+        nodes.extend(
+            nav.children
+                .iter()
+                .map(|&id| self.visible_button_semantics(id, node_bounds(id))),
         );
-        nodes.push(
-            SemanticsNode::new(self.prev_id, Role::Button, "Previous Page")
-                .with_bounds(node_bounds(self.prev_id))
-                .with_disabled(!self.model.can_prev()),
-        );
-        for item in items {
-            if let PaginationItem::Page(p) = item {
-                let id = self.page_node_id(p);
-                let mut node = SemanticsNode::new(id, Role::Button, format!("Page {p}"))
-                    .with_bounds(node_bounds(id));
-                if p == self.model.current_page() {
-                    node = node.with_pressed(uicraft_behaviors::CheckedState::Checked);
-                }
-                nodes.push(node);
-            }
-        }
-        nodes.push(
-            SemanticsNode::new(self.next_id, Role::Button, "Next Page")
-                .with_bounds(node_bounds(self.next_id))
-                .with_disabled(!self.model.can_next()),
-        );
+        nodes.insert(0, nav);
         nodes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uicraft_behaviors::Modifiers;
+
+    #[test]
+    fn pagination_ignores_hidden_buttons_and_recovers_invalid_focus() {
+        let [nav, prev, next] = [NodeId(1), NodeId(2), NodeId(3)];
+        let mut pagination = Pagination::new(nav, prev, next, 20, 12, 6).with_options(0, 1);
+        let [first, hidden, current, last] =
+            [1, 5, 6, 12].map(|page| pagination.page_node_id(page));
+        assert_eq!(
+            pagination.tab_order().collect::<Vec<_>>(),
+            [prev, first, current, last, next]
+        );
+        let semantic = |target, action| InputEvent::SemanticAction { target, action };
+        let down = |target| InputEvent::PointerDown {
+            position: Default::default(),
+            button: PointerButton::Primary,
+            target: Some(target),
+        };
+        let up = |target| InputEvent::PointerUp {
+            position: Default::default(),
+            button: PointerButton::Primary,
+            target: Some(target),
+        };
+        for id in [nav, hidden] {
+            assert!(pagination.handle_event(&down(id)).is_empty());
+            assert!(pagination.handle_event(&up(id)).is_empty());
+            assert!(
+                pagination
+                    .handle_event(&semantic(id, SemanticAction::Focus))
+                    .is_empty()
+            );
+            assert!(
+                pagination
+                    .handle_event(&semantic(id, SemanticAction::Click))
+                    .is_empty()
+            );
+        }
+        assert_eq!(pagination.current_page(), 6);
+        assert!(
+            pagination
+                .button_semantics(hidden, Rect::default())
+                .is_none()
+        );
+        let node = pagination
+            .button_semantics(current, Rect::default())
+            .unwrap();
+        assert!(node.current_page && node.selected.is_none() && node.pressed.is_none());
+
+        pagination.handle_event(&down(next));
+        assert!(
+            pagination
+                .handle_event(&up(first))
+                .iter()
+                .all(|e| !matches!(e, Effect::Activated(_)))
+        );
+        assert_eq!(pagination.focused(), Some(next));
+        let key = |key| InputEvent::KeyDown {
+            key,
+            repeat: false,
+            modifiers: Modifiers::default(),
+        };
+        pagination.handle_event(&key(Key::Space));
+        pagination.handle_event(&InputEvent::KeyUp { key: Key::Space });
+        assert_eq!(pagination.current_page(), 7);
+        assert_eq!(pagination.focused(), Some(next));
+        let page_seven = pagination.page_node_id(7);
+        pagination.handle_event(&semantic(page_seven, SemanticAction::Focus));
+        assert!(
+            pagination
+                .handle_event(&semantic(last, SemanticAction::Click))
+                .contains(&Effect::SetFocus(last))
+        );
+        assert_eq!(pagination.focused(), Some(last));
+        assert!(!pagination.can_next());
+        assert!(
+            pagination
+                .handle_event(&semantic(next, SemanticAction::Focus))
+                .is_empty()
+        );
+        assert!(pagination.set_total_pages(0).contains(&Effect::ClearFocus));
+        assert!(pagination.focused().is_none());
+        assert!(pagination.tab_order().next().is_none());
     }
 }

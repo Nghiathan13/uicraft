@@ -1,14 +1,12 @@
-//! Primitive `Timeline` (Danh sách sự kiện / bước triển khai theo trục thời gian — chuẩn UI SDK):
-//! - Hỗ trợ trạng thái từng mốc (`Completed`, `Active`, `Pending`, `Error`), điều hướng bàn phím
-//!   tùy chọn bằng `RovingFocus` (`Vertical`), và Auto-Semantics WAI-ARIA 1.2.
+//! An ordered list of events with optional, host-routed milestone actions.
 //!
 //! Spec: Vercel UI SDK `Timeline`
 
 use std::borrow::Cow;
 
 use uicraft_behaviors::{
-    Effect, FocusItem, InputEvent, Key, NodeId, Orientation, PointerButton, Rect, Role,
-    RovingFocus, RovingFocusOptions, SemanticAction, SemanticsNode,
+    Effect, FocusItem, InputEvent, Key, NodeId, Orientation, PointerButton, PressBehavior, Rect,
+    Role, RovingFocus, RovingFocusOptions, SemanticAction, SemanticsNode,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,6 +15,17 @@ pub enum TimelineStatus {
     Active,
     Pending,
     Error,
+}
+
+impl TimelineStatus {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Completed => "Completed",
+            Self::Active => "In progress",
+            Self::Pending => "Pending",
+            Self::Error => "Failed",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,12 +50,23 @@ impl TimelineItem {
         self.timestamp = Some(ts.into());
         self
     }
+
+    /// A single, independently presented event. A Timeline promotes it to a list item.
+    pub fn semantics_node(&self, bounds: Rect) -> SemanticsNode {
+        let status = self.status.label();
+        let text = match &self.timestamp {
+            Some(timestamp) => format!("{}, {status}, {timestamp}", self.title),
+            None => format!("{}, {status}", self.title),
+        };
+        SemanticsNode::new(self.id, Role::Label, text).with_bounds(bounds)
+    }
 }
 
 pub struct Timeline {
     root_id: NodeId,
     items: Vec<TimelineItem>,
     roving: RovingFocus,
+    press: PressBehavior,
 }
 
 impl Timeline {
@@ -64,6 +84,7 @@ impl Timeline {
             root_id,
             items,
             roving,
+            press: PressBehavior::new(),
         }
     }
 
@@ -97,19 +118,37 @@ impl Timeline {
         let _ = self.roving.set_focused(prev);
     }
 
+    /// Route events here when the host supplies an action for milestones.
     pub fn handle_event(&mut self, event: &InputEvent) -> Vec<Effect> {
         match event {
             InputEvent::PointerDown {
                 button: PointerButton::Primary,
                 target: Some(id),
                 ..
-            } if self.items.iter().any(|it| it.id == *id) => {
+            } if self.items.iter().any(|item| item.id == *id) => {
                 let mut eff = self.roving.set_focused(Some(*id));
-                eff.push(Effect::Activated(*id));
+                self.press
+                    .pointer_down_into(PointerButton::Primary, Some(*id), &mut eff);
                 eff
             }
-            InputEvent::KeyDown { key, .. } => {
+            InputEvent::PointerDown {
+                button: PointerButton::Primary,
+                ..
+            } => self.press.pointer_down(PointerButton::Primary, None),
+            InputEvent::PointerUp { button, target, .. } => self.press.pointer_up(*button, *target),
+            InputEvent::KeyDown {
+                key,
+                repeat,
+                modifiers,
+                ..
+            } => {
+                if modifiers.alt || modifiers.ctrl || modifiers.meta || modifiers.shift {
+                    return Vec::new();
+                }
                 if matches!(key, Key::Enter | Key::Space) {
+                    if *repeat {
+                        return Vec::new();
+                    }
                     return self
                         .roving
                         .focused()
@@ -120,12 +159,16 @@ impl Timeline {
             }
             InputEvent::SemanticAction {
                 target,
-                action: SemanticAction::Focus | SemanticAction::Click,
+                action: action @ (SemanticAction::Focus | SemanticAction::Click),
             } if self.items.iter().any(|it| it.id == *target) => {
-                let mut eff = self.roving.set_focused(Some(*target));
-                eff.push(Effect::Activated(*target));
+                let mut eff = self.press.cancel();
+                eff.extend(self.roving.set_focused(Some(*target)));
+                if matches!(action, SemanticAction::Click) {
+                    eff.push(Effect::Activated(*target));
+                }
                 eff
             }
+            InputEvent::WindowFocused(false) => self.press.cancel(),
             _ => Vec::new(),
         }
     }
@@ -139,26 +182,18 @@ impl Timeline {
         let total = self.items.len();
         let mut out = Vec::with_capacity(total + 1);
         out.push(
-            SemanticsNode::new(self.root_id, Role::Region, label)
+            SemanticsNode::new(self.root_id, Role::List, label)
                 .with_bounds(root_bounds)
                 .with_children(self.items.iter().map(|it| it.id)),
         );
         for (idx, item) in self.items.iter().enumerate() {
-            let status_tag = match item.status {
-                TimelineStatus::Completed => "completed",
-                TimelineStatus::Active => "active",
-                TimelineStatus::Pending => "pending",
-                TimelineStatus::Error => "error",
-            };
-            let text = match &item.timestamp {
-                Some(ts) => format!("{} ({status_tag}, {ts})", item.title),
-                None => format!("{} ({status_tag})", item.title),
-            };
             out.push(
-                SemanticsNode::new(item.id, Role::Label, text)
-                    .with_bounds(item_bounds(item.id))
-                    .with_pos_in_set(idx + 1)
-                    .with_set_size(total),
+                SemanticsNode {
+                    role: Role::ListItem,
+                    ..item.semantics_node(item_bounds(item.id))
+                }
+                .with_pos_in_set(idx + 1)
+                .with_set_size(total),
             );
         }
         out

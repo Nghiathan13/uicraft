@@ -1,6 +1,6 @@
 # Specifications & Authoritative References Ledger (100% Traceability)
 
-Tài liệu này khóa minh bạch **100% nguồn chuẩn tham chiếu** cho toàn bộ **35 Behaviors** (`uicraft-behaviors`) và **58 Primitives** (`uicraft-primitives`, 53 module files) của **UICraft** — đặc biệt là các thành phần **nằm ngoài 29 mẫu WAI-ARIA APG**.
+Tài liệu này khóa minh bạch **100% nguồn chuẩn tham chiếu** cho toàn bộ **36 Behaviors** (`uicraft-behaviors`) và **58 Primitives** (`uicraft-primitives`, 53 module files) của **UICraft** — đặc biệt là các thành phần **nằm ngoài 29 mẫu WAI-ARIA APG**.
 
 > Mọi file trong `crates/uicraft-behaviors/src/` và `crates/uicraft-primitives/src/` bắt buộc khai báo dòng `//! Spec: <Primary Spec>` ở đầu file và được kiểm soát tự động trong CI bởi [scripts/check_budget.py](../scripts/check_budget.py) + [size-budget.json](../size-budget.json).
 
@@ -26,7 +26,7 @@ Tài liệu này khóa minh bạch **100% nguồn chuẩn tham chiếu** cho to�
 
 ---
 
-## 2. Sổ cái 35 Behaviors (`crates/uicraft-behaviors/src/`)
+## 2. Sổ cái 36 Behaviors (`crates/uicraft-behaviors/src/`)
 
 | Module | Primary Spec | Bất biến cốt lõi | Trạng thái | Contract Tests |
 | :--- | :--- | :--- | :---: | :--- |
@@ -62,6 +62,7 @@ Tài liệu này khóa minh bạch **100% nguồn chuẩn tham chiếu** cho to�
 | `storage` | Web Storage / Desktop Persistent UI State | Key-value `Bool`/`Int`/`Float`/`Text`, escape newline/backslash 0 deps | ✅ | `storage::tests`, `phase_c_foundation.rs` |
 | `tap_gesture` | OS Native Multi-Click & Long-Press Gesture | Single/Double/Triple-click theo bán kính & cửa sổ thời gian, Long-Press | ✅ | `tap_gesture::tests`, `phase83_text_editing_e2e.rs` |
 | `text_editing` | Unicode UAX #29 (Grapheme) + Cocoa/Windows Text | Không bao giờ cắt giữa UTF-8 / NFD / ZWJ Emoji / Flag, `preferred_column`, `ensure_caret_visible` | ✅ | `text_editing::tests`, `properties.rs`, `phase83_text_editing_e2e.rs` |
+| `text_selection` | W3C Selection API (`Range` anchor/focus) + VS Code multi-part copy | Chiếu vùng chọn qua nhiều part theo thứ tự đọc, kẹp `clamp_char_boundary`, copy kèm separator giữa part | ✅ | `text_selection::tests` |
 | `tree` | WAI-ARIA APG Tree View + Tri-State Cascade | `TreeCollection` phẳng hóa theo `expanded`, `TreeChecked` lan truyền cha↔con | ✅ | `tree::tests`, `collections_scroll.rs` |
 | `typeahead` | WAI-ARIA APG Listbox/Menu Typeahead | Bộ đệm gõ nhanh 500ms, gõ lặp cùng ký tự xoay vòng mục khớp | ✅ | `typeahead::tests`, `focus_navigation.rs` |
 | `virtual_list` | WAI-ARIA 1.2 (Feed/List Virtualization) + Fenwick Tree | `VariableHeightVirtualizer` $O(\log N)$ `set_height`, `offset_of`, `index_at_offset`, `visible_range`, 0 deps | ✅ | `virtual_list::tests` |
@@ -74,7 +75,7 @@ Tài liệu này khóa minh bạch **100% nguồn chuẩn tham chiếu** cho to�
 
 | Primitive | File | Primary Spec | Trạng thái | Ghi chú nâng cấp (Phases 3–4) |
 | :--- | :--- | :--- | :---: | :--- |
-| `TextInput` & `TextArea` | `text_input.rs` | Unicode UAX #29 + OS Native IME + WCAG 2.2 | ✅ | Double/triple-click, drag-select, IME cursor area |
+| `TextInput` & `TextArea` | `text_input.rs` | Unicode UAX #29 + OS Native IME + HTML `maxlength`/`required` + WCAG 2.2 | ✅ | Double/triple-click, drag-select, IME cursor area, `maxlength`/`minlength` (`LengthUnit`: grapheme/code point/UTF-16, luôn cắt tại biên grapheme), `ValueMissing`/`aria-required`, công bố lỗi sau `validate()`, `AutoSize` (`field-sizing: content` 2→N dòng), counter `n/max` + `aria-errormessage` (WCAG 4.1.3), `AutofillPurpose` (WCAG 1.3.5), resize handle (WCAG 2.5.7/2.5.8) |
 | `PasswordInput` | `password_input.rs` | React Aria / Zag.js PasswordInput + `uicraft-agent` | ✅ | Tự gắn `.with_secret()`, toggle reveal |
 | `Editable` | `editable.rs` | Ark UI / Zag.js Editable | ✅ | Chế độ đọc/sửa tại chỗ, `Enter` commit, `Escape` revert |
 | `CodeEditor` | `code_editor.rs` | VS Code / Zed / Xi-Editor Rope Editor | ✅ | B-Tree `Rope`, Multi-Cursor, $O(\log N)$ Undo/Redo, Virtual Viewport, `SyntaxHighlighter` |

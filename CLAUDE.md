@@ -6,6 +6,6 @@ Read [`.agents/skills/uicraft/SKILL.md`](.agents/skills/uicraft/SKILL.md) for th
 ## Non-Negotiable Rules
 1. `uicraft-behaviors` and `uicraft-cli` MUST keep **0 runtime dependencies**.
 2. `uicraft-primitives` MUST depend ONLY on `uicraft-behaviors`.
-3. Never hardcode colors/themes in core crates; styled recipes belong exclusively in `registry/`.
+3. Keep core crates unstyled. Put built-in styled recipes in `crates/uicraft-components`.
 4. Never leak `winit` types into the public API of `uicraft-runtime` or `uicraft`.
 5. Run `cargo fmt --all -- --check`, `RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` before finishing.

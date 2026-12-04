@@ -98,6 +98,9 @@ pub struct AgentComponent {
     pub live: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub level: Option<usize>,
+    /// Mục đích autofill (`autocomplete`), vd `"email"` — WCAG 1.3.5.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub autofill: Option<String>,
     #[serde(skip_serializing_if = "is_false", default)]
     pub modal: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -246,6 +249,8 @@ fn role_name(role: Role) -> &'static str {
         Role::MenuBar => "menubar",
         Role::Menu => "menu",
         Role::MenuItem => "menuitem",
+        Role::MenuItemCheckBox => "menuitemcheckbox",
+        Role::MenuItemRadio => "menuitemradio",
         Role::Tree => "tree",
         Role::TreeItem => "treeitem",
         Role::Grid => "grid",
@@ -270,6 +275,13 @@ fn role_name(role: Role) -> &'static str {
         Role::Alert => "alert",
         Role::Status => "status",
         Role::Label => "label",
+        Role::Image => "img",
+        Role::Separator => "separator",
+        Role::List => "list",
+        Role::ListItem => "listitem",
+        Role::DescriptionList => "descriptionlist",
+        Role::Term => "term",
+        Role::Definition => "definition",
     }
 }
 
@@ -296,6 +308,8 @@ pub fn parse_role_name(name: &str) -> Option<Role> {
         "menubar" => Some(Role::MenuBar),
         "menu" => Some(Role::Menu),
         "menuitem" => Some(Role::MenuItem),
+        "menuitemcheckbox" => Some(Role::MenuItemCheckBox),
+        "menuitemradio" => Some(Role::MenuItemRadio),
         "tree" => Some(Role::Tree),
         "treeitem" => Some(Role::TreeItem),
         "grid" => Some(Role::Grid),
@@ -320,15 +334,35 @@ pub fn parse_role_name(name: &str) -> Option<Role> {
         "alert" => Some(Role::Alert),
         "status" => Some(Role::Status),
         "label" => Some(Role::Label),
+        "img" | "image" => Some(Role::Image),
+        "separator" => Some(Role::Separator),
+        "list" => Some(Role::List),
+        "listitem" => Some(Role::ListItem),
+        "descriptionlist" => Some(Role::DescriptionList),
+        "term" => Some(Role::Term),
+        "definition" => Some(Role::Definition),
         _ => None,
     }
 }
 
 fn supported_actions(node: &SemanticsNode) -> Vec<String> {
     if node.disabled {
-        return Vec::new();
+        return if node.focusable_when_disabled {
+            vec!["focus".into()]
+        } else {
+            Vec::new()
+        };
     }
     match node.role {
+        Role::ColumnHeader | Role::RowHeader => {
+            if node.focusable && node.children.is_empty() {
+                vec!["click".into(), "focus".into()]
+            } else if node.focusable {
+                vec!["focus".into()]
+            } else {
+                Vec::new()
+            }
+        }
         Role::Button
         | Role::Link
         | Role::CheckBox
@@ -337,10 +371,10 @@ fn supported_actions(node: &SemanticsNode) -> Vec<String> {
         | Role::Tab
         | Role::ListboxOption
         | Role::MenuItem
+        | Role::MenuItemCheckBox
+        | Role::MenuItemRadio
         | Role::TreeItem
         | Role::GridCell
-        | Role::ColumnHeader
-        | Role::RowHeader
         | Role::ComboBox => {
             vec!["click".into(), "focus".into()]
         }
@@ -357,12 +391,16 @@ fn supported_actions(node: &SemanticsNode) -> Vec<String> {
                 vec!["set_text".into(), "focus".into()]
             }
         }
+        _ if node.focusable => vec!["focus".into()],
         _ => Vec::new(),
     }
 }
 
-fn action_supported_by_role(role: Role, action: &AgentAction) -> bool {
-    match role {
+fn action_supported_by_role(node: &SemanticsNode, action: &AgentAction) -> bool {
+    match node.role {
+        Role::ColumnHeader | Role::RowHeader => {
+            node.focusable && node.children.is_empty() && matches!(action, AgentAction::Click)
+        }
         Role::Button
         | Role::Link
         | Role::CheckBox
@@ -371,10 +409,10 @@ fn action_supported_by_role(role: Role, action: &AgentAction) -> bool {
         | Role::Tab
         | Role::ListboxOption
         | Role::MenuItem
+        | Role::MenuItemCheckBox
+        | Role::MenuItemRadio
         | Role::TreeItem
         | Role::GridCell
-        | Role::ColumnHeader
-        | Role::RowHeader
         | Role::ComboBox => {
             matches!(action, AgentAction::Click | AgentAction::Focus)
         }
@@ -412,24 +450,26 @@ fn collect_off_limits(tree: &SemanticsTree) -> HashSet<NodeId> {
     blocked
 }
 
-fn is_agent_visible_role(role: Role) -> bool {
-    !matches!(
-        role,
-        Role::Window
-            | Role::Group
-            | Role::Region
-            | Role::Navigation
-            | Role::Toolbar
-            | Role::RadioGroup
-            | Role::TabList
-            | Role::TabPanel
-            | Role::Listbox
-            | Role::MenuBar
-            | Role::Menu
-            | Role::Tree
-            | Role::Grid
-            | Role::GridRow
-    )
+fn is_agent_visible(node: &SemanticsNode) -> bool {
+    node.focusable
+        || !matches!(
+            node.role,
+            Role::Window
+                | Role::Group
+                | Role::Region
+                | Role::Navigation
+                | Role::Toolbar
+                | Role::RadioGroup
+                | Role::TabList
+                | Role::TabPanel
+                | Role::Listbox
+                | Role::List
+                | Role::MenuBar
+                | Role::Menu
+                | Role::Tree
+                | Role::Grid
+                | Role::GridRow
+        )
 }
 
 fn format_checked_state(c: CheckedState) -> String {
@@ -509,6 +549,7 @@ fn to_agent_component(node: &SemanticsNode, focused: Option<NodeId>) -> AgentCom
         invalid,
         live,
         level: node.level,
+        autofill: node.autofill.map(|purpose| purpose.as_str().to_owned()),
         modal: node.modal,
         confirm: node.agent.confirm.clone(),
         actions: supported_actions(node),
@@ -548,7 +589,7 @@ pub fn snapshot_tree(tree: &SemanticsTree) -> AgentSnapshot {
 
     for id in ordered_ids {
         if let Some(node) = tree.find(id)
-            && is_agent_visible_role(node.role)
+            && is_agent_visible(node)
         {
             components.push(to_agent_component(node, tree.focused));
         }
@@ -580,7 +621,7 @@ pub fn query<T: AgentTarget>(
     let results = tree
         .nodes
         .iter()
-        .filter(|n| !blocked.contains(&n.id) && is_agent_visible_role(n.role))
+        .filter(|n| !blocked.contains(&n.id) && is_agent_visible(n))
         .filter(|n| filter.role.is_none_or(|r| n.role == r))
         .filter(|n| !filter.only_enabled || !n.disabled)
         .filter(|n| {
@@ -610,11 +651,13 @@ pub fn act<T: AgentTarget>(target: &mut T, step: ActStep) -> Result<ActOutcome, 
         .find(node_id)
         .ok_or_else(|| AgentError::NotFound(step.ref_id.clone()))?;
 
-    if node.disabled {
+    if node.disabled && !(node.focusable_when_disabled && matches!(step.action, AgentAction::Focus))
+    {
         return Err(AgentError::Disabled(step.ref_id));
     }
 
-    if !action_supported_by_role(node.role, &step.action)
+    let explicit_focus = node.focusable && matches!(step.action, AgentAction::Focus);
+    if (!explicit_focus && !action_supported_by_role(node, &step.action))
         || (node.read_only && matches!(step.action, AgentAction::SetText { .. }))
     {
         return Err(AgentError::UnsupportedAction {
@@ -707,6 +750,71 @@ mod tests {
             tree,
             log: Vec::new(),
         }
+    }
+
+    #[test]
+    fn disabled_focusable_control_allows_focus_only() {
+        let mut target = sample_target();
+        let node = target
+            .tree
+            .nodes
+            .iter_mut()
+            .find(|node| node.id == NodeId(5))
+            .unwrap();
+        node.focusable_when_disabled = true;
+        let snapshot = snapshot(&target).unwrap();
+        let component = snapshot
+            .components
+            .iter()
+            .find(|node| node.ref_id == "n5")
+            .unwrap();
+        assert_eq!(component.actions, ["focus"]);
+        let step = |action| ActStep {
+            ref_id: "n5".into(),
+            action,
+            confirmed: false,
+        };
+        assert!(matches!(
+            act(&mut target, step(AgentAction::Click)),
+            Err(AgentError::Disabled(_))
+        ));
+        assert!(matches!(
+            act(&mut target, step(AgentAction::Focus)),
+            Ok(ActOutcome::Applied { .. })
+        ));
+        assert_eq!(target.log, [(NodeId(5), SemanticAction::Focus)]);
+    }
+
+    #[test]
+    fn explicitly_focusable_tab_panel_allows_focus_only() {
+        let mut target = sample_target();
+        let panel = NodeId(6);
+        target.tree.nodes[0].children.push(panel);
+        target
+            .tree
+            .push(SemanticsNode::new(panel, Role::TabPanel, "Highlights").with_focusable(true));
+        assert!(uicraft_behaviors::audit_semantics_tree(&target.tree).is_empty());
+        let snapshot = snapshot(&target).unwrap();
+        let component = snapshot
+            .components
+            .iter()
+            .find(|node| node.ref_id == "n6")
+            .unwrap();
+        assert_eq!(component.actions, ["focus"]);
+        let step = |action| ActStep {
+            ref_id: "n6".into(),
+            action,
+            confirmed: false,
+        };
+        assert!(matches!(
+            act(&mut target, step(AgentAction::Click)),
+            Err(AgentError::UnsupportedAction { .. })
+        ));
+        assert!(matches!(
+            act(&mut target, step(AgentAction::Focus)),
+            Ok(ActOutcome::Applied { .. })
+        ));
+        assert_eq!(target.log, [(panel, SemanticAction::Focus)]);
     }
 
     #[test]
@@ -835,5 +943,23 @@ mod tests {
         } else {
             panic!("Phải trả ActOutcome::Applied");
         }
+    }
+
+    #[test]
+    fn snapshot_exposes_autofill_purpose_and_omits_it_when_absent() {
+        let node = SemanticsNode::new(NodeId(7), Role::TextInput, "Email")
+            .with_autofill(uicraft_behaviors::AutofillPurpose::Email);
+        let component = to_agent_component(&node, None);
+        assert_eq!(component.autofill.as_deref(), Some("email"));
+        let json = serde_json::to_string(&component).unwrap();
+        assert!(json.contains("\"autofill\":\"email\""), "{json}");
+
+        let plain = to_agent_component(
+            &SemanticsNode::new(NodeId(8), Role::TextInput, "Name"),
+            None,
+        );
+        assert_eq!(plain.autofill, None);
+        let json = serde_json::to_string(&plain).unwrap();
+        assert!(!json.contains("autofill"), "{json}");
     }
 }

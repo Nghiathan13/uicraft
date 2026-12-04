@@ -4,11 +4,12 @@
 
 ## Core Crates
 - `crates/uicraft`: Umbrella facade crate (`use uicraft::prelude::*;`) with feature flags `primitives`, `runtime`, `agent`, `gpu`, `software`, `clipboard`, and opt-in `svg-full`, `native-dialogs`, `tray`.
-- `crates/uicraft-behaviors`: 35 zero-dependency Sans-I/O interaction behaviors, B-Tree `Rope`, `VariableHeightVirtualizer` (Fenwick), UAX #29 grapheme utilities, `TapGesture`, `Tween`/`Spring` animation, and WAI-ARIA 1.2 `SemanticsTree` + `audit_semantics_tree()`.
+- `crates/uicraft-behaviors`: 36 zero-dependency Sans-I/O interaction behaviors, B-Tree `Rope`, `VariableHeightVirtualizer` (Fenwick), UAX #29 grapheme utilities, `TapGesture`, `Tween`/`Spring` animation, and WAI-ARIA 1.2 `SemanticsTree` + `audit_semantics_tree()`.
 - `crates/uicraft-primitives`: 58 unstyled headless primitives (29/29 WAI-ARIA APG + Reka/Ark/React Aria + `CodeEditor` + `VirtualList`) with 100% auto-semantics. Depends only on `uicraft-behaviors`.
 - `crates/uicraft-runtime`: Dual `wgpu 30` GPU + `tiny-skia` CPU desktop engine with 100.00% exact pixel damage, `BackdropBlur`, CSS Grid helpers, 2D `VectorPath`, 0-dep `SvgIcon` + opt-in `svg-full` (`usvg`/`resvg`), Custom WGSL shaders, Multi-Window + headless `TestHarness`, opt-in Native Dialogs & System Tray, 0-dep PNG encoder, Rich Text & Subpixel LCD AA, `ImageAtlas`, `UnstyledTree`, live JSON/TOML `StyleHotReloader`, and WCAG 2.2 contrast audit.
 - `crates/uicraft-agent`: AI agent semantic bridge (`snapshot`, `observe`, `query`, `act`, `take_screenshot`), Guardrails (`secret`, `off_limits`, `confirm`), MCP JSON-RPC 2.0 `stdio` & 0-dep Streamable HTTP (`McpHttpServer`), and CLI dispatcher (3/3 runtime deps).
-- `crates/uicraft-cli`: Zero-dependency CLI (`uicraft new`, `uicraft add`, `uicraft list`, `uicraft theme`, `uicraft doctor`) embedding 65 standardized neutral desktop component recipes (covering 100% of 58 primitives + desktop visuals) and 3 WCAG AAA TOML themes from `registry/`.
+- `crates/uicraft-components` is the workspace crate for 75 styled recipes, shared Geist tokens, and two WCAG AA/AAA TOML themes (`geist-dark`, `geist-light`). Studio renders its Rust modules directly.
+- `crates/uicraft-cli` embeds the recipe and theme files from `uicraft-components` and exposes `uicraft new`, `uicraft add`, `uicraft list`, `uicraft theme`, and `uicraft doctor` with zero runtime dependencies.
 
 ## Agent & Engineering Docs
 - `.agents/skills/uicraft/SKILL.md` (`docs/SKILL.md`): Compact coding-agent router skill (< 1,000 tokens).
@@ -21,7 +22,8 @@
 - `ROADMAP.md`: Wave 1–8 engineering roadmap and completion records.
 - `CHANGELOG.md`: Milestone & version history.
 - `docs/conformance-matrix.md`: WAI-ARIA APG / WAI-ARIA 1.2 / WCAG 2.2 conformance matrix.
-- `docs/specs-and-references.md`: 100% Spec Traceability Ledger for all 35 behaviors and 58 primitives (CI-enforced `//! Spec:` headers).
+- `docs/specs-and-references.md`: 100% Spec Traceability Ledger for all 36 behaviors and 58 primitives (CI-enforced `//! Spec:` headers).
+- `docs/specs-textarea.md`: `textarea` standard reference (WHATWG HTML §4.10.11, ARIA 1.2 `textbox` + HTML-AAM, WCAG 2.2 SCs, `field-sizing`/`resize`) and the UICraft gap table.
 - `docs/benchmarks-part1-after-fix.md`: Post-Optimization Verification Report (Phases G1–G4) — exact Before-vs-After speedups (`4.85×` cold code scroll, `5.24×` 2k GPU full redraw, `-58 to -74 MB` GPU Peak RSS, `2.35×–4.05×` retained partial update) and updated 6-way leaderboard.
 - `docs/benchmarks-part1-summary.md`: Part 1 Master Capstone Summary — 6-way performance leaderboard (`UICraft` vs `GPUI`, `egui`, `iced`, `Slint`, `Qt 6`), 25-criteria diversity matrix (including `Tauri 2 / Electron`), and consolidated P0/P1/P2 Gap Ledger.
 - `docs/benchmarks-vs-gpui.md`: Phase 1.1 deep head-to-head benchmark (`UICraft` CPU/GPU vs `gpui-ce 0.3.0` Retained/Canvas/AccessKit + CountingAllocator + 20-criteria matrix + honest Gap Ledger).
@@ -39,4 +41,4 @@
 - `crates/uicraft/examples/counter.rs`: Interactive `Button` + `Style::when` + Auto-Semantics.
 - `crates/uicraft/examples/form.rs`: `TextInput` + `Switch` + `Button` + `FocusVisible` + IME.
 - `crates/uicraft/examples/code_editor.rs`: `CodeEditor` (Rope) + `RustSyntaxHighlighter` + virtual line painting.
-- `examples/studio`: Unified flagship studio showcasing all 52 primitives, 3 live JSON/TOML themes, Rich Text / 100k-line Editor lab, and Live Inspector.
+- `examples/studio`: Registry Gallery — 75 component screens (search, preview canvas, 6 state chips, Recipe|Usage|Theme panel), and the 2 registry themes (`geist-dark` / `geist-light`) with a `System` / `Light` / `Dark` Lucide toggle.

@@ -64,8 +64,10 @@ pub struct ContainerDescriptor {
 #[derive(Debug, Clone)]
 pub struct CrossContainerDnd {
     threshold_px: f64,
+    capture_on_drag: bool,
     pending_pointer: Option<(NodeId, ContainerId, usize, Point)>,
     active: Option<ActiveCrossDrag>,
+    pointer_over_target: bool,
 }
 
 impl Default for CrossContainerDnd {
@@ -78,13 +80,21 @@ impl CrossContainerDnd {
     pub const fn new() -> Self {
         Self {
             threshold_px: 4.0,
+            capture_on_drag: false,
             pending_pointer: None,
             active: None,
+            pointer_over_target: false,
         }
     }
 
     pub fn with_threshold(mut self, threshold_px: f64) -> Self {
         self.threshold_px = threshold_px.max(0.0);
+        self
+    }
+
+    /// Wait for the drag threshold before capturing the pointer, allowing ordinary clicks.
+    pub const fn with_capture_on_drag(mut self) -> Self {
+        self.capture_on_drag = true;
         self
     }
 
@@ -94,6 +104,25 @@ impl CrossContainerDnd {
 
     pub const fn is_dragging(&self) -> bool {
         self.active.is_some()
+    }
+
+    pub fn pointer_source(&self) -> Option<NodeId> {
+        self.pending_pointer_item().or_else(|| {
+            self.active
+                .filter(|drag| !drag.via_keyboard)
+                .map(|drag| drag.item)
+        })
+    }
+
+    pub fn pending_pointer_item(&self) -> Option<NodeId> {
+        self.pending_pointer.map(|(item, _, _, _)| item)
+    }
+
+    /// The target currently indicated by the keyboard or the physical pointer.
+    pub fn drop_target(&self) -> Option<DropTarget> {
+        self.active
+            .filter(|drag| drag.via_keyboard || self.pointer_over_target)
+            .map(|drag| drag.target)
     }
 
     /// Bắt đầu nhấn chuột lên 1 phần tử có thể kéo.
@@ -109,7 +138,11 @@ impl CrossContainerDnd {
             return Vec::new();
         }
         self.pending_pointer = Some((item, source_container, source_index, position));
-        vec![Effect::CapturePointer(item)]
+        if self.capture_on_drag {
+            Vec::new()
+        } else {
+            vec![Effect::CapturePointer(item)]
+        }
     }
 
     /// Di chuyển chuột trong lúc kéo. `hovered_target` do tầng layout/hit-test cung cấp.
@@ -123,12 +156,12 @@ impl CrossContainerDnd {
             let dy = position.y - start_pt.y;
             if (dx * dx + dy * dy).sqrt() >= self.threshold_px {
                 self.pending_pointer = None;
-                let initial = hovered_target
-                    .filter(|t| is_valid_drop(item, *t))
-                    .unwrap_or(DropTarget {
-                        container: src_c,
-                        position: DropPosition::AtIndex(src_idx),
-                    });
+                let initial = hovered_target.filter(|t| is_valid_drop(item, *t));
+                self.pointer_over_target = initial.is_some();
+                let initial = initial.unwrap_or(DropTarget {
+                    container: src_c,
+                    position: DropPosition::AtIndex(src_idx),
+                });
                 self.active = Some(ActiveCrossDrag {
                     item,
                     source_container: src_c,
@@ -136,19 +169,25 @@ impl CrossContainerDnd {
                     target: initial,
                     via_keyboard: false,
                 });
-                return vec![Effect::RequestRedraw];
+                let mut effects = vec![Effect::RequestRedraw];
+                if self.capture_on_drag {
+                    effects.push(Effect::CapturePointer(item));
+                }
+                return effects;
             }
             return Vec::new();
         }
 
-        if let Some(drag) = self.active.as_mut()
-            && !drag.via_keyboard
-            && let Some(next_target) = hovered_target
-            && is_valid_drop(drag.item, next_target)
-            && drag.target != next_target
-        {
-            drag.target = next_target;
-            return vec![Effect::RequestRedraw];
+        let previous = self.drop_target();
+        if let Some(drag) = self.active.as_mut().filter(|drag| !drag.via_keyboard) {
+            let next = hovered_target.filter(|&target| is_valid_drop(drag.item, target));
+            self.pointer_over_target = next.is_some();
+            if let Some(target) = next {
+                drag.target = target;
+            }
+            if previous != next {
+                return vec![Effect::RequestRedraw];
+            }
         }
 
         Vec::new()
@@ -161,7 +200,12 @@ impl CrossContainerDnd {
         }
 
         if let Some((item, _, _, _)) = self.pending_pointer.take() {
-            return (None, vec![Effect::ReleasePointer(item)]);
+            let effects = if self.capture_on_drag {
+                Vec::new()
+            } else {
+                vec![Effect::ReleasePointer(item)]
+            };
+            return (None, effects);
         }
 
         let Some(drag) = self.active.take() else {
@@ -182,10 +226,30 @@ impl CrossContainerDnd {
         (outcome, effects)
     }
 
+    /// Commit using the actual location at release. Releasing away from a valid target cancels.
+    pub fn pointer_up_at(
+        &mut self,
+        button: PointerButton,
+        target: Option<DropTarget>,
+    ) -> (Option<CrossDropOutcome>, Vec<Effect>) {
+        if button != PointerButton::Primary || self.active.is_some_and(|drag| drag.via_keyboard) {
+            return (None, Vec::new());
+        }
+        if let Some(drag) = &mut self.active {
+            let Some(target) = target.filter(|&target| is_valid_drop(drag.item, target)) else {
+                return (None, self.cancel());
+            };
+            drag.target = target;
+        }
+        self.pointer_up(button)
+    }
+
     /// Hủy phiên kéo (vd nhấn `Escape` hoặc cửa sổ mất tiêu điểm).
     pub fn cancel(&mut self) -> Vec<Effect> {
         let mut effects = Vec::new();
-        if let Some((item, _, _, _)) = self.pending_pointer.take() {
+        if let Some((item, _, _, _)) = self.pending_pointer.take()
+            && !self.capture_on_drag
+        {
             effects.push(Effect::ReleasePointer(item));
         }
         if let Some(drag) = self.active.take() {
@@ -393,6 +457,41 @@ pub fn apply_cross_container_transfer<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn delayed_capture_uses_release_location_and_cancels_outside() {
+        let mut dnd = CrossContainerDnd::new().with_capture_on_drag();
+        let card = NodeId(10);
+        let origin = ContainerId(1);
+        let destination = DropTarget {
+            container: ContainerId(2),
+            position: DropPosition::AtIndex(0),
+        };
+        let start = Point { x: 10.0, y: 10.0 };
+        let across = Point { x: 20.0, y: 10.0 };
+
+        assert!(
+            dnd.pointer_down(PointerButton::Primary, card, origin, 0, start)
+                .is_empty()
+        );
+        assert_eq!(dnd.pending_pointer_item(), Some(card));
+        assert!(dnd.pointer_move(start, Some(destination)).is_empty());
+        assert!(
+            dnd.pointer_move(across, Some(destination))
+                .contains(&Effect::CapturePointer(card))
+        );
+        assert_eq!(dnd.drop_target(), Some(destination));
+        assert_eq!(dnd.pointer_move(across, None), [Effect::RequestRedraw]);
+        assert_eq!(dnd.drop_target(), None);
+        let (outcome, effects) = dnd.pointer_up_at(PointerButton::Primary, None);
+        assert_eq!(outcome, None);
+        assert!(effects.contains(&Effect::ReleasePointer(card)));
+
+        dnd.pointer_down(PointerButton::Primary, card, origin, 0, start);
+        dnd.pointer_move(across, None);
+        let (outcome, _) = dnd.pointer_up_at(PointerButton::Primary, Some(destination));
+        assert_eq!(outcome.unwrap().to, destination);
+    }
 
     #[test]
     fn pointer_drag_moves_item_between_kanban_columns_and_blocks_self_drop() {

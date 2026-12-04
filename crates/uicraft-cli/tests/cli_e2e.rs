@@ -1,10 +1,11 @@
-//! E2E integration tests for `uicraft-cli` and the embedded Geist `registry/`.
+//! E2E integration tests for `uicraft-cli` and the embedded Geist registry.
 //!
 //! Verifies:
-//! 1. All 3 embedded TOML themes parse cleanly via `StyleSheet::from_toml` and pass WCAG AA/AAA contrast checks.
+//! 1. Both embedded TOML themes (`geist-dark`, `geist-light`) parse cleanly via `StyleSheet::from_toml`
+//!    and pass WCAG AA/AAA contrast checks.
 //! 2. `uicraft new`, `uicraft list`, `uicraft add` (single + `--all` + overwrite protection + `--force`),
 //!    `uicraft theme`, and `uicraft doctor` all work cleanly.
-//! 3. A real generated app with **ALL 10 component recipes installed** compiles and passes `cargo test`
+//! 3. A real generated app with **ALL 75 component recipes installed** compiles and passes `cargo test`
 //!    (including WAI-ARIA 1.2 `audit_semantics_tree`!).
 
 use std::fs;
@@ -35,7 +36,7 @@ fn unique_temp_dir(prefix: &str) -> PathBuf {
 
 #[test]
 fn all_registry_themes_parse_and_meet_wcag_contrast() {
-    assert_eq!(THEMES.len(), 3);
+    assert_eq!(THEMES.len(), 2);
     assert_eq!(COMPONENTS.len(), 75);
 
     for preset in THEMES {
@@ -124,7 +125,7 @@ fn scaffolded_app_with_all_75_recipes_compiles_and_passes_tests() {
             .starts_with(custom_marker)
     );
 
-    // Install ALL 10 recipes with --force (also tests kebab-case & snake_case modules).
+    // Install ALL 75 recipes with --force (also tests kebab-case & snake_case modules).
     let add_all_out = run_cli(&s(&[
         "add",
         "--all",

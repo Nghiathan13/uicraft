@@ -6,7 +6,9 @@
 //!
 //! Spec: Zag.js `PinInput` + WebAuthn / SMS OTP Input UX
 
-use uicraft_behaviors::{Effect, InputEvent, Key, NodeId, PointerButton};
+use uicraft_behaviors::{
+    CaretBlink, Effect, InputEvent, Key, NodeId, PointerButton, SemanticAction, TimerId,
+};
 
 #[derive(Debug, Clone)]
 pub struct OtpInput {
@@ -14,8 +16,9 @@ pub struct OtpInput {
     pub(crate) slot_ids: Vec<NodeId>,
     values: Vec<Option<char>>,
     focused_index: Option<usize>,
-    numeric_only: bool,
+    pub(crate) numeric_only: bool,
     masked: bool,
+    caret: CaretBlink,
 }
 
 impl OtpInput {
@@ -28,6 +31,7 @@ impl OtpInput {
             focused_index: None,
             numeric_only,
             masked: false,
+            caret: CaretBlink::default(),
         }
     }
 
@@ -56,6 +60,23 @@ impl OtpInput {
         self.values.iter().flatten().collect()
     }
 
+    pub const fn root_id(&self) -> NodeId {
+        self.root_id
+    }
+
+    pub fn slot_ids(&self) -> &[NodeId] {
+        &self.slot_ids
+    }
+
+    /// The first unfinished slot for a host's sequential focus order.
+    pub fn entry_slot(&self) -> Option<NodeId> {
+        self.values
+            .iter()
+            .position(Option::is_none)
+            .and_then(|index| self.slot_ids.get(index).copied())
+            .or_else(|| self.slot_ids.first().copied())
+    }
+
     pub fn is_complete(&self) -> bool {
         !self.values.is_empty() && self.values.iter().all(Option::is_some)
     }
@@ -63,6 +84,20 @@ impl OtpInput {
     pub fn focused_slot(&self) -> Option<NodeId> {
         self.focused_index
             .and_then(|i| self.slot_ids.get(i).copied())
+    }
+
+    pub fn with_blink_timer(mut self, timer: TimerId, interval_ms: u64) -> Self {
+        self.caret = self.caret.with_timer(timer, interval_ms);
+        self
+    }
+
+    pub fn is_caret_visible(&self) -> bool {
+        self.focused_index.is_some() && self.caret.is_visible()
+    }
+
+    pub fn set_focused(&mut self, slot: Option<NodeId>) -> Vec<Effect> {
+        let index = slot.and_then(|id| self.slot_ids.iter().position(|&slot| slot == id));
+        self.set_focus_index(index)
     }
 
     pub fn slot_value(&self, index: usize) -> Option<char> {
@@ -81,10 +116,14 @@ impl OtpInput {
             return Vec::new();
         }
         self.focused_index = valid;
-        match valid {
-            Some(i) => vec![Effect::SetFocus(self.slot_ids[i]), Effect::RequestRedraw],
-            None => vec![Effect::ClearFocus, Effect::RequestRedraw],
+        let focus = valid.map_or(Effect::ClearFocus, |i| Effect::SetFocus(self.slot_ids[i]));
+        let mut effects = vec![focus, Effect::RequestRedraw];
+        if valid.is_some() {
+            self.caret.restart(&mut effects);
+        } else {
+            self.caret.stop(&mut effects);
         }
+        effects
     }
 
     fn is_allowed(&self, ch: char) -> bool {
@@ -95,44 +134,104 @@ impl OtpInput {
         }
     }
 
-    fn emit_change_and_completion(&self, effects: &mut Vec<Effect>) {
+    fn emit_change(&self, effects: &mut Vec<Effect>) {
         effects.push(Effect::TextChanged {
             target: self.root_id,
             text: self.code(),
         });
-        effects.push(Effect::RequestRedraw);
+        if !effects.contains(&Effect::RequestRedraw) {
+            effects.push(Effect::RequestRedraw);
+        }
+    }
+
+    fn replace_from(&mut self, start: usize, chars: impl IntoIterator<Item = char>) -> Vec<Effect> {
+        let mut changed = false;
+        let mut next = start;
+        for (slot, ch) in self.values[start..].iter_mut().zip(chars) {
+            changed |= *slot != Some(ch);
+            *slot = Some(ch);
+            next += 1;
+        }
+        if next == start {
+            return Vec::new();
+        }
+        let target = Some(next.min(self.slot_ids.len() - 1));
+        let same_slot = self.focused_index == target;
+        let mut effects = self.set_focus_index(target);
+        if same_slot {
+            self.caret.restart(&mut effects);
+        }
+        if changed {
+            self.emit_change(&mut effects);
+        }
         if self.is_complete() {
             effects.push(Effect::Activated(self.root_id));
         }
+        effects
+    }
+
+    fn insert_code(&mut self, index: usize, text: &str) -> Vec<Effect> {
+        let chars: Vec<char> = text
+            .chars()
+            .filter(|ch| self.is_allowed(*ch))
+            .take(self.values.len())
+            .collect();
+        // A whole code replaces every slot regardless of which field has focus.
+        let start = if chars.len() == self.values.len() {
+            0
+        } else {
+            index
+        };
+        self.replace_from(start, chars)
+    }
+
+    fn clear_slot(&mut self, index: usize, mut effects: Vec<Effect>) -> Vec<Effect> {
+        if self.values[index].take().is_some() {
+            self.emit_change(&mut effects);
+        }
+        if !effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::SetFocus(_)))
+        {
+            self.caret.restart(&mut effects);
+        }
+        effects
     }
 
     pub fn handle_event(&mut self, event: &InputEvent) -> Vec<Effect> {
         match event {
             InputEvent::PointerDown { button, target, .. } if *button == PointerButton::Primary => {
-                let idx = target.and_then(|id| self.slot_ids.iter().position(|&s| s == id));
-                self.set_focus_index(idx)
+                if target.is_some() && *target == self.focused_slot() {
+                    let mut effects = Vec::new();
+                    self.caret.restart(&mut effects);
+                    effects
+                } else {
+                    self.set_focused(*target)
+                }
             }
-            InputEvent::ClipboardPaste(text) if self.focused_index.is_some() => {
-                let start = self.focused_index.unwrap_or(0);
-                let chars: Vec<char> = text.chars().filter(|&c| self.is_allowed(c)).collect();
-                if chars.is_empty() {
+            InputEvent::TimerFired(_) | InputEvent::WindowFocused(_) => {
+                self.caret.handle_event(event, self.focused_index.is_some())
+            }
+            InputEvent::ClipboardPaste(text) | InputEvent::ImeCommit(text) => self
+                .focused_index
+                .map_or_else(Vec::new, |index| self.insert_code(index, text)),
+            InputEvent::SemanticAction { target, action } => {
+                let Some(index) = self.slot_ids.iter().position(|id| id == target) else {
                     return Vec::new();
-                }
-                let mut last_filled = start;
-                for (offset, ch) in chars.into_iter().enumerate() {
-                    let pos = start + offset;
-                    if pos >= self.values.len() {
-                        break;
+                };
+                match action {
+                    SemanticAction::Focus => self.set_focus_index(Some(index)),
+                    SemanticAction::SetText(text) if text.is_empty() => {
+                        let effects = self.set_focus_index(Some(index));
+                        self.clear_slot(index, effects)
                     }
-                    self.values[pos] = Some(ch);
-                    last_filled = pos;
+                    SemanticAction::SetText(text) => self.insert_code(index, text),
+                    _ => Vec::new(),
                 }
-                let next_focus = (last_filled + 1).min(self.slot_ids.len().saturating_sub(1));
-                let mut effects = self.set_focus_index(Some(next_focus));
-                self.emit_change_and_completion(&mut effects);
-                effects
             }
-            InputEvent::KeyDown { key, .. } => {
+            InputEvent::KeyDown { key, modifiers, .. }
+                if !modifiers.ctrl && !modifiers.alt && !modifiers.meta =>
+            {
                 let Some(idx) = self.focused_index else {
                     return Vec::new();
                 };
@@ -142,33 +241,22 @@ impl OtpInput {
                         let next = (idx + 1).min(self.slot_ids.len().saturating_sub(1));
                         self.set_focus_index(Some(next))
                     }
+                    Key::Home => self.set_focus_index(Some(0)),
+                    Key::End => self.set_focus_index(Some(self.values.len() - 1)),
+                    Key::Delete => self.clear_slot(idx, Vec::new()),
                     Key::Backspace => {
-                        let mut effects = Vec::new();
-                        if self.values[idx].take().is_some() {
-                            effects.push(Effect::TextChanged {
-                                target: self.root_id,
-                                text: self.code(),
-                            });
-                            effects.push(Effect::RequestRedraw);
-                        } else if idx > 0 {
-                            self.values[idx - 1] = None;
-                            effects.extend(self.set_focus_index(Some(idx - 1)));
-                            effects.push(Effect::TextChanged {
-                                target: self.root_id,
-                                text: self.code(),
-                            });
+                        if self.values[idx].is_none() && idx > 0 {
+                            let effects = self.set_focus_index(Some(idx - 1));
+                            self.clear_slot(idx - 1, effects)
+                        } else {
+                            self.clear_slot(idx, Vec::new())
                         }
-                        effects
                     }
                     Key::Character(s) => {
                         let Some(ch) = s.chars().find(|&c| self.is_allowed(c)) else {
                             return Vec::new();
                         };
-                        self.values[idx] = Some(ch);
-                        let next = (idx + 1).min(self.slot_ids.len().saturating_sub(1));
-                        let mut effects = self.set_focus_index(Some(next));
-                        self.emit_change_and_completion(&mut effects);
-                        effects
+                        self.replace_from(idx, [ch])
                     }
                     _ => Vec::new(),
                 }
@@ -231,6 +319,47 @@ mod tests {
     }
 
     #[test]
+    fn otp_accepts_whole_pastes_from_any_slot_and_partial_pastes_at_focus() {
+        let root = NodeId(10);
+        let slots = [
+            NodeId(1),
+            NodeId(2),
+            NodeId(3),
+            NodeId(4),
+            NodeId(5),
+            NodeId(6),
+        ];
+        let mut otp = OtpInput::new(root, slots.to_vec(), true);
+        assert_eq!(otp.entry_slot(), Some(slots[0]));
+        otp.set_focused(Some(slots[4]));
+        let paste = InputEvent::ClipboardPaste("1 2-3 4-5 6".into());
+        let effects = otp.handle_event(&paste);
+        assert!(effects.contains(&Effect::Activated(root)));
+        assert_eq!(otp.code(), "123456");
+        assert_eq!(otp.focused_slot(), Some(slots[5]));
+        assert_eq!(otp.handle_event(&paste), [Effect::Activated(root)]);
+
+        otp.set_focused(Some(slots[2]));
+        otp.handle_event(&InputEvent::ClipboardPaste("9x8".into()));
+        assert_eq!(otp.code(), "129856");
+        assert_eq!(otp.focused_slot(), Some(slots[4]));
+        otp.handle_event(&InputEvent::ImeCommit("07".into()));
+        assert_eq!(otp.code(), "129807");
+        otp.handle_event(&InputEvent::SemanticAction {
+            target: slots[3],
+            action: SemanticAction::SetText("654321".into()),
+        });
+        assert_eq!(otp.code(), "654321");
+        otp.handle_event(&InputEvent::SemanticAction {
+            target: slots[1],
+            action: SemanticAction::SetText(String::new()),
+        });
+        assert_eq!(otp.slot_value(1), None);
+        assert_eq!(otp.entry_slot(), Some(slots[1]));
+        assert_eq!(otp.focused_slot(), Some(slots[1]));
+    }
+
+    #[test]
     fn otp_mask_mode_hides_display_and_marks_semantics_secret() {
         use uicraft_behaviors::{Rect, Role};
 
@@ -258,6 +387,7 @@ mod tests {
         for slot in &nodes[1..] {
             assert_eq!(slot.role, Role::PasswordInput);
             assert!(slot.agent.secret);
+            assert_eq!(slot.text_value.as_deref(), Some("•"));
         }
 
         // Tắt mask -> hiển thị lại ký tự gốc và chuyển về TextInput.

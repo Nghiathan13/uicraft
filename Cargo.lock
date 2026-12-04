@@ -2861,8 +2861,9 @@ dependencies = [
 name = "studio"
 version = "0.1.0"
 dependencies = [
- "uicraft-agent",
+ "uicraft",
  "uicraft-behaviors",
+ "uicraft-components",
  "uicraft-primitives",
  "uicraft-runtime",
 ]
@@ -3212,6 +3213,13 @@ name = "uicraft-cli"
 version = "0.1.0"
 dependencies = [
  "uicraft-runtime",
+]
+
+[[package]]
+name = "uicraft-components"
+version = "0.1.0"
+dependencies = [
+ "uicraft",
 ]
 
 [[package]]

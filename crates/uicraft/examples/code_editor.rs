@@ -83,6 +83,10 @@ impl App for CodeEditorApp {
         Some(ID_EDITOR)
     }
 
+    fn vertical_wheel_step(&self, window_id: WindowId, target: Option<NodeId>) -> Option<f64> {
+        (window_id.is_primary() && target == Some(ID_EDITOR)).then(|| self.editor.wheel_step())
+    }
+
     fn paint(&mut self, cx: &mut PaintCx<'_>) {
         let bg_rect = Rect {
             x: 0.0,

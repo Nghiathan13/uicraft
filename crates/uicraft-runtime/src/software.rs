@@ -7,12 +7,13 @@
 use tiny_skia::{
     FillRule, FilterQuality, GradientStop, IntSize, LinearGradient, Mask, Paint, Path, PathBuilder,
     Pattern, Pixmap, PixmapMut, Point as SkiaPoint, RadialGradient, Rect as SkiaRect, SpreadMode,
-    Stroke, Transform,
+    Transform,
 };
 use uicraft_behaviors::Rect;
 
 use crate::damage::{DamageRect, DamageReport, cmd_visual_bounds, text_visual_bounds};
 use crate::image::ImageData;
+use crate::raster::{RasterClip, RasterRoundedRect, snap_text_clip};
 use crate::scene::{Color, DrawCmd, Scene, intersect_clip};
 use crate::text::TextEngine;
 
@@ -23,7 +24,7 @@ pub struct SoftwareRenderer {
     /// và dùng đúng 100% pipeline rasterize như Full Redraw (khớp bit-for-bit từng pixel!).
     scratch_tile: Vec<u8>,
     /// Ngăn xếp vùng cắt tái sử dụng giữa các frame (tránh cấp phát `Vec` mỗi khung hình).
-    clip_stack: Vec<([f32; 4], f32)>,
+    clip_stack: Vec<RasterClip>,
 }
 
 impl SoftwareRenderer {
@@ -354,7 +355,7 @@ fn render_into_pixmap(
     is_full_frame: bool,
     text_engine: &mut TextEngine,
     scale: f64,
-    clip_stack: &mut Vec<([f32; 4], f32)>,
+    clip_stack: &mut Vec<RasterClip>,
 ) -> usize {
     let scale_f = scale as f32;
     let region_clip = region.to_f32_clip();
@@ -373,8 +374,9 @@ fn render_into_pixmap(
     let tile_w = target.width();
     let tile_h = target.height();
     clip_stack.clear();
-    clip_stack.push((full_clip, 0.0));
-    let mut current_mask_key: Option<([f32; 4], u32)> = None;
+    let root_clip = RasterClip::root(full_clip);
+    clip_stack.push(root_clip);
+    let mut current_mask_key = None;
     let mut active_mask: Option<Mask> = None;
     let mut executed = 0usize;
 
@@ -382,27 +384,12 @@ fn render_into_pixmap(
         match cmd {
             DrawCmd::Clear { .. } => {}
             DrawCmd::PushClip { rect } => {
-                let next_clip = [
-                    (rect.x as f32) * scale_f,
-                    (rect.y as f32) * scale_f,
-                    ((rect.x + rect.width) as f32) * scale_f,
-                    ((rect.y + rect.height) as f32) * scale_f,
-                ];
-                let (current, _) = *clip_stack.last().unwrap_or(&(full_clip, 0.0));
-                clip_stack.push((intersect_clip(current, next_clip), 0.0));
+                let parent = *clip_stack.last().unwrap_or(&root_clip);
+                clip_stack.push(parent.push(*rect, 0.0, scale_f));
             }
             DrawCmd::PushRoundedClip { rect, radius } => {
-                let next_clip = [
-                    (rect.x as f32) * scale_f,
-                    (rect.y as f32) * scale_f,
-                    ((rect.x + rect.width) as f32) * scale_f,
-                    ((rect.y + rect.height) as f32) * scale_f,
-                ];
-                let (current, _) = *clip_stack.last().unwrap_or(&(full_clip, 0.0));
-                clip_stack.push((
-                    intersect_clip(current, next_clip),
-                    radius.max(0.0) * scale_f,
-                ));
+                let parent = *clip_stack.last().unwrap_or(&root_clip);
+                clip_stack.push(parent.push(*rect, *radius, scale_f));
             }
             DrawCmd::PopClip => {
                 if clip_stack.len() > 1 {
@@ -410,7 +397,8 @@ fn render_into_pixmap(
                 }
             }
             _ => {
-                let (active_clip, active_radius) = *clip_stack.last().unwrap_or(&(full_clip, 0.0));
+                let clip = *clip_stack.last().unwrap_or(&root_clip);
+                let active_clip = clip.bounds;
                 let eff_clip = if is_full_frame {
                     active_clip
                 } else {
@@ -422,34 +410,41 @@ fn render_into_pixmap(
                     continue;
                 }
 
-                // Dịch tọa độ `active_clip` theo `(ox, oy)` của sub-tile (không làm bẹp góc bo
-                // `active_radius`, vì kích thước `Mask(tile_w, tile_h)` tự cắt gọn theo `region`).
-                let local_mask_clip = [
-                    active_clip[0] + ox as f32,
-                    active_clip[1] + oy as f32,
-                    active_clip[2] + ox as f32,
-                    active_clip[3] + oy as f32,
-                ];
-                let local_text_clip = [
-                    eff_clip[0] + ox as f32,
-                    eff_clip[1] + oy as f32,
-                    eff_clip[2] + ox as f32,
-                    eff_clip[3] + oy as f32,
-                ];
-                // Text already clips each glyph against local_text_clip. A
-                // pixmap-sized tiny-skia mask for each grid cell is unused.
-                if !matches!(cmd, DrawCmd::DrawText { .. } | DrawCmd::DrawRichText { .. })
-                    && (active_clip != full_clip || active_radius > 0.0)
+                if let DrawCmd::StrokeRoundedRect {
+                    rect,
+                    radius,
+                    width,
+                    color,
+                } = cmd
                 {
-                    let key = (local_mask_clip, active_radius.to_bits());
+                    if let Some(shape) = RasterRoundedRect::stroke(*rect, *radius, *width, scale_f)
+                    {
+                        paint_rounded_shape_on(target, shape, *color, region, clip);
+                        executed += 1;
+                    }
+                    continue;
+                }
+                if let DrawCmd::FillRoundedRect {
+                    rect,
+                    radius,
+                    color,
+                } = cmd
+                    && let Some(shape) = RasterRoundedRect::filled_circle(*rect, *radius, scale_f)
+                {
+                    paint_rounded_shape_on(target, shape, *color, region, clip);
+                    executed += 1;
+                    continue;
+                }
+
+                // Text clips glyphs directly, without allocating a tile-sized mask.
+                if !matches!(cmd, DrawCmd::DrawText { .. } | DrawCmd::DrawRichText { .. }) {
+                    let key = (clip.bounds, clip.rounded_bounds, clip.radius);
                     if current_mask_key != Some(key) {
-                        active_mask =
-                            build_clip_mask(tile_w, tile_h, local_mask_clip, active_radius);
+                        active_mask = (clip.bounds != full_clip || clip.radius > 0.0)
+                            .then(|| build_clip_mask(tile_w, tile_h, clip, region))
+                            .flatten();
                         current_mask_key = Some(key);
                     }
-                } else {
-                    active_mask = None;
-                    current_mask_key = None;
                 }
 
                 executed += 1;
@@ -536,21 +531,8 @@ fn render_into_pixmap(
                             active_mask.as_ref(),
                         );
                     }
-                    DrawCmd::StrokeRoundedRect {
-                        rect,
-                        radius,
-                        width,
-                        color,
-                    } => {
-                        stroke_rounded_rect_on(
-                            target,
-                            *rect,
-                            *radius,
-                            *width,
-                            *color,
-                            transform,
-                            active_mask.as_ref(),
-                        );
+                    DrawCmd::StrokeRoundedRect { .. } => {
+                        unreachable!("borders are rasterized before path clipping")
                     }
                     DrawCmd::DrawText {
                         rect,
@@ -565,9 +547,7 @@ fn render_into_pixmap(
                             *style,
                             *align,
                             scale_f,
-                            local_text_clip,
-                            ox,
-                            oy,
+                            TextClip::new(clip, region),
                         );
                     }
                     DrawCmd::DrawRichText {
@@ -583,9 +563,7 @@ fn render_into_pixmap(
                             *align,
                             *overflow,
                             scale_f,
-                            local_text_clip,
-                            ox,
-                            oy,
+                            TextClip::new(clip, region),
                         );
                     }
                     DrawCmd::DrawImage {
@@ -722,26 +700,158 @@ fn fill_rounded_rect_on(
     target.fill_path(&path, &paint, FillRule::Winding, transform, mask);
 }
 
-fn stroke_rounded_rect_on(
+fn paint_rounded_shape_on(
     target: &mut PixmapMut<'_>,
-    rect: Rect,
-    radius: f32,
-    width: f32,
+    shape: RasterRoundedRect,
     color: Color,
-    transform: Transform,
-    mask: Option<&Mask>,
+    tile: DamageRect,
+    clip: RasterClip,
 ) {
-    let Some(path) = rounded_rect_path(rect, radius) else {
+    let outer = RoundedPixelRect::new(shape.outer, shape.radius);
+    let inner = shape
+        .inner()
+        .map(|rect| RoundedPixelRect::new(rect, shape.inner_radius()));
+    let clip_mask = (clip.radius > 0.0)
+        .then(|| RoundedPixelRect::from_bounds(clip.rounded_bounds, clip.radius));
+    let clip = if clip_mask.is_some() {
+        clip.bounds
+    } else {
+        clip.bounds.map(f32::round)
+    };
+    let visible = intersect_clip(shape.paint_bounds(), clip);
+    let Some(bounds) = DamageRect::from_f32_bounds(visible, tile.right(), tile.bottom()) else {
         return;
     };
-    let mut paint = Paint::default();
-    paint.set_color(color.to_tiny_skia());
-    paint.anti_alias = true;
-    let stroke = Stroke {
-        width,
-        ..Stroke::default()
-    };
-    target.stroke_path(&path, &paint, &stroke, transform, mask);
+    let left = bounds.x.max(tile.x);
+    let right = bounds.right();
+    let stride = target.width() as usize * 4;
+    let pixels = target.data_mut();
+
+    // Work in window pixels. Cutting a scratch tile through an arc does not
+    // change the coverage calculation at any of its pixel centers.
+    for y in bounds.y.max(tile.y)..bounds.bottom() {
+        let py = y as f32 + 0.5;
+        let row = (y - tile.y) as usize * stride;
+        let (gap_left, gap_right) = inner
+            .and_then(|shape| shape.opaque_span(py))
+            .unwrap_or((right, right));
+        for x in (left..right.min(gap_left)).chain(left.max(gap_right)..right) {
+            let px = x as f32 + 0.5;
+            let mut coverage =
+                outer.coverage(px, py) - inner.map_or(0.0, |shape| shape.coverage(px, py));
+            if let Some(mask) = clip_mask {
+                if px < clip[0] || px > clip[2] || py < clip[1] || py > clip[3] {
+                    continue;
+                }
+                coverage *= mask.coverage(px, py);
+            }
+            let offset = row + (x - tile.x) as usize * 4;
+            blend_covered_pixel(&mut pixels[offset..offset + 4], color, coverage);
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RoundedPixelRect {
+    bounds: [f32; 4],
+    center: [f32; 2],
+    half: [f32; 2],
+    radius: f32,
+}
+
+pub(crate) struct TextClip {
+    pub(crate) bounds: [i32; 4],
+    pub(crate) offset: [i32; 2],
+    rounded: Option<RoundedPixelRect>,
+}
+
+impl TextClip {
+    fn new(clip: RasterClip, tile: DamageRect) -> Self {
+        let [x0, y0, x1, y1] = intersect_clip(snap_text_clip(clip.bounds), tile.to_f32_clip());
+        let local_x = |x: f32| (x as i32 - tile.x as i32).clamp(0, tile.width as i32);
+        let local_y = |y: f32| (y as i32 - tile.y as i32).clamp(0, tile.height as i32);
+        Self {
+            bounds: [local_x(x0), local_y(y0), local_x(x1), local_y(y1)],
+            offset: [-(tile.x as i32), -(tile.y as i32)],
+            rounded: (clip.radius > 0.0).then(|| {
+                RoundedPixelRect::from_bounds(snap_text_clip(clip.rounded_bounds), clip.radius)
+            }),
+        }
+    }
+
+    #[inline]
+    pub(crate) fn opacity(&self, x: i32, y: i32) -> u32 {
+        self.rounded.map_or(255, |mask| {
+            // Use window pixels so a damage tile cannot shift the rounded mask.
+            let x = (x - self.offset[0]) as f32 + 0.5;
+            let y = (y - self.offset[1]) as f32 + 0.5;
+            (mask.coverage(x, y) * 255.0).round() as u32
+        })
+    }
+}
+
+impl RoundedPixelRect {
+    fn new(rect: Rect, radius: f32) -> Self {
+        Self::from_bounds(
+            [
+                rect.x as f32,
+                rect.y as f32,
+                (rect.x + rect.width) as f32,
+                (rect.y + rect.height) as f32,
+            ],
+            radius,
+        )
+    }
+
+    fn from_bounds(bounds: [f32; 4], radius: f32) -> Self {
+        let [left, top, right, bottom] = bounds;
+        let half = [(right - left) * 0.5, (bottom - top) * 0.5];
+        Self {
+            bounds,
+            center: [(left + right) * 0.5, (top + bottom) * 0.5],
+            half,
+            radius: radius.min(half[0]).min(half[1]),
+        }
+    }
+
+    fn coverage(self, x: f32, y: f32) -> f32 {
+        let d = rounded_box_sdf_cpu(
+            x - self.center[0],
+            y - self.center[1],
+            self.half[0],
+            self.half[1],
+            self.radius,
+        );
+        let t = (0.5 - d).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+
+    /// The pixel centers fully inside a row of the hole can be skipped.
+    fn opaque_span(self, y: f32) -> Option<(u32, u32)> {
+        let [left, top, right, bottom] = self.bounds;
+        if y < top + 0.5 || y > bottom - 0.5 {
+            return None;
+        }
+        let inset = if y >= top + self.radius + 0.5 && y <= bottom - self.radius - 0.5 {
+            0.0
+        } else {
+            self.radius.ceil()
+        };
+        let left = left + inset;
+        let right = right - inset;
+        (left < right).then_some((left as u32, right as u32))
+    }
+}
+
+fn blend_covered_pixel(pixel: &mut [u8], color: Color, coverage: f32) {
+    let alpha = (f32::from(color.a) * coverage.clamp(0.0, 1.0)).round() as u16;
+    if alpha == 0 {
+        return;
+    }
+    let inverse = 255 - alpha;
+    for (dst, src) in pixel.iter_mut().zip([color.r, color.g, color.b, 255]) {
+        *dst = ((u16::from(src) * alpha + u16::from(*dst) * inverse + 127) / 255) as u8;
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -891,52 +1001,79 @@ fn find_clear_color(scene: &Scene) -> Option<(u8, u8, u8)> {
     clear
 }
 
-fn build_clip_mask(width: u32, height: u32, clip_px: [f32; 4], radius: f32) -> Option<Mask> {
+fn build_clip_mask(width: u32, height: u32, clip: RasterClip, tile: DamageRect) -> Option<Mask> {
     let mut mask = Mask::new(width, height)?;
-    let w = (clip_px[2] - clip_px[0]).max(0.0);
-    let h = (clip_px[3] - clip_px[1]).max(0.0);
-    if w > 0.0 && h > 0.0 {
-        if radius > 0.0 {
-            let rect = Rect {
-                x: clip_px[0] as f64,
-                y: clip_px[1] as f64,
-                width: w as f64,
-                height: h as f64,
-            };
-            if let Some(path) = rounded_rect_path(rect, radius) {
-                mask.fill_path(&path, FillRule::Winding, true, Transform::identity());
+    if clip.radius > 0.0 {
+        let [left, top, right, bottom] = clip.bounds;
+        let Some(bounds) = DamageRect::from_f32_bounds(clip.bounds, tile.right(), tile.bottom())
+        else {
+            return Some(mask);
+        };
+        let shape = RoundedPixelRect::from_bounds(clip.rounded_bounds, clip.radius);
+        let pixels = mask.data_mut();
+        for y in bounds.y.max(tile.y)..bounds.bottom() {
+            let py = y as f32 + 0.5;
+            if py < top || py > bottom {
+                continue;
             }
-        } else if let Some(rect) = SkiaRect::from_xywh(clip_px[0], clip_px[1], w, h) {
-            let path = PathBuilder::from_rect(rect);
-            mask.fill_path(&path, FillRule::Winding, false, Transform::identity());
+            let row = (y - tile.y) as usize * width as usize;
+            for x in bounds.x.max(tile.x)..bounds.right() {
+                let px = x as f32 + 0.5;
+                if px >= left && px <= right {
+                    pixels[row + (x - tile.x) as usize] =
+                        (shape.coverage(px, py) * 255.0).round() as u8;
+                }
+            }
+        }
+    } else {
+        let [left, top, right, bottom] = clip.bounds;
+        if let Some(rect) = SkiaRect::from_xywh(
+            left - tile.x as f32,
+            top - tile.y as f32,
+            right - left,
+            bottom - top,
+        ) {
+            mask.fill_path(
+                &PathBuilder::from_rect(rect),
+                FillRule::Winding,
+                false,
+                Transform::identity(),
+            );
         }
     }
     Some(mask)
 }
 
 fn rounded_rect_path(rect: Rect, radius: f32) -> Option<Path> {
-    let x = rect.x as f32;
-    let y = rect.y as f32;
-    let w = rect.width as f32;
-    let h = rect.height as f32;
-
-    if w <= 0.0 || h <= 0.0 {
-        return None;
+    let rect = SkiaRect::from_xywh(
+        rect.x as f32,
+        rect.y as f32,
+        rect.width as f32,
+        rect.height as f32,
+    )?;
+    let r = radius
+        .min(rect.width() * 0.5)
+        .min(rect.height() * 0.5)
+        .max(0.0);
+    if r == 0.0 {
+        return Some(PathBuilder::from_rect(rect));
     }
 
-    let r = radius.min(w / 2.0).min(h / 2.0).max(0.0);
-    let mut pb = PathBuilder::new();
-    pb.move_to(x + r, y);
-    pb.line_to(x + w - r, y);
-    pb.quad_to(x + w, y, x + w, y + r);
-    pb.line_to(x + w, y + h - r);
-    pb.quad_to(x + w, y + h, x + w - r, y + h);
-    pb.line_to(x + r, y + h);
-    pb.quad_to(x, y + h, x, y + h - r);
-    pb.line_to(x, y + r);
-    pb.quad_to(x, y, x + r, y);
-    pb.close();
-    pb.finish()
+    let (l, t, right, b) = (rect.left(), rect.top(), rect.right(), rect.bottom());
+    // Cubic approximation of a quarter circle, matching the GPU's circular corners.
+    let inset = r * (1.0 - 0.552_284_8);
+    let mut path = PathBuilder::new();
+    path.move_to(l + r, t);
+    path.line_to(right - r, t);
+    path.cubic_to(right - inset, t, right, t + inset, right, t + r);
+    path.line_to(right, b - r);
+    path.cubic_to(right, b - inset, right - inset, b, right - r, b);
+    path.line_to(l + r, b);
+    path.cubic_to(l + inset, b, l, b - inset, l, b - r);
+    path.line_to(l, t + r);
+    path.cubic_to(l, t + inset, l + inset, t, l + r, t);
+    path.close();
+    path.finish()
 }
 
 fn max_backdrop_blur_pad(scene: &Scene, scale: f32) -> u32 {
@@ -957,8 +1094,11 @@ fn rounded_box_sdf_cpu(px: f32, py: f32, half_w: f32, half_h: f32, radius: f32) 
     let r = radius.min(half_w).min(half_h).max(0.0);
     let qx = px.abs() - (half_w - r);
     let qy = py.abs() - (half_h - r);
-    let out_len = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt();
-    out_len + qx.max(qy).min(0.0) - r
+    if qx > 0.0 && qy > 0.0 {
+        (qx * qx + qy * qy).sqrt() - r
+    } else {
+        qx.max(qy) - r
+    }
 }
 
 /// CPU Separable 3-pass Box Blur (xấp xỉ Gaussian chuẩn $O(W \times H)$) + bo góc SDF + phủ màu `tint`.

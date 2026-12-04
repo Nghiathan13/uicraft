@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::registry::{
-    COMPONENTS, SKILL_MD_SOURCE, THEMES, TOKENS_SOURCE, find_component, find_theme,
+    COMPONENTS, ICONS_SOURCE, SKILL_MD_SOURCE, THEMES, TOKENS_SOURCE, find_component, find_theme,
 };
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -46,7 +46,7 @@ COMMANDS:
     new <name>       Scaffold a ready-to-run UICraft desktop app with live TOML hot-reload & SKILL.md
     add <names...>   Copy styled Geist component recipes into `src/ui/` (you own the code!)
     list             List all available registry components and theme presets
-    theme <preset>   Write or switch `styles/theme.toml` (geist-dark | geist-light | high-contrast)
+    theme <preset>   Write or switch `styles/theme.toml` (geist-dark | geist-light)
     doctor           Validate a UICraft project's files and theme configuration
 
 OPTIONS:
@@ -154,16 +154,19 @@ fn cmd_new(args: &[String]) -> Result<String, String> {
         .map_err(|e| format!("write Cargo.toml: {e}"))?;
     fs::write(project_dir.join("styles/theme.toml"), theme.toml)
         .map_err(|e| format!("write styles/theme.toml: {e}"))?;
+    write_theme_presets(&project_dir, &project_dir.join("src/ui"))?;
     fs::write(project_dir.join("SKILL.md"), SKILL_MD_SOURCE)
         .map_err(|e| format!("write SKILL.md: {e}"))?;
     fs::write(project_dir.join("src/ui/tokens.rs"), TOKENS_SOURCE)
         .map_err(|e| format!("write src/ui/tokens.rs: {e}"))?;
+    fs::write(project_dir.join("src/ui/icons.rs"), ICONS_SOURCE)
+        .map_err(|e| format!("write src/ui/icons.rs: {e}"))?;
 
     let button = find_component("button").expect("button recipe must exist");
     fs::write(project_dir.join("src/ui/button.rs"), button.source)
         .map_err(|e| format!("write src/ui/button.rs: {e}"))?;
 
-    let ui_mod = "//! Owned UI components installed by `uicraft add`.\n#![allow(dead_code)]\n\npub mod button;\npub mod tokens;\n";
+    let ui_mod = "//! Owned UI components installed by `uicraft add`.\n#![allow(dead_code)]\n\npub mod button;\npub mod icons;\npub mod themes;\npub mod tokens;\n";
     fs::write(project_dir.join("src/ui/mod.rs"), ui_mod)
         .map_err(|e| format!("write src/ui/mod.rs: {e}"))?;
 
@@ -227,7 +230,11 @@ fn cmd_add(args: &[String]) -> Result<String, String> {
 
     let mut report = String::new();
 
-    // Ensure shared foundation files exist (`tokens.rs` + `styles/theme.toml`).
+    let icons_path = ui_dir.join("icons.rs");
+    if !icons_path.exists() {
+        fs::write(&icons_path, ICONS_SOURCE).map_err(|e| format!("write icons.rs: {e}"))?;
+        report.push_str("  + src/ui/icons.rs (foundation)\n");
+    }
     let tokens_path = ui_dir.join("tokens.rs");
     if !tokens_path.exists() {
         fs::write(&tokens_path, TOKENS_SOURCE).map_err(|e| format!("write tokens.rs: {e}"))?;
@@ -241,8 +248,16 @@ fn cmd_add(args: &[String]) -> Result<String, String> {
         fs::write(&theme_path, dark.toml).map_err(|e| format!("write theme.toml: {e}"))?;
         report.push_str("  + styles/theme.toml (geist-dark)\n");
     }
+    for line in write_theme_presets(&project_dir, &ui_dir)? {
+        report.push_str(&line);
+        report.push('\n');
+    }
 
-    let mut installed_mods = vec!["tokens".to_string()];
+    let mut installed_mods = vec![
+        "icons".to_string(),
+        "themes".to_string(),
+        "tokens".to_string(),
+    ];
     for recipe in recipes {
         let dest = ui_dir.join(format!("{}.rs", recipe.module));
         installed_mods.push(recipe.module.to_string());
@@ -262,6 +277,36 @@ fn cmd_add(args: &[String]) -> Result<String, String> {
 
     sync_ui_mod_rs(&ui_dir.join("mod.rs"), &installed_mods)?;
     Ok(format!("Updated {}:\n{report}", ui_dir.display()))
+}
+
+/// Write the two registry theme presets + the zero-I/O `src/ui/themes.rs` bridge
+/// (`include_str!`) so the starter app can switch `System / Light / Dark` at runtime.
+fn write_theme_presets(project_dir: &Path, ui_dir: &Path) -> Result<Vec<String>, String> {
+    let mut report = Vec::new();
+    let styles_dir = project_dir.join("styles");
+    fs::create_dir_all(&styles_dir).map_err(|e| format!("create styles: {e}"))?;
+
+    for preset in THEMES {
+        let file = format!("{}.toml", preset.name.replace('-', "_"));
+        let dest = styles_dir.join(&file);
+        if dest.exists() {
+            continue;
+        }
+        fs::write(&dest, preset.toml).map_err(|e| format!("write styles/{file}: {e}"))?;
+        report.push(format!("  + styles/{file} ({})", preset.name));
+    }
+
+    let themes_path = ui_dir.join("themes.rs");
+    if !themes_path.exists() {
+        let src = "//! Embedded registry theme presets (0 I/O) for the `System / Light / Dark` toggle.\n\
+                   //! Installed by `uicraft new`; edit the TOML files in `styles/` instead.\n\n\
+                   pub const GEIST_DARK: &str = include_str!(\"../../styles/geist_dark.toml\");\n\
+                   pub const GEIST_LIGHT: &str = include_str!(\"../../styles/geist_light.toml\");\n";
+        fs::write(&themes_path, src).map_err(|e| format!("write src/ui/themes.rs: {e}"))?;
+        report.push("  + src/ui/themes.rs (embedded theme presets)".to_string());
+    }
+
+    Ok(report)
 }
 
 fn cmd_theme(args: &[String]) -> Result<String, String> {
@@ -299,8 +344,8 @@ fn cmd_theme(args: &[String]) -> Result<String, String> {
         i += 1;
     }
 
-    let name = preset_name
-        .ok_or_else(|| "Usage: uicraft theme <geist-dark|geist-light|high-contrast>".to_string())?;
+    let name =
+        preset_name.ok_or_else(|| "Usage: uicraft theme <geist-dark|geist-light>".to_string())?;
     let preset = find_theme(&name)
         .ok_or_else(|| format!("Unknown theme `{name}`. Run `uicraft list` to see themes."))?;
 
@@ -427,12 +472,13 @@ fn escape_toml_path(path: &str) -> String {
 }
 
 fn starter_main_rs(app_name: &str) -> String {
-    let template = r#"mod ui;
+    let template = r####"mod ui;
 
 use uicraft::prelude::*;
 
 use crate::ui::button::button_part;
-use crate::ui::tokens::GeistTokens;
+use crate::ui::themes;
+use crate::ui::tokens::{GeistTokens, ThemeMode, ThemeRole};
 
 const ID_ROOT: NodeId = NodeId(0);
 const ID_TITLE: NodeId = NodeId(10);
@@ -440,12 +486,16 @@ const ID_COUNT: NodeId = NodeId(11);
 const ID_ROW: NodeId = NodeId(12);
 const ID_DEC: NodeId = NodeId(13);
 const ID_INC: NodeId = NodeId(14);
+const ID_THEME: NodeId = NodeId(15);
 const TIMER_HOT_RELOAD: TimerId = TimerId(900);
 
 struct StarterApp {
     tree: UnstyledTree,
-    reloader: Option<StyleHotReloader>,
+    selectable_text: SelectableText,
+    reloader: StyleHotReloader,
     tokens: GeistTokens,
+    theme_mode: ThemeMode,
+    scheme: ColorScheme,
     dec: Button,
     inc: Button,
     count: i64,
@@ -456,15 +506,20 @@ struct StarterApp {
 
 impl StarterApp {
     fn new() -> Self {
-        let reloader = StyleHotReloader::new("styles/theme.toml").ok();
-        let tokens = reloader
-            .as_ref()
-            .map(|r| GeistTokens::from_sheet(r.sheet()))
-            .unwrap_or_default();
+        let reloader = StyleHotReloader::new("styles/theme.toml")
+            .expect("styles/theme.toml (created by `uicraft new`)");
+        let tokens = GeistTokens::from_sheet(reloader.sheet());
         Self {
             tree: UnstyledTree::new(ID_ROOT, "__APP_NAME__"),
+            selectable_text: SelectableText::new(if cfg!(target_os = "macos") {
+                PlatformProfile::MacOs
+            } else {
+                PlatformProfile::WindowsLinux
+            }),
             reloader,
             tokens,
+            theme_mode: ThemeMode::System,
+            scheme: ColorScheme::NoPreference,
             dec: Button::new(ID_DEC),
             inc: Button::new(ID_INC),
             count: 0,
@@ -478,8 +533,32 @@ impl StarterApp {
     }
 }
 
+impl StarterApp {
+    /// Load the registry preset for the active `ThemeMode` (`System` follows the OS scheme).
+    fn apply_theme(&mut self, scheme: ColorScheme) {
+        self.scheme = scheme;
+        let src = match self.theme_mode.preset_name(scheme) {
+            "geist-light" => themes::GEIST_LIGHT,
+            _ => themes::GEIST_DARK,
+        };
+        if let Ok(sheet) = StyleSheet::from_toml(src) {
+            self.reloader.switch_sheet(sheet);
+            self.tokens = GeistTokens::from_sheet(self.reloader.sheet());
+        }
+    }
+
+    /// Cycle `System -> Light -> Dark -> System` (the Lucide theme button).
+    fn cycle_theme(&mut self) {
+        self.theme_mode = self.theme_mode.next();
+        self.apply_theme(self.scheme);
+    }
+}
+
 impl App for StarterApp {
     fn on_init(&mut self, cx: &mut RuntimeCx) {
+        let scheme = cx.preferences().color_scheme;
+        self.apply_theme(scheme);
+        cx.request_redraw();
         cx.apply_effects(&[Effect::ScheduleTimer {
             id: TIMER_HOT_RELOAD,
             delay_ms: 400,
@@ -490,11 +569,18 @@ impl App for StarterApp {
         if let InputEvent::PointerMoved { target, .. } = event {
             self.hovered = target;
         }
+        if let InputEvent::PreferencesChanged(prefs) = &event {
+            if self.theme_mode == ThemeMode::System && prefs.color_scheme != self.scheme {
+                self.apply_theme(prefs.color_scheme);
+                cx.request_redraw();
+            } else {
+                self.scheme = prefs.color_scheme;
+            }
+            return;
+        }
         if let InputEvent::TimerFired(TIMER_HOT_RELOAD) = event {
-            if let Some(reloader) = self.reloader.as_mut()
-                && reloader.poll_reload().unwrap_or(false)
-            {
-                self.tokens = GeistTokens::from_sheet(reloader.sheet());
+            if self.reloader.poll_reload().unwrap_or(false) {
+                self.tokens = GeistTokens::from_sheet(self.reloader.sheet());
                 cx.request_redraw();
             }
             cx.apply_effects(&[Effect::ScheduleTimer {
@@ -504,8 +590,30 @@ impl App for StarterApp {
             return;
         }
 
+        if let InputEvent::PointerDown {
+            target: Some(ID_THEME),
+            button: PointerButton::Primary,
+            ..
+        }
+        | InputEvent::SemanticAction {
+            target: ID_THEME,
+            action: SemanticAction::Click,
+        } = &event
+        {
+            cx.apply_effects(&self.selectable_text.sync_focus(None));
+            self.cycle_theme();
+            cx.request_redraw();
+            return;
+        }
+
         let vis = self.tree.on_input_event(&event);
-        let mut eff = self.dec.handle_event(&event);
+        cx.apply_effects(&vis);
+        let (handled, mut eff) = self.selectable_text.handle_static_event(&event, &self.tree, cx.now());
+        if handled {
+            cx.apply_effects(&eff);
+            return;
+        }
+        eff.extend(self.dec.handle_event(&event));
         eff.extend(self.inc.handle_event(&event));
         for e in &eff {
             match *e {
@@ -516,7 +624,6 @@ impl App for StarterApp {
                 _ => {}
             }
         }
-        cx.apply_effects(&vis);
         cx.apply_effects(&eff);
     }
 
@@ -536,6 +643,7 @@ impl App for StarterApp {
             ..Default::default()
         };
         self.tree.begin_frame(root, self.focused);
+        self.tree.set_static_text_selection_color(self.tokens.text_selection_color());
 
         self.tree.add_part(
             None,
@@ -547,14 +655,12 @@ impl App for StarterApp {
                     },
                     ..Default::default()
                 })
+                .semantics(SemanticsNode::new(ID_TITLE, Role::Heading, "__APP_NAME__").with_level(1))
                 .text("__APP_NAME__ — UICraft + Live Hot-Reload")
-                .style(
-                    Style::new().base(BoxStyle::new().text(
-                        22.0,
-                        true,
-                        GeistTokens::rgb(self.tokens.fg),
-                    )),
-                ),
+                .style(Style::new().base(BoxStyle::new()
+                    .text(22.0, false, GeistTokens::rgb(self.tokens.fg))
+                    .font_weight(700)
+                    .text_align(TextAlign::Left))),
         );
 
         self.tree.add_part(
@@ -601,18 +707,75 @@ impl App for StarterApp {
             button_part(&self.inc, "Increment", btn_layout, &self.tokens),
         );
 
+        // Lucide theme toggle: System (theo OS, mặc định) -> Light -> Dark.
+        let mode_label = self.theme_mode.label();
+        let theme_icon = SvgIcon::parse(self.theme_mode.icon()).ok();
+        let icon_color = self.tokens.fg;
+        let label_style = self.tokens.control_text(self.tokens.fg);
+        self.tree.add_part(
+            Some(ID_ROW),
+            PartSpec::new(ID_THEME)
+                .layout(self.tokens.control_layout(150.0))
+                .interactive(true)
+                .semantics(SemanticsNode::new(
+                    ID_THEME,
+                    Role::Button,
+                    format!("Theme: {mode_label}"),
+                ))
+                .style(self.tokens.themed("button", ThemeRole::Control))
+                .render_slot(move |cx, rect, _| {
+                    if let Some(icon) = &theme_icon {
+                        cx.draw_svg(
+                            Rect {
+                                x: rect.x + 10.0,
+                                y: rect.y + ((rect.height - 16.0) * 0.5).round(),
+                                width: 16.0,
+                                height: 16.0,
+                            },
+                            icon.clone(),
+                            icon_color,
+                        );
+                    }
+                    cx.draw_text_left(
+                        Rect {
+                            x: rect.x + 34.0,
+                            y: rect.y,
+                            width: rect.width - 42.0,
+                            height: rect.height,
+                        },
+                        mode_label,
+                        label_style,
+                    );
+                }),
+        );
+
         self.tree.compute_layout(viewport);
+    }
+
+    fn layout_window_with_text(
+        &mut self,
+        window: WindowId,
+        viewport: Size,
+        scale: f32,
+        text_engine: &mut TextEngine,
+    ) {
+        if window.is_primary() {
+            self.layout(viewport);
+            self.selectable_text.update_parts(&mut self.tree);
+            self.tree.prepare_text_parts(text_engine, scale);
+        }
     }
 
     fn hit_test(&self, point: Point) -> Option<NodeId> {
         self.tree.hit_test(point)
     }
 
+    fn hit_test_wheel(&self, window_id: WindowId, point: Point) -> Option<NodeId> {
+        if window_id.is_primary() { self.tree.hit_test_wheel(point) } else { None }
+    }
+
     fn cursor_for(&self, hovered: Option<NodeId>, _captured: bool) -> CursorIcon {
-        match hovered {
-            Some(ID_DEC | ID_INC) => CursorIcon::Pointer,
-            _ => CursorIcon::Default,
-        }
+        self.tree.cursor_for(hovered)
     }
 
     fn paint(&mut self, cx: &mut PaintCx<'_>) {
@@ -661,8 +824,74 @@ mod tests {
         assert_eq!(harness.app().count, 1);
         harness.click_node(ID_DEC);
         assert_eq!(harness.app().count, 0);
+
+        // Registry theme toggle: System -> Light -> Dark -> System.
+        assert_eq!(harness.app().theme_mode, ThemeMode::System);
+        harness.click_node(ID_THEME);
+        assert_eq!(harness.app().theme_mode, ThemeMode::Light);
+        assert_eq!(harness.app().reloader.sheet().name(), Some("Geist Light"));
+        harness.click_node(ID_THEME);
+        assert_eq!(harness.app().theme_mode, ThemeMode::Dark);
+        assert_eq!(harness.app().reloader.sheet().name(), Some("Geist Dark"));
+        harness.click_node(ID_THEME);
+        assert_eq!(harness.app().theme_mode, ThemeMode::System);
+    }
+
+    #[test]
+    fn every_component_style_is_driven_by_the_theme_roles() {
+        // Editing `[parts.button]` restyles 100% of the Control-role components, and
+        // `[parts.<component>]` wins over the role it belongs to.
+        let sheet = StyleSheet::from_toml(
+            r##"
+[tokens]
+surface = "#101010"
+[parts.button.base]
+bg = "#ff0000"
+[parts.accordion.base]
+bg = "#00ff00"
+"##,
+        )
+        .expect("theme sheet");
+        let tokens = GeistTokens::from_sheet(&sheet);
+        let resolved = |component: &str, role: ThemeRole| {
+            tokens
+                .themed(component, role)
+                .resolve(&PartState::default())
+                .background
+        };
+        assert_eq!(
+            resolved("button", ThemeRole::Control),
+            Some(Background::Solid(Color::from_rgb8(255, 0, 0)))
+        );
+        assert_eq!(
+            resolved("accordion", ThemeRole::Control),
+            Some(Background::Solid(Color::from_rgb8(0, 255, 0)))
+        );
+        assert_eq!(
+            resolved("tabs", ThemeRole::Control),
+            Some(Background::Solid(Color::from_rgb8(255, 0, 0)))
+        );
+
+        // Bespoke recipes keep their own look unless the theme opts in per component.
+        let fallback = Style::new().base(BoxStyle::new().bg(Color::from_rgb8(1, 2, 3)));
+        assert_eq!(
+            tokens
+                .themed_only("badge", fallback.clone())
+                .resolve(&PartState::default())
+                .background,
+            Some(Background::Solid(Color::from_rgb8(1, 2, 3)))
+        );
+        let with_badge = StyleSheet::from_toml("[parts.badge.base]\nbg = \"#0a0b0c\"\n")
+            .expect("badge override sheet");
+        assert_eq!(
+            GeistTokens::from_sheet(&with_badge)
+                .themed_only("badge", fallback)
+                .resolve(&PartState::default())
+                .background,
+            Some(Background::Solid(Color::from_rgb8(10, 11, 12)))
+        );
     }
 }
-"#;
+"####;
     template.replace("__APP_NAME__", app_name)
 }

@@ -10,7 +10,8 @@
 use std::borrow::Cow;
 
 use uicraft_behaviors::{
-    Effect, FormField, InvalidState, LiveRegion, NodeId, Rect, Role, SemanticsNode,
+    Effect, FormField, InputEvent, InvalidState, LiveRegion, NodeId, PressBehavior, Rect, Role,
+    SemanticsNode,
 };
 
 /// Tập thông tin liên kết ngữ nghĩa của một trường nhập liệu hoàn chỉnh.
@@ -27,6 +28,7 @@ pub struct Field {
     disabled: bool,
     read_only: bool,
     form: FormField,
+    label_press: PressBehavior,
 }
 
 impl Field {
@@ -48,6 +50,7 @@ impl Field {
             disabled: false,
             read_only: false,
             form: FormField::new(control_id, false),
+            label_press: PressBehavior::new(),
         }
     }
 
@@ -73,6 +76,9 @@ impl Field {
     }
 
     pub fn with_disabled(mut self, disabled: bool) -> Self {
+        if disabled {
+            self.label_press.cancel();
+        }
         self.disabled = disabled;
         self
     }
@@ -147,30 +153,89 @@ impl Field {
         self.visible_error().is_some()
     }
 
-    /// Gắn toàn bộ thuộc tính ARIA 1.2 của `Field` lên `SemanticsNode` của control con.
-    pub fn decorate_control(&self, mut node: SemanticsNode) -> SemanticsNode {
-        node = node
-            .with_labelled_by([self.label_id])
-            .with_required(self.required)
-            .with_disabled(self.disabled)
-            .with_read_only(self.read_only);
+    /// Focus the associated control when the primary pointer is released on its label.
+    pub fn handle_label_event(&mut self, event: &InputEvent) -> Vec<Effect> {
+        if self.disabled {
+            return Vec::new();
+        }
+        let effects = match event {
+            InputEvent::PointerDown { button, target, .. } => self
+                .label_press
+                .pointer_down(*button, target.filter(|id| *id == self.label_id)),
+            InputEvent::PointerUp { button, target, .. } => {
+                self.label_press.pointer_up(*button, *target)
+            }
+            InputEvent::WindowFocused(false) => self.label_press.cancel(),
+            _ => Vec::new(),
+        };
+        if effects.contains(&Effect::Activated(self.label_id)) {
+            vec![Effect::SetFocus(self.control_id)]
+        } else {
+            Vec::new()
+        }
+    }
 
-        let mut described = Vec::new();
-        if let Some(desc_id) = self.description_id {
-            described.push(desc_id);
+    /// Gắn toàn bộ thuộc tính ARIA 1.2 của `Field` lên `SemanticsNode` của control con.
+    pub fn decorate_control(&self, node: SemanticsNode) -> SemanticsNode {
+        self.decorate_control_with_messages(
+            node,
+            self.description_id.into_iter().chain(self.error_id),
+        )
+    }
+
+    /// Decorate a control using only the configured description and error IDs that will be mounted.
+    pub fn decorate_control_with_messages(
+        &self,
+        mut node: SemanticsNode,
+        message_ids: impl IntoIterator<Item = NodeId>,
+    ) -> SemanticsNode {
+        node.labelled_by = vec![self.label_id];
+        node.required |= self.required;
+        node.disabled |= self.disabled;
+        node.read_only |= self.read_only;
+        node.described_by
+            .retain(|id| Some(*id) != self.description_id && Some(*id) != self.error_id);
+        if self.error_id.is_some() && node.error_message == self.error_id {
+            node.error_message = None;
         }
-        if let (Some(err_id), Some(_)) = (self.error_id, self.visible_error()) {
-            described.push(err_id);
-            node = node
-                .with_invalid(InvalidState::True)
-                .with_error_message(err_id);
-        } else if self.visible_error().is_some() {
-            node = node.with_invalid(InvalidState::True);
+        if self.is_invalid() {
+            node.invalid = Some(InvalidState::True);
         }
-        if !described.is_empty() {
-            node = node.with_described_by(described);
+        for id in message_ids {
+            if Some(id) == self.error_id && self.is_invalid() {
+                node.error_message = Some(id);
+            } else if Some(id) != self.description_id {
+                continue;
+            }
+            if !node.described_by.contains(&id) {
+                node.described_by.push(id);
+            }
         }
         node
+    }
+
+    pub fn label_semantics(&self, bounds: Rect) -> SemanticsNode {
+        SemanticsNode::new(self.label_id, Role::Label, self.label.clone()).with_bounds(bounds)
+    }
+
+    pub fn description_semantics(&self, bounds: Rect) -> Option<SemanticsNode> {
+        Some(
+            SemanticsNode::new(self.description_id?, Role::Label, self.description.clone()?)
+                .with_bounds(bounds),
+        )
+    }
+
+    pub fn error_semantics(&self, bounds: Rect) -> Option<SemanticsNode> {
+        Some(
+            SemanticsNode::new(
+                self.error_id?,
+                Role::Alert,
+                self.visible_error()?.to_owned(),
+            )
+            .with_bounds(bounds)
+            .with_live(LiveRegion::Assertive)
+            .with_live_atomic(true),
+        )
     }
 
     /// Xuất các `SemanticsNode` cho khung Field (`Group`), `Label`, `Description` (nếu có) và `Alert` lỗi (nếu đang hiện).
@@ -197,23 +262,9 @@ impl Field {
                 .with_bounds(group_bounds)
                 .with_children(children),
         );
-        out.push(
-            SemanticsNode::new(self.label_id, Role::Label, Cow::Owned(self.label.clone()))
-                .with_bounds(label_bounds),
-        );
-        if let (Some(desc_id), Some(desc)) = (self.description_id, self.description.as_ref()) {
-            out.push(
-                SemanticsNode::new(desc_id, Role::Label, Cow::Owned(desc.clone()))
-                    .with_bounds(description_bounds.unwrap_or_default()),
-            );
-        }
-        if let (Some(err_id), Some(err_msg)) = (self.error_id, self.visible_error()) {
-            out.push(
-                SemanticsNode::new(err_id, Role::Alert, err_msg.to_string())
-                    .with_bounds(error_bounds.unwrap_or_default())
-                    .with_live(LiveRegion::Assertive),
-            );
-        }
+        out.push(self.label_semantics(label_bounds));
+        out.extend(self.description_semantics(description_bounds.unwrap_or_default()));
+        out.extend(self.error_semantics(error_bounds.unwrap_or_default()));
         out
     }
 }

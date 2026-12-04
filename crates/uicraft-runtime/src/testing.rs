@@ -12,15 +12,21 @@ use uicraft_behaviors::{
     InputEvent, Key, Modifiers, NodeId, Point, PointerButton, SemanticAction, SemanticsTree, Size,
     Timestamp, UserPreferences,
 };
+use winit::{dpi::PhysicalPosition, event::MouseScrollDelta};
 
 use crate::{
     App, EventProxy, PaintCx, RuntimeCx, Scene, TestWakeupQueue, TextEngine, WindowCommand,
-    WindowConfig, WindowId, WindowInfo, WindowManager,
+    WindowConfig, WindowId, WindowInfo, WindowManager, pointer_wheel_event,
 };
 
 struct TestWindowState {
     cx: RuntimeCx,
     cursor: Point,
+    cursor_inside: bool,
+}
+
+fn in_viewport(point: Point, viewport: Size) -> bool {
+    point.x >= 0.0 && point.x < viewport.width && point.y >= 0.0 && point.y < viewport.height
 }
 
 pub struct TestHarness<A: App> {
@@ -59,6 +65,7 @@ impl<A: App> TestHarness<A> {
             primary: TestWindowState {
                 cx,
                 cursor: Point::default(),
+                cursor_inside: false,
             },
             secondary: HashMap::new(),
             window_manager,
@@ -244,10 +251,14 @@ impl<A: App> TestHarness<A> {
                 return;
             };
             win.cursor = point;
-            let target = win
-                .cx
-                .captured_pointer
-                .or_else(|| self.app.hit_test_window(id, point));
+            win.cursor_inside = in_viewport(point, win.cx.viewport);
+            let target = win.cx.captured_pointer.or_else(|| {
+                if win.cursor_inside {
+                    self.app.hit_test_window(id, point)
+                } else {
+                    None
+                }
+            });
             win.cx.hovered = target;
             target
         };
@@ -260,8 +271,50 @@ impl<A: App> TestHarness<A> {
         );
     }
 
+    /// Simulate the pointer leaving the primary window without a move event.
+    pub fn leave_pointer(&mut self) {
+        self.primary.cursor_inside = false;
+        let cx = &mut self.primary.cx;
+        let captured = cx.is_pointer_captured();
+        if !captured && cx.hovered.take().is_some() {
+            cx.request_redraw();
+        }
+        self.app.on_window_pointer_left(WindowId::PRIMARY, cx);
+        if captured && !cx.is_pointer_captured() {
+            cx.hovered = None;
+            cx.request_redraw();
+        }
+        let needs_layout = std::mem::take(&mut cx.needs_redraw).then_some(cx.viewport);
+        self.process_multi_window_commands(WindowId::PRIMARY);
+        if let Some(viewport) = needs_layout {
+            self.layout_window(WindowId::PRIMARY, viewport);
+        }
+    }
+
+    /// Scroll discrete wheel steps at the current pointer position.
+    pub fn wheel_steps(&mut self, x: f32, y: f32) {
+        self.scroll_pointer(MouseScrollDelta::LineDelta(x, y));
+    }
+
+    /// Scroll logical pixels at the current pointer position.
+    pub fn wheel_pixels(&mut self, x: f64, y: f64) {
+        self.scroll_pointer(MouseScrollDelta::PixelDelta(PhysicalPosition::new(x, y)));
+    }
+
+    fn scroll_pointer(&mut self, delta: MouseScrollDelta) {
+        let id = WindowId::PRIMARY;
+        let target = self.app.hit_test_wheel(id, self.primary.cursor);
+        let event = pointer_wheel_event(&self.app, id, target, delta, 1.0);
+        self.dispatch_to(id, event);
+    }
+
     pub fn pointer_down(&mut self, point: Point) {
         self.pointer_down_in(WindowId::PRIMARY, point);
+    }
+
+    /// Set the keys held during pointer events in the primary window.
+    pub fn set_modifiers(&mut self, modifiers: Modifiers) {
+        self.primary.cx.modifiers = modifiers;
     }
 
     pub fn pointer_down_in(&mut self, id: WindowId, point: Point) {
@@ -270,9 +323,13 @@ impl<A: App> TestHarness<A> {
             let Some(win) = window_state_mut(&mut self.primary, &mut self.secondary, id) else {
                 return;
             };
-            win.cx
-                .captured_pointer
-                .or_else(|| self.app.hit_test_window(id, point))
+            win.cx.captured_pointer.or_else(|| {
+                if win.cursor_inside {
+                    self.app.hit_test_window(id, point)
+                } else {
+                    None
+                }
+            })
         };
         self.dispatch_to(
             id,
@@ -294,9 +351,14 @@ impl<A: App> TestHarness<A> {
                 return;
             };
             win.cursor = point;
-            win.cx
-                .captured_pointer
-                .or_else(|| self.app.hit_test_window(id, point))
+            win.cursor_inside = in_viewport(point, win.cx.viewport);
+            win.cx.captured_pointer.or_else(|| {
+                if win.cursor_inside {
+                    self.app.hit_test_window(id, point)
+                } else {
+                    None
+                }
+            })
         };
         self.dispatch_to(
             id,
@@ -337,6 +399,64 @@ impl<A: App> TestHarness<A> {
             y: node.bounds.y + node.bounds.height * 0.5,
         };
         self.click_at_window(window_id, center);
+    }
+
+    /// Secondary click (right-click) at `point` on the primary window.
+    pub fn right_click_at(&mut self, point: Point) {
+        self.right_click_at_window(WindowId::PRIMARY, point);
+    }
+
+    /// Secondary click (right-click) at `point` on window `id`.
+    pub fn right_click_at_window(&mut self, id: WindowId, point: Point) {
+        self.move_pointer_in(id, point);
+        let target = {
+            let Some(win) = window_state_mut(&mut self.primary, &mut self.secondary, id) else {
+                return;
+            };
+            win.cx
+                .captured_pointer
+                .or_else(|| self.app.hit_test_window(id, point))
+        };
+        self.dispatch_to(
+            id,
+            InputEvent::PointerDown {
+                position: point,
+                button: PointerButton::Secondary,
+                target,
+            },
+        );
+        let target = {
+            let Some(win) = window_state_mut(&mut self.primary, &mut self.secondary, id) else {
+                return;
+            };
+            win.cursor = point;
+            win.cx
+                .captured_pointer
+                .or_else(|| self.app.hit_test_window(id, point))
+        };
+        self.dispatch_to(
+            id,
+            InputEvent::PointerUp {
+                position: point,
+                button: PointerButton::Secondary,
+                target,
+            },
+        );
+    }
+
+    /// Secondary click (right-click) at the center of `node_id` on the primary window.
+    pub fn right_click_node(&mut self, id: NodeId) {
+        let tree = self
+            .semantics_of(WindowId::PRIMARY)
+            .expect("App phải xuất SemanticsTree cho cửa sổ");
+        let node = tree
+            .find(id)
+            .expect("Không tìm thấy NodeId trong SemanticsTree");
+        let center = Point {
+            x: node.bounds.x + node.bounds.width * 0.5,
+            y: node.bounds.y + node.bounds.height * 0.5,
+        };
+        self.right_click_at_window(WindowId::PRIMARY, center);
     }
 
     pub fn press_key(&mut self, key: Key) {
@@ -527,6 +647,7 @@ impl<A: App> TestHarness<A> {
             TestWindowState {
                 cx,
                 cursor: Point::default(),
+                cursor_inside: false,
             },
         );
         self.layout_window(id, viewport);
@@ -571,17 +692,22 @@ impl<A: App> TestHarness<A> {
     }
 
     fn dispatch_to(&mut self, id: WindowId, event: InputEvent) {
-        let needs_layout = {
+        let (needs_layout, released) = {
             let Some(win) = window_state_mut(&mut self.primary, &mut self.secondary, id) else {
                 return;
             };
+            let captured = win.cx.is_pointer_captured();
+            if matches!(event, InputEvent::WindowFocused(false)) {
+                win.cx.modifiers = Modifiers::default();
+            }
             self.app.on_window_event(id, event, &mut win.cx);
-            if win.cx.needs_redraw {
+            let needs_layout = if win.cx.needs_redraw {
                 win.cx.needs_redraw = false;
                 Some(win.cx.viewport)
             } else {
                 None
-            }
+            };
+            (needs_layout, captured && !win.cx.is_pointer_captured())
         };
 
         self.process_multi_window_commands(id);
@@ -590,6 +716,14 @@ impl<A: App> TestHarness<A> {
             && self.has_window(id)
         {
             self.layout_window(id, viewport);
+        }
+        if released && let Some(win) = window_state_mut(&mut self.primary, &mut self.secondary, id)
+        {
+            win.cx.hovered = if win.cursor_inside {
+                self.app.hit_test_window(id, win.cursor)
+            } else {
+                None
+            };
         }
     }
 

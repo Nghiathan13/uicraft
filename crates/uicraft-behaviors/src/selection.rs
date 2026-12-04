@@ -97,6 +97,35 @@ impl SelectionModel {
         }
     }
 
+    /// Đặt lại lựa chọn của mô hình hoặc cập nhật cờ `allow_empty`.
+    pub fn set_allow_empty(&mut self, allow_empty: bool) {
+        self.allow_empty = allow_empty;
+    }
+
+    /// Chọn tất cả mục trong `ordered_items` (chỉ có tác dụng ở `SelectionMode::Multiple`).
+    pub fn select_all(&mut self, ordered_items: &[NodeId]) -> Vec<Effect> {
+        if self.mode != SelectionMode::Multiple {
+            return Vec::new();
+        }
+        let mut next = Vec::with_capacity(ordered_items.len());
+        for &id in ordered_items {
+            if !next.contains(&id) {
+                next.push(id);
+            }
+        }
+        let already_all =
+            self.selected.len() == next.len() && next.iter().all(|id| self.selected.contains(id));
+        if already_all {
+            return Vec::new();
+        }
+        self.selected = next;
+        self.anchor = self
+            .anchor
+            .filter(|id| self.selected.contains(id))
+            .or_else(|| self.selected.first().copied());
+        self.emit_changed()
+    }
+
     /// Chọn cả một dải từ `anchor` tới `target` (dùng cho Shift+Click / Shift+Arrow).
     pub fn select_range(&mut self, ordered_items: &[NodeId], target: NodeId) -> Vec<Effect> {
         if self.mode == SelectionMode::Single {
@@ -191,5 +220,28 @@ mod tests {
             vec![Effect::SelectionChanged(vec![]), Effect::RequestRedraw]
         );
         assert!(single_empty.selected().is_empty());
+    }
+
+    #[test]
+    fn select_all_only_affects_multiple_mode_and_is_idempotent() {
+        let items = [NodeId(1), NodeId(2), NodeId(3)];
+        let mut single =
+            SelectionModel::new(SelectionMode::Single, false).with_initial([NodeId(1)]);
+        assert!(single.select_all(&items).is_empty());
+        assert_eq!(single.selected(), &[NodeId(1)]);
+
+        let mut multi =
+            SelectionModel::new(SelectionMode::Multiple, true).with_initial([NodeId(3)]);
+        let effects = multi.select_all(&items);
+        assert_eq!(
+            effects,
+            vec![
+                Effect::SelectionChanged(vec![NodeId(1), NodeId(2), NodeId(3)]),
+                Effect::RequestRedraw,
+            ]
+        );
+        assert_eq!(multi.selected(), &[NodeId(1), NodeId(2), NodeId(3)]);
+        // Calling select_all again when all items are selected emits no effects.
+        assert!(multi.select_all(&items).is_empty());
     }
 }

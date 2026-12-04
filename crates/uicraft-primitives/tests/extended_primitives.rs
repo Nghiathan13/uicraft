@@ -10,9 +10,9 @@ use uicraft_behaviors::{
 };
 use uicraft_primitives::{
     CalendarDate, Carousel, DateRangePicker, DroppedFile, Editable, FileDropZone, FileRejectReason,
-    HourCycle, KanbanBoard, KanbanCard, KanbanColumn, NavMenuItem, NavigationMenu, RatingGroup,
-    SortableItem, SortableList, StepItem, StepStatus, Stepper, TagsInput, TimeField, TimeSegment,
-    TimeValue,
+    HourCycle, KanbanBoard, KanbanCard, KanbanColumn, NavMenuItem, NavMenuLink, NavigationMenu,
+    RatingGroup, SortableItem, SortableList, StepItem, StepStatus, Stepper, TagsInput, TimeField,
+    TimeSegment, TimeValue,
 };
 
 fn box_rect() -> Rect {
@@ -75,6 +75,15 @@ fn editable_inline_commit_cancel_and_semantics() {
         },
         Timestamp(10),
     );
+    assert!(!ed.is_editing());
+    ed.handle_event(
+        &InputEvent::PointerUp {
+            position: Point { x: 20.0, y: 20.0 },
+            button: PointerButton::Primary,
+            target: Some(NodeId(1)),
+        },
+        Timestamp(11),
+    );
     assert!(ed.is_editing());
     audit_nodes(
         vec![ed.semantics_node("Document Title", box_rect())],
@@ -112,6 +121,148 @@ fn editable_inline_commit_cancel_and_semantics() {
     );
     assert_eq!(ed.value(), "Final Title");
     assert!(eff.iter().any(|e| matches!(e, Effect::TextChanged { .. })));
+}
+
+#[test]
+fn editable_limits_selection_replacement_and_releases_drag_on_exit() {
+    let id = NodeId(1);
+    let blink = TimerId(9);
+    let now = Timestamp(10);
+    let mut editable = Editable::new(id, "Alpha", PlatformProfile::WindowsLinux)
+        .with_max_length(5)
+        .with_blink_timer(blink, 530)
+        .with_submit_on_blur(false);
+    editable.set_focused(true, now);
+    let down = |key, modifiers, repeat| InputEvent::KeyDown {
+        key,
+        modifiers,
+        repeat,
+    };
+    let bare = Modifiers::default();
+    let ctrl = Modifiers { ctrl: true, ..bare };
+    editable.handle_event(&down(Key::Enter, ctrl, false), now);
+    assert!(!editable.is_editing());
+    editable.handle_event(&down(Key::Space, bare, false), now);
+    editable.handle_event(&InputEvent::KeyUp { key: Key::Enter }, now);
+    assert!(!editable.is_editing());
+    editable.handle_event(&InputEvent::KeyUp { key: Key::Space }, now);
+    assert!(editable.is_editing());
+    assert_eq!(editable.selection_range(), Some((0, 5)));
+    let effects = editable.handle_event(&InputEvent::ClipboardPaste("à\néô12345".into()), now);
+    assert_eq!(editable.draft(), "àéô12");
+    assert_eq!(editable.value(), "Alpha");
+    assert!(
+        !effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::TextChanged { .. }))
+    );
+
+    editable.handle_event(&InputEvent::ImePreedit { text: "X".into() }, now);
+    editable.handle_event(&down(Key::Enter, bare, false), now);
+    assert!(editable.is_editing());
+    let clipped = editable.handle_event(&InputEvent::ImeCommit("X".into()), now);
+    assert_eq!(editable.preedit(), None);
+    assert_eq!(editable.draft(), "àéô12");
+    assert!(clipped.contains(&Effect::RequestRedraw));
+    editable.handle_event(&down(Key::Character("a".into()), ctrl, false), now);
+    editable.handle_event(&InputEvent::ImeCommit("漢字12345".into()), now);
+    assert_eq!(editable.draft(), "漢字123");
+    editable.handle_event(&down(Key::Enter, bare, true), now);
+    assert!(editable.is_editing());
+
+    assert!(
+        editable
+            .pointer_down_at_index(0, false, now)
+            .contains(&Effect::CapturePointer(id))
+    );
+    let commit = editable.handle_event(&down(Key::Enter, bare, false), now);
+    assert_eq!(editable.value(), "漢字123");
+    assert!(!editable.is_editing());
+    assert!(editable.is_focused());
+    assert!(commit.contains(&Effect::ReleasePointer(id)));
+    assert!(commit.contains(&Effect::CancelTimer(blink)));
+    assert!(!commit.contains(&Effect::ClearFocus));
+    assert!(commit.contains(&Effect::TextChanged {
+        target: id,
+        text: "漢字123".into()
+    }));
+
+    editable.begin_edit(now);
+    editable.handle_event(&InputEvent::ClipboardPaste("Draft".into()), now);
+    editable.pointer_down_at_index(0, false, now);
+    let blur = editable.set_focused(false, now);
+    assert!(blur.contains(&Effect::ReleasePointer(id)));
+    assert!(blur.contains(&Effect::ClearFocus));
+    assert_eq!(editable.value(), "漢字123");
+    assert_eq!(editable.draft(), "漢字123");
+
+    editable.begin_edit(now);
+    editable.handle_event(&InputEvent::ClipboardPaste("Draft".into()), now);
+    let outside = Some(NodeId(2));
+    let outside_down = InputEvent::PointerDown {
+        position: Point::default(),
+        button: PointerButton::Primary,
+        target: outside,
+    };
+    editable.handle_event(&outside_down, now);
+    editable.set_focused(false, now);
+    assert!(editable.is_editing());
+    assert_eq!(editable.draft(), "Draft");
+    editable.handle_event(&InputEvent::WindowFocused(false), now);
+    assert!(!editable.has_outside_press());
+    assert!(editable.is_focused());
+    assert_eq!(editable.draft(), "Draft");
+    editable.handle_event(&outside_down, now);
+    editable.handle_event(
+        &InputEvent::PointerUp {
+            position: Point::default(),
+            button: PointerButton::Primary,
+            target: outside,
+        },
+        now,
+    );
+    assert!(!editable.is_editing());
+    assert_eq!(editable.value(), "漢字123");
+}
+
+#[test]
+fn editable_read_only_view_cannot_claim_focus() {
+    let id = NodeId(1);
+    let now = Timestamp(10);
+    let mut editable = Editable::new(id, "Stable title", PlatformProfile::WindowsLinux);
+    editable.begin_edit(now);
+    let mut read_only = editable.with_read_only(true);
+    assert!(!read_only.is_editing());
+    assert!(!read_only.is_focused());
+    assert!(read_only.set_focused(true, now).is_empty());
+    assert!(
+        read_only
+            .handle_event(
+                &InputEvent::PointerDown {
+                    position: Point::default(),
+                    button: PointerButton::Primary,
+                    target: Some(id)
+                },
+                now,
+            )
+            .is_empty()
+    );
+    assert!(
+        read_only
+            .handle_event(
+                &InputEvent::SemanticAction {
+                    target: id,
+                    action: SemanticAction::Click
+                },
+                now,
+            )
+            .is_empty()
+    );
+    assert!(!read_only.is_focused());
+    let label = read_only.semantics_node("Project title", box_rect());
+    assert_eq!(label.role, Role::Label);
+    assert_eq!(label.label, "Stable title");
+    audit_nodes(vec![label], None);
 }
 
 #[test]
@@ -237,11 +388,16 @@ fn date_range_picker_preview_select_and_semantics() {
     let _ = drp.handle_event(&InputEvent::PointerDown {
         position: Point::default(),
         button: PointerButton::Primary,
-        target: Some(start.to_node_id()),
+        target: Some(drp.calendar().day_id(start)),
+    });
+    let _ = drp.handle_event(&InputEvent::PointerUp {
+        position: Point::default(),
+        button: PointerButton::Primary,
+        target: Some(drp.calendar().day_id(start)),
     });
     let _ = drp.handle_event(&InputEvent::PointerMoved {
         position: Point::default(),
-        target: Some(hover.to_node_id()),
+        target: Some(drp.calendar().day_id(hover)),
     });
     assert_eq!(drp.preview_range(), Some((start, hover)));
 
@@ -249,7 +405,12 @@ fn date_range_picker_preview_select_and_semantics() {
     let _ = drp.handle_event(&InputEvent::PointerDown {
         position: Point::default(),
         button: PointerButton::Primary,
-        target: Some(end.to_node_id()),
+        target: Some(drp.calendar().day_id(end)),
+    });
+    let _ = drp.handle_event(&InputEvent::PointerUp {
+        position: Point::default(),
+        button: PointerButton::Primary,
+        target: Some(drp.calendar().day_id(end)),
     });
     assert!(!drp.is_open());
     assert_eq!(drp.selected_range(), Some((start, end)));
@@ -299,13 +460,50 @@ fn navigation_menu_safe_polygon_instant_switch_and_semantics() {
             NavMenuItem::new(NodeId(52), NodeId(53), "Products"),
             NavMenuItem::new(NodeId(54), NodeId(55), "Docs"),
         ],
-    );
+    )
+    .with_links(NodeId(54), [NavMenuLink::new(NodeId(56), "Reference")]);
     let viewport = Rect {
         x: 20.0,
         y: 60.0,
         width: 300.0,
         height: 180.0,
     };
+    let trigger_hover = InputEvent::PointerMoved {
+        position: Point { x: 32.0, y: 20.0 },
+        target: Some(NodeId(52)),
+    };
+    let esc = InputEvent::KeyDown {
+        key: Key::Escape,
+        repeat: false,
+        modifiers: Modifiers::default(),
+    };
+    let timer = InputEvent::TimerFired(TimerId(500));
+    assert!(
+        nav.handle_event(&trigger_hover, Some(viewport), Timestamp(0))
+            .iter()
+            .any(|effect| matches!(effect, Effect::ScheduleTimer { .. }))
+    );
+    assert!(
+        nav.handle_event(&esc, Some(viewport), Timestamp(5))
+            .contains(&Effect::CancelTimer(TimerId(500)))
+    );
+    nav.handle_event(&timer, Some(viewport), Timestamp(200));
+    assert!(!nav.is_open());
+    nav.handle_event(&trigger_hover, Some(viewport), Timestamp(201));
+    let opened = nav.handle_event(&timer, Some(viewport), Timestamp(401));
+    assert!(nav.is_open());
+    assert_eq!(nav.focused(), None);
+    assert!(
+        !opened
+            .iter()
+            .any(|effect| matches!(effect, Effect::SetFocus(_)))
+    );
+    assert!(
+        !nav.handle_event(&esc, Some(viewport), Timestamp(402))
+            .iter()
+            .any(|effect| matches!(effect, Effect::SetFocus(_)))
+    );
+    assert!(!nav.is_open());
 
     // Click mở mục 0 -> rê chuột vào mục 1 đổi tức thì không cần đợi delay!
     let _ = nav.handle_event(
@@ -314,19 +512,25 @@ fn navigation_menu_safe_polygon_instant_switch_and_semantics() {
             action: SemanticAction::Click,
         },
         Some(viewport),
-        Timestamp(0),
+        Timestamp(410),
     );
     assert_eq!(nav.active_index(), Some(0));
 
-    let _ = nav.handle_event(
+    let switch = nav.handle_event(
         &InputEvent::PointerMoved {
             position: Point { x: 120.0, y: 20.0 },
             target: Some(NodeId(54)),
         },
         Some(viewport),
-        Timestamp(10),
+        Timestamp(420),
     );
     assert_eq!(nav.active_index(), Some(1));
+    assert_eq!(nav.focused(), Some(NodeId(52)));
+    assert!(
+        !switch
+            .iter()
+            .any(|effect| matches!(effect, Effect::SetFocus(_)))
+    );
 
     // Rê chuột chéo về phía viewport (SafePolygon giữ mở!)
     let eff = nav.handle_event(
@@ -335,15 +539,44 @@ fn navigation_menu_safe_polygon_instant_switch_and_semantics() {
             target: None,
         },
         Some(viewport),
-        Timestamp(20),
+        Timestamp(430),
     );
     assert!(eff.is_empty());
     assert!(nav.is_open());
 
     audit_nodes(
         nav.semantics_nodes("Main Nav", box_rect(), &[box_rect(); 2], viewport),
-        Some(NodeId(54)),
+        nav.focused(),
     );
+    let inside = nav.handle_event(
+        &InputEvent::PointerDown {
+            position: Point { x: 100.0, y: 130.0 },
+            button: PointerButton::Primary,
+            target: Some(NodeId(999)),
+        },
+        Some(viewport),
+        Timestamp(440),
+    );
+    assert!(inside.is_empty());
+    assert!(nav.is_open());
+    nav.handle_event(
+        &InputEvent::SemanticAction {
+            target: NodeId(56),
+            action: SemanticAction::Focus,
+        },
+        Some(viewport),
+        Timestamp(441),
+    );
+    assert_eq!(nav.focused(), Some(NodeId(56)));
+    nav.handle_event(&trigger_hover, Some(viewport), Timestamp(442));
+    assert_eq!(nav.active_index(), Some(1));
+    assert_eq!(nav.focused(), Some(NodeId(56)));
+    assert!(
+        nav.handle_event(&esc, Some(viewport), Timestamp(450))
+            .contains(&Effect::SetFocus(NodeId(54)))
+    );
+    assert_eq!(nav.focused(), Some(NodeId(54)));
+    assert!(!nav.is_open());
 }
 
 #[test]

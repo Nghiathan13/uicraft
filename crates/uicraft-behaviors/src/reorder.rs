@@ -39,6 +39,21 @@ impl ReorderBehavior {
         self.session.is_some()
     }
 
+    pub fn is_pointer_reordering(&self) -> bool {
+        self.session
+            .as_ref()
+            .is_some_and(|session| !session.by_keyboard)
+    }
+
+    /// Index of the active item before the current reorder session began.
+    pub fn original_index(&self) -> Option<usize> {
+        let session = self.session.as_ref()?;
+        session
+            .original_order
+            .iter()
+            .position(|&id| id == session.item)
+    }
+
     /// Bắt đầu kéo sắp xếp bằng chuột (phát `CapturePointer`).
     pub fn start_pointer(&mut self, item: NodeId) -> Vec<Effect> {
         if !self.order.contains(&item) {
@@ -70,6 +85,18 @@ impl ReorderBehavior {
         let Some(item) = self.active_item() else {
             return Vec::new();
         };
+        self.reorder_item(item, target_index)
+    }
+
+    /// Commit a direct move, for example from a Move Up or Move Down button.
+    pub fn move_item_to(&mut self, item: NodeId, target_index: usize) -> Vec<Effect> {
+        if self.is_reordering() {
+            return Vec::new();
+        }
+        self.reorder_item(item, target_index)
+    }
+
+    fn reorder_item(&mut self, item: NodeId, target_index: usize) -> Vec<Effect> {
         let Some(from) = self.order.iter().position(|&id| id == item) else {
             return Vec::new();
         };
@@ -164,5 +191,34 @@ mod tests {
         assert_eq!(r.order(), &[NodeId(1), NodeId(2), NodeId(3)]);
         r.handle_key_down(&Key::Escape);
         assert_eq!(r.order(), &[NodeId(2), NodeId(3), NodeId(1)]);
+    }
+
+    #[test]
+    fn direct_move_commits_only_when_there_is_no_active_reorder() {
+        let [a, b, c] = [NodeId(1), NodeId(2), NodeId(3)];
+        let mut reorder = ReorderBehavior::new(vec![a, b, c]);
+        assert_eq!(
+            reorder.move_item_to(c, 0),
+            [
+                Effect::Reordered {
+                    item: c,
+                    from: 2,
+                    to: 0
+                },
+                Effect::RequestRedraw
+            ],
+        );
+        assert_eq!(reorder.order(), &[c, a, b]);
+
+        reorder.start_pointer(a);
+        assert!(reorder.is_pointer_reordering());
+        assert_eq!(reorder.original_index(), Some(1));
+        reorder.move_to_index(0);
+        assert_eq!(reorder.original_index(), Some(1));
+        assert!(reorder.move_item_to(b, 0).is_empty());
+        reorder.cancel();
+        assert_eq!(reorder.order(), &[c, a, b]);
+        assert!(!reorder.is_pointer_reordering());
+        assert_eq!(reorder.original_index(), None);
     }
 }

@@ -7,6 +7,7 @@ members = [
     "crates/uicraft-runtime",
     "crates/uicraft-agent",
     "crates/uicraft-cli",
+    "crates/uicraft-components",
     "examples/studio",
 ]
 exclude = ["benchmarks/compare-frameworks"]
@@ -32,6 +33,7 @@ uicraft-behaviors = { version = "0.1.0", path = "crates/uicraft-behaviors" }
 uicraft-primitives = { version = "0.1.0", path = "crates/uicraft-primitives" }
 uicraft-runtime = { version = "0.1.0", path = "crates/uicraft-runtime" }
 uicraft-agent = { version = "0.1.0", path = "crates/uicraft-agent" }
+uicraft-components = { version = "0.1.0", path = "crates/uicraft-components" }
 winit = "0.30"
 arboard = { version = "3", default-features = false }
 softbuffer = "0.4"

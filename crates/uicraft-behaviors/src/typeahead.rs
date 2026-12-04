@@ -24,6 +24,7 @@ pub struct Typeahead {
     last_typed: Option<Timestamp>,
     timeout_ms: u64,
     timer_id: TimerId,
+    menu_navigation: bool,
 }
 
 impl Typeahead {
@@ -33,11 +34,18 @@ impl Typeahead {
             last_typed: None,
             timeout_ms,
             timer_id,
+            menu_navigation: false,
         }
     }
 
     pub fn query(&self) -> &str {
         &self.buffer
+    }
+
+    /// A menu searches past the focused item on a single key and includes disabled entries.
+    pub fn with_menu_navigation(mut self) -> Self {
+        self.menu_navigation = true;
+        self
     }
 
     /// Xử lý một ký tự người dùng vừa gõ và tìm mục phù hợp trong `items`.
@@ -86,9 +94,16 @@ impl Typeahead {
             let single: String = self.buffer.chars().take(1).collect();
             // Giữ buffer ở 1 ký tự để lần gõ tiếp theo vẫn tiếp tục quay vòng.
             self.buffer = single.clone();
-            find_match(items, &single, current, true)
+            find_match(items, &single, current, true, self.menu_navigation)
         } else {
-            find_match(items, &self.buffer, current, false)
+            let after_current = self.menu_navigation && self.buffer.chars().count() == 1;
+            find_match(
+                items,
+                &self.buffer,
+                current,
+                after_current,
+                self.menu_navigation,
+            )
         };
 
         let effects = vec![
@@ -143,6 +158,7 @@ fn find_match(
     prefix: &str,
     current: Option<NodeId>,
     after_current: bool,
+    match_disabled: bool,
 ) -> Option<NodeId> {
     let len = items.len();
     if len == 0 {
@@ -157,7 +173,7 @@ fn find_match(
 
     for offset in 0..len {
         let item = &items[(start + offset) % len];
-        if !item.disabled && item.label.to_lowercase().starts_with(prefix) {
+        if (match_disabled || !item.disabled) && item.label.to_lowercase().starts_with(prefix) {
             return Some(item.id);
         }
     }

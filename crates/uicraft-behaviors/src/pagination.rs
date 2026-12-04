@@ -151,9 +151,9 @@ impl PaginationModel {
             for p in lo..=hi {
                 out.push(PaginationItem::Page(p));
             }
-            if hi + 1 < total {
+            if total - hi > 1 {
                 out.push(PaginationItem::Ellipsis);
-            } else if hi + 1 == total {
+            } else if total - hi == 1 {
                 out.push(PaginationItem::Page(total));
             }
             return out;
@@ -314,5 +314,14 @@ mod tests {
         assert!(model.set_page(8));
         assert!(model.set_total_pages(3));
         assert_eq!(model.current_page(), 3);
+    }
+
+    #[test]
+    fn last_pages_with_no_boundary_are_safe_at_usize_max() {
+        let model = PaginationModel::with_options(usize::MAX, usize::MAX, 1, 0);
+        assert_eq!(
+            model.items(),
+            [Ellipsis, Page(usize::MAX - 1), Page(usize::MAX)]
+        );
     }
 }

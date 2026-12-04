@@ -7,6 +7,103 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`maxlength` / `minlength` for `TextInput` & `TextArea`** per WHATWG HTML §4.10.19.3: new
+  `LengthUnit` (`Graphemes` default, `CodePoints`, `CodeUnits` = UTF-16 for web parity),
+  `TextBuffer::length_in`/`is_too_long`/`is_too_short`, `TextInput::with_max_length`/
+  `with_min_length`/`with_length_unit` and `validation_state()` (`Valid`/`TooLong`/`TooShort`).
+  User edits are clamped at **grapheme boundaries** (never split NFD/ZWJ/surrogate pairs), IME preedit is
+  excluded, and `dirty value flag` semantics keep programmatic `set_text` free of `tooLong`/`tooShort`.
+  Reference: [`docs/specs-textarea.md`](docs/specs-textarea.md).
+- **`Editable::with_max_length` now shares that path** instead of its own `clip_line`: the old code
+  measured and sliced by code point, so `max = 1` cut `"ệ"` NFD down to `"e"` and left a partial ZWJ
+  emoji. It also removes four duplicated event rewrites (key, space, paste, IME).
+- **`required` / `ValueMissing` + `aria-required`** for `TextInput` & `TextArea`: `with_required`,
+  `ValidationState::ValueMissing` (skipped when `disabled`/`readonly`, per HTML constraint validation),
+  and `validate()` / `visible_validation()` so `aria-invalid` only appears after a validation attempt
+  (WCAG 3.3.1) instead of red-flagging pristine empty fields. Precedence: `ValueMissing` > `TooLong` >
+  `TooShort`; `semantics_node` now emits `aria-required` (AccessKit `required` state).
+- **Textarea scrolling + scrollbar**: `TextPartEditor::scroll_offset` lets the app set the scroll
+  position (wheel/scrollbar) and `UnstyledTree::text_scroll_offset(id)` reports the effective
+  offset; the runtime only re-scrolls the caret when it **moves**, so manual scrolling is no longer
+  snapped back. Studio's textarea demo drives the offset with the mouse wheel and draws a themed
+  thumb whenever the content exceeds the visible height.
+  New tree helpers for app/test wiring: `window_rect_of(id)` (window-space rect) and
+  `part_state(id)` (HOVER/PRESSED/FOCUSED flags).
+- **Textarea resize grip (WCAG 2.5.7 / 2.5.8)**: `textarea::resize_grip_part` takes
+  `ResizeHandles { height, width: Option }` — one part, one Tab stop, 1 or 2 `Resizable`s
+  (`height_only` / `both`), cursor `ns-resize` / `nwse-resize` (the browser textarea gripper
+  cursor, not an OS-window edge cursor), 24px target shared with `RESIZABLE_OVERLAY_HIT_SIZE`,
+  keyboard arrows / `Home` / `End`, and `aria-valuetext="W × H px"` for the 2-axis case.
+  Studio anchors the demo at a fixed top-left (a centered block absorbed half of the drag delta),
+  resize wins over `field-sizing: content`, and `Escape` resets both axes. `ResizableBehavior` drag
+  is verified 1:1 with sub-pixel moves, clamping and reversal.
+- **`autocomplete` / `AutofillPurpose` (WCAG 1.3.5)**: all 54 HTML autofill-field tokens as a
+  zero-dependency enum in `uicraft-behaviors`, exposed via `TextInput::with_autocomplete` →
+  `SemanticsNode.autofill` (no AccessKit mapping: AccessKit's `autocomplete` is ARIA's suggestion
+  property) and surfaced in `uicraft-agent` snapshots as `"autofill": "email"`. Note: HTML has **no**
+  `comment` token — metadata only, UICraft never autofills by itself.
+- **Character counter + `aria-errormessage`** (`uicraft_components::validation`): `counter_text` / `counter_part`
+  (`12/80`, paint-only so screen readers do not announce every keystroke) and `status_part`
+  (`Role::Status` + `aria-live=polite` + atomic) that only mounts when the field is invalid or
+  within 10 characters of `maxlength` (WCAG 4.1.3). Messages come from `ValidationMessages`
+  (English default, overridable for localisation). `TextInput::with_error_message(id)` publishes
+  `aria-errormessage` only while visibly invalid, so `ErrorMessageWithoutInvalid` and
+  `DanglingRelation` stay clean.
+- **`field-sizing: content` (autosize)**: `AutoSize { min_lines, max_lines }` on `TextInput`/`TextArea`,
+  `TextPart::visual_line_count` / `preferred_height` in the runtime (shares the paint per-line cache),
+  and recipe-level `min_height`/`max_height` clamping. Studio's textarea demo now grows 2 → 10 lines
+  and scrolls beyond 10.
+- **Length validation reaches the UI**: `input_part` / `textarea_part` derive `InvalidState` (and the
+  `INVALID` style state) from `validation_state()`, so `TooLong` / `TooShort` no longer needs a manual
+  `invalid` argument. Studio's textarea demo now caps at 80 graphemes (`with_max_length(80)`).
+- The `uicraft-components` workspace crate provides 75 styled recipes as Rust modules, such as
+  `uicraft_components::button::button_part`. Studio renders these recipes directly, and `uicraft add`
+  copies the same files to `src/ui/`.
+- **Studio → Registry Gallery (75 screens, behavior demos removed):** `examples/studio` is now a
+  component browser: sidebar 75 recipe + fuzzy search (`/`), a themed preview canvas, 6 theme-state
+  chips, and a **Recipe | Usage | Theme** code panel fed by `uicraft_components::source()` (byte-exact
+  files `uicraft add` copies). Every screen must paint and pass `audit_semantics_tree()`, and a
+  geometry test keeps controls at `[tokens].ctrl_height`.
+- Studio chrome now uses registry defaults only: `sidebar_*`, `button`, `input`, `tabs`,
+  `segmented_control` recipes + `[tokens]` (no more hand-rolled `chip_style`/`ThemePalette`).
+- **Syntax-highlighted code panel**: `PaintCx::append_scene` (new public API) lets `App` build a
+  `Scene` inside `layout_window_with_text` (where the `TextEngine` lives) and replay it in `paint`,
+  so the Studio shows the recipe with the real `paint_geist_code_editor` highlighter.
+- **Resizable preview/code split** via the registry `resizable_split_handle_part` recipe
+  (`Resizable::primary_size()` drives the panel height, drag-tested headlessly).
+- `*_panel_style()` accessors for the overlay recipes (`alert_dialog`, `sheet`, `hover_card`, `toast`)
+  so each overlay is independently themeable via `[parts.<component>]`.
+
+### Fixed
+- Registry gallery renders each recipe at the *Locked Control Spec* (`h=32` từ `[tokens].ctrl_height`)
+  instead of stretching parts to the demo cell, which previously made `Button` ~90px tall.
+- `NumberInput` recipe now emits `aria-valuenow` / `aria-valuemin` / `aria-valuemax` / `aria-valuestep`
+  (`with_numeric`) instead of only a text value — previously the recipe produced a `SpinButton`
+  that failed `audit_semantics_tree()` (caught by the new studio gallery).
+
+### Changed
+- **Registry themes are now live for 100% of the 75 components** (previously the `[parts.*]`
+  sections were unused by the recipes):
+  - shared controls resolve `[parts.<component>]` → `[parts.<role>]` (`button` / `input` /
+    `switch` / `card` / `dialog`) → neutral fallback;
+  - bespoke recipes (`Badge`, `DataGrid`, `Calendar`, `Tabs`, `Tree`, `CodeEditor`, …) resolve
+    `[parts.<component>]` → their own token-driven style, so a per-component theme override
+    never flattens their visual identity.
+- **Theme presets reduced to 2** — `geist-dark` + `geist-light` (`high-contrast` removed);
+  both themes keep an identical key set and are covered by the WCAG contrast test.
+- `examples/studio` imports tokens from `uicraft_components::tokens` and hot-reloads the TOML files
+  in `crates/uicraft-components/themes/`.
+
+### Added
+- **`ThemeMode` (`System` default / `Light` / `Dark`)** + Lucide `monitor` / `sun` / `moon`
+  icons in `crates/uicraft-components/src/tokens.rs`, a single theme-toggle button in the Studio
+  header and the `uicraft new` starter app, and `InputEvent::PreferencesChanged` handling so
+  `System` follows the OS color scheme.
+- `StyleHotReloader::switch_sheet(sheet)` for embedded/in-memory theme presets (0 I/O).
+- `uicraft new` now writes both `styles/geist_dark.toml` + `styles/geist_light.toml` and a
+  zero-I/O `src/ui/themes.rs` bridge; `uicraft add` back-fills them on existing projects.
+
 ## [0.1.0] - 2026-11-29
 
 ### Fixed
